@@ -35,7 +35,7 @@ function harness(respond) {
     const projectOptions=()=>'', keyOptions=()=>'', serviceOptions=()=>'';
     const handleAsync=fn=>fn, organizeView=()=>{}, syncUsageExportControls=()=>{};
     const showContentDrawer=(title,markup)=>{const drawer=document.createElement('div');drawer.dataset.chartData='true';drawer.innerHTML=title+markup;document.body.appendChild(drawer);};
-    const applyUsageFilters=()=>{}, loadTaskUsage=()=>{}, usageExportAction=()=>{}, showLiteLlmSpend=()=>{}, openDebugRequest=()=>{};
+    const applyUsageFilters=()=>{}, loadTaskUsage=()=>{}, openUsageTaskDetail=()=>{}, usageExportAction=()=>{}, showLiteLlmSpend=()=>{}, openDebugRequest=()=>{};
     const mountLiteLlmCustomerSpend=(host,props)=>{ host.textContent='LiteLLM customer costs'; host.dataset.keyId=props.keyId; host.dataset.from=props.from||''; host.dataset.to=props.to||''; return ()=>{ host.dataset.disposed='true'; }; };
     const usageEventsTable=rows=>'<div data-events>'+rows.map(row=>row.request_id).join(',')+'</div>';
     const usageBreakdownTable=rows=>JSON.stringify(rows), usageTimeseriesTable=usageBreakdownTable, usageServiceTimeseriesTable=usageBreakdownTable;
@@ -395,3 +395,63 @@ console.log('ok - interrupted, cancelled and navigated-away customer exports abo
   assert.doesNotMatch(copied,/customer_id=|page=/);
 }
 console.log('ok - export curl uses an operator-token placeholder and exports every customer independently of the visible page');
+
+{
+  const dom = new JSDOM(`<form>
+    <input name="task_lookup" value="sdk-service~task-1" required>
+    <input name="task_service">
+    <button type="button">View task details</button>
+  </form>`);
+  const calls = [];
+  const downloads = [];
+  let close;
+  let taskStatus = "processing";
+  const view = new Function("document", "FormData", "URL", "api", "fetchWithTimeout", "openDrawer", `
+    const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+    const attr = esc, time = value => value ?? "n/a";
+    const badge = (text, tone) => '<span data-tone="' + attr(tone) + '">' + esc(text) + '</span>';
+    const table = (_headers, rows) => rows.flat().join("");
+    const showContentDrawer = openDrawer, usageExportHeaders = () => ({ authorization: "Bearer test-operator" });
+    ${["openUsageTaskDetail", "taskDetailMarkup", "openTaskDetail"].map(extract).join("\n")}
+    return openUsageTaskDetail;
+  `)(dom.window.document, dom.window.FormData, {
+    createObjectURL(blob) { downloads.push(blob); return "blob:unit-test"; },
+    revokeObjectURL() {},
+  }, async (path, options) => {
+    calls.push({ path, options });
+    return taskStatus === "processing"
+      ? { status: "processing", result: null, artifacts: [] }
+      : { status: "completed", result: { text: "<script>unsafe</script>" }, artifacts: ["report.txt"] };
+  }, async (path, options) => {
+    calls.push({ path, options });
+    return new Response("file contents");
+  }, (_title, body, onClose) => {
+    dom.window.document.body.append(body);
+    close = onClose;
+  });
+
+  const button = dom.window.document.querySelector("form button");
+  dom.window.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+  await view({ currentTarget: button });
+  const base = "/admin-ui/admin/services/sdk-service/tasks/sdk-service~task-1";
+  assert.equal(calls[0].path, base);
+  assert.match(dom.window.document.querySelector("[data-task-detail-content]").textContent, /processing.*No result recorded/s);
+  assert.equal(dom.window.document.querySelector("[data-task-artifact]"), null);
+  taskStatus = "completed";
+  dom.window.document.querySelector("[data-refresh-task-detail]").click();
+  await tick();
+  const content = dom.window.document.querySelector("[data-task-detail-content]");
+  assert.equal(content.querySelector("[data-tone]").textContent, "completed");
+  assert.match(content.querySelector("pre").textContent, /<script>unsafe<\/script>/);
+  assert.equal(content.querySelector("script"), null);
+  content.querySelector("[data-task-artifact]").click();
+  await tick();
+  assert.equal(calls.at(-1).path, base + "/artifacts/report.txt");
+  assert.equal(calls.at(-1).options.headers.authorization, "Bearer test-operator");
+  assert.equal(await downloads[0].text(), "file contents");
+  assert.equal(downloads[1], "report.txt");
+  close();
+  assert.ok(calls[0].options.signal.aborted);
+  dom.window.close();
+}
+console.log("ok - Usage opens task details, refreshes status, escapes JSON, and downloads artifacts with operator authorization");

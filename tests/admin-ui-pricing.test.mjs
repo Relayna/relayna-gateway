@@ -63,7 +63,7 @@ const ui = new Function("document", "FormData", "Event", "state", "api", "confir
   const serviceOptions = () => '';
   const bindServiceTypePresets = noop, bindServiceTransportFields = noop, organizeView = noop, prepareProfileKeys = noop;
   const serviceAction = noop, openFoundryEditor = noop, previewServiceOpenApi = noop;
-  const setNotice = noop, applyUsageFilters = noop, loadTaskUsage = noop;
+  const setNotice = noop, applyUsageFilters = noop, loadTaskUsage = noop, openUsageTaskDetail = noop;
   const confirmAction = async () => { confirmation.calls++; return confirmation.accept; };
   const usageExportAction = noop, syncUsageExportControls = noop, loadUsage = noop, bindUsageSuggestions = noop;
   ${functions}

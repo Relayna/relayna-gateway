@@ -24,6 +24,7 @@ pub mod route_settings;
 pub mod routing;
 pub mod services;
 pub mod studio_settings;
+pub mod task_outputs;
 pub mod usage;
 
 pub use access::{
@@ -83,7 +84,7 @@ pub use operators::{
     OperatorTokenResponse, OperatorTokenStore, StoredOperatorToken, SCOPE_AUDIT_READ,
     SCOPE_GUARDRAILS_UPDATE, SCOPE_KEYS_CREATE, SCOPE_KEYS_DISABLE, SCOPE_KEYS_ROTATE,
     SCOPE_OPERATORS_MANAGE, SCOPE_POLICIES_UPDATE, SCOPE_PROVIDERS_UPDATE, SCOPE_SERVICES_UPDATE,
-    SCOPE_SETTINGS_UPDATE, SCOPE_USAGE_EXPORT, SCOPE_USAGE_READ,
+    SCOPE_SETTINGS_UPDATE, SCOPE_TASKS_READ, SCOPE_USAGE_EXPORT, SCOPE_USAGE_READ,
 };
 pub use policies::{
     analyze_generation_request, evaluate_policy, evaluate_policy_limits,

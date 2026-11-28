@@ -8,7 +8,7 @@ mod websocket;
 use crate::accessa_transport::{ConnectionLease, ConnectionLimits, FrameLimit};
 use crate::body_rewrite::{prepare_rewritten_response_headers, BoundedBodyRewriter};
 use crate::request_timing::{micros, RequestTimingProbe};
-use crate::task_api::{self, valid_id as valid_task_id, GlobalTaskRoute};
+use crate::task_api::{self, GlobalTaskRoute};
 use crate::{
     BodyAdmissionController, BodyAdmissionLease, BodyWaitPolicy, DEFAULT_MAX_BUFFERED_REQUESTS,
     DEFAULT_MAX_INFLIGHT_BUFFER_BYTES,
@@ -19,6 +19,7 @@ use chrono::Utc;
 use gateway_core::accessa::{
     session_store_key, AccessaSession, AccessaStore, ADMISSION_CONTEXT_HEADER, ADMISSION_PREFIX,
 };
+use gateway_core::task_outputs::{valid_artifact_name, valid_task_id, MAX_STATUS_BYTES};
 use gateway_core::traffic::{self, TrafficRequest, TrafficStore, TrafficUsage, UpstreamTiming};
 use gateway_core::{
     analyze_generation_request,
@@ -80,7 +81,6 @@ pub struct PingoraLiteLlmConfig {
     pub litellm: Option<PingoraUpstreamConfig>,
     direct_anthropic: Option<PingoraUpstreamConfig>,
     prefer_direct_openai: bool,
-    task_client: reqwest::Client,
     pub direct_openai: Option<PingoraUpstreamConfig>,
     pub worker_token: Option<String>,
     pub entra_auth: Option<EntraAuthConfig>,
@@ -121,11 +121,6 @@ impl PingoraLiteLlmConfig {
             direct_openai: None,
             direct_anthropic: None,
             prefer_direct_openai: false,
-            task_client: reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|_| GatewayError::InvalidConfiguration)?,
             worker_token: None,
             entra_auth: None,
             apigee_trusted_header: None,
@@ -2439,19 +2434,15 @@ where
                         let mut lease = self
                             .config
                             .body_admission
-                            .try_acquire_sized(Some(task_api::MAX_STATUS_BYTES))?;
-                        lease.prepare_buffer(
-                            task_api::MAX_STATUS_BYTES,
-                            task_api::MAX_STATUS_BYTES,
-                        )?;
-                        lease.try_reserve(task_api::MAX_STATUS_BYTES)?;
+                            .try_acquire_sized(Some(MAX_STATUS_BYTES))?;
+                        lease.prepare_buffer(MAX_STATUS_BYTES, MAX_STATUS_BYTES)?;
+                        lease.try_reserve(MAX_STATUS_BYTES)?;
                         lease.begin_processing()?;
                         let upstream = ctx
                             .service_upstream
                             .as_ref()
                             .ok_or(GatewayError::UpstreamConnection)?;
                         let result = task_api::fetch_output(
-                            &self.config.task_client,
                             upstream,
                             Duration::from_millis(matched.timeout_ms),
                             task_id,
@@ -4368,7 +4359,7 @@ fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
                 )),
                 ("GET", _) => suffix
                     .strip_prefix("artifacts/")
-                    .filter(|name| name.len() <= 128 && valid_task_id(name))
+                    .filter(|name| valid_artifact_name(name))
                     .map(|name| {
                         TaskOperation::Output(
                             task_id.to_owned(),

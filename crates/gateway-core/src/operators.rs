@@ -22,6 +22,7 @@ pub const SCOPE_POLICIES_UPDATE: &str = "policies:update";
 pub const SCOPE_GUARDRAILS_UPDATE: &str = "guardrails:update";
 pub const SCOPE_USAGE_READ: &str = "usage:read";
 pub const SCOPE_USAGE_EXPORT: &str = "usage:export";
+pub const SCOPE_TASKS_READ: &str = "tasks:read";
 pub const SCOPE_PROVIDERS_UPDATE: &str = "providers:update";
 pub const SCOPE_SERVICES_UPDATE: &str = "services:update";
 pub const SCOPE_SETTINGS_UPDATE: &str = "settings:update";

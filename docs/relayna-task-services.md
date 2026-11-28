@@ -178,6 +178,24 @@ terminal status, and access is scoped to the same service grant as status.
 Cell launcher manifests remain separate evidence. A worker must include bytes
 in its task result for these download routes to serve them.
 
+## Inspect a task in the Admin portal
+
+Open **Monitor → Usage & cost → Task drilldown**. Enter the task ID and
+select **View task details**. For an ID without a service prefix, enter
+its Gateway task service registration as well. A correlated request in
+**Recent requests** also offers a **Task** action.
+
+The drawer shows the latest SDK status, timestamp and attempt when available,
+and the terminal JSON result. Select **Refresh task** to read the latest
+status. Select **Download** beside an artifact to save the file using the
+current admin session. The result excludes the attachment encoding and each
+listed file is served through the same size and name checks as the task API.
+
+Task detail and artifact access require an active administrator session or
+an operator token with the `tasks:read` scope. The scope grants access across
+enabled Relayna task registrations, so grant it only to operators who need
+the task outputs. `usage:read` continues to govern request and spend records.
+
 ## Usage and pricing
 
 The example uses [endpoint pricing](openapi-service-pricing.md) to price each

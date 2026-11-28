@@ -1,6 +1,7 @@
 mod gateway_monitoring;
 mod litellm_customer_export;
 mod litellm_spend;
+mod task_detail;
 use crate::portal::{
     constant_time_eq, pkce_challenge, random_opaque_token, safe_return_to, token_hash,
     PortalOidcRuntime,
@@ -46,13 +47,14 @@ use gateway_core::{
     ServiceImportValidationIssue, ServiceMemberRole, ServiceMembership,
     ServiceMembershipUpsertRequest, ServiceOpenApiEndpoint, ServiceOpenApiPreview,
     ServiceOpenApiPreviewRequest, ServiceOpenApiSyncRequest, ServicePatchRequest,
-    ServiceRegistrySnapshot, ServiceResponse, SharedGatewayAuthRuntime, StudioConnectionEnv,
-    StudioConnectionPatchRequest, StudioConnectionTestResponse, StudioServiceCatalogResponse,
-    StudioServiceImportPreview, StudioServiceImportRequest, UsageBreakdownDimension, UsageEvent,
-    UsageExport, UsageFilterValuesQuery, UsageQuery, UsageQueryStore, VirtualKeyMaterial,
-    SCOPE_AUDIT_READ, SCOPE_GUARDRAILS_UPDATE, SCOPE_KEYS_CREATE, SCOPE_KEYS_DISABLE,
-    SCOPE_OPERATORS_MANAGE, SCOPE_POLICIES_UPDATE, SCOPE_PROVIDERS_UPDATE, SCOPE_SERVICES_UPDATE,
-    SCOPE_SETTINGS_UPDATE, SCOPE_USAGE_EXPORT, SCOPE_USAGE_READ,
+    ServiceRegistryLookup, ServiceRegistrySnapshot, ServiceResponse, SharedGatewayAuthRuntime,
+    StudioConnectionEnv, StudioConnectionPatchRequest, StudioConnectionTestResponse,
+    StudioServiceCatalogResponse, StudioServiceImportPreview, StudioServiceImportRequest,
+    UsageBreakdownDimension, UsageEvent, UsageExport, UsageFilterValuesQuery, UsageQuery,
+    UsageQueryStore, VirtualKeyMaterial, SCOPE_AUDIT_READ, SCOPE_GUARDRAILS_UPDATE,
+    SCOPE_KEYS_CREATE, SCOPE_KEYS_DISABLE, SCOPE_OPERATORS_MANAGE, SCOPE_POLICIES_UPDATE,
+    SCOPE_PROVIDERS_UPDATE, SCOPE_SERVICES_UPDATE, SCOPE_SETTINGS_UPDATE, SCOPE_USAGE_EXPORT,
+    SCOPE_USAGE_READ,
 };
 use gateway_core::{authorization_debug_identity, EntraAuthDebugContext, EntraJwtVerifier};
 use gateway_store::{PostgresStore, RedisReadiness};
@@ -76,6 +78,7 @@ pub trait GatewayData:
     + AdminProviderConfigStore
     + ProviderConfigLookup
     + AdminServiceStore
+    + ServiceRegistryLookup
     + AdminStudioConnectionStore
     + AdminGatewayAuthSettingsStore
     + GuardrailStore
@@ -744,6 +747,14 @@ fn router_with_state_and_admission(
         .route("/admin-ui/admin/usage/export.json", get(usage_export_json))
         .route("/admin-ui/admin/usage/export.csv", get(usage_export_csv))
         .route("/admin-ui/admin/tasks/{task_id}/usage", get(task_usage))
+        .route(
+            "/admin-ui/admin/services/{service}/tasks/{task_id}",
+            get(task_detail::detail),
+        )
+        .route(
+            "/admin-ui/admin/services/{service}/tasks/{task_id}/artifacts/{name}",
+            get(task_detail::artifact),
+        )
         .route("/admin-ui/admin/provider-health", get(provider_health))
         .route(
             "/admin-ui/admin/provider-health/state",
@@ -9323,6 +9334,16 @@ mod tests {
     }
 
     #[async_trait]
+    impl ServiceRegistryLookup for MemoryStore {
+        async fn service_registration(
+            &self,
+            _name: &str,
+        ) -> GatewayResult<Option<gateway_core::ServiceRegistration>> {
+            Ok(None)
+        }
+    }
+
+    #[async_trait]
     impl AdminServiceStore for MemoryStore {
         async fn create_service(
             &self,
@@ -15333,6 +15354,41 @@ mod tests {
             .expect("body");
         let value: serde_json::Value = serde_json::from_slice(&body).expect("json");
         assert_eq!(value["error"]["code"], "debug_bundle_not_found");
+    }
+
+    #[tokio::test]
+    async fn task_details_and_downloads_require_the_task_content_scope() {
+        let store = default_store();
+        store
+            .operator_tokens
+            .lock()
+            .expect("operator tokens")
+            .extend([
+                TEST_OPERATOR_TOKEN.to_owned(),
+                TEST_USAGE_OPERATOR_TOKEN.to_owned(),
+            ]);
+        let app = router_with_state(test_state(store));
+        for route in [
+            "/admin-ui/admin/services/task-service/tasks/task-1",
+            "/admin-ui/admin/services/task-service/tasks/task-1/artifacts/report.txt",
+        ] {
+            assert_eq!(
+                admin_get(app.clone(), route, None).await.status(),
+                StatusCode::UNAUTHORIZED
+            );
+            assert_eq!(
+                admin_get(app.clone(), route, Some(TEST_USAGE_OPERATOR_TOKEN))
+                    .await
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+            assert_eq!(
+                admin_get(app.clone(), route, Some(TEST_OPERATOR_TOKEN))
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
     }
 
     #[tokio::test]

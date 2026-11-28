@@ -436,6 +436,19 @@ export function createDesignPreviewServer({ now = Date.now(), mode = "both" } = 
         }
         if (!currentSession.member.roles.includes("admin")) return error(403, "Admin fixture mode required");
         const apiPath = path.slice("/admin-ui/admin/".length);
+        const task = /^services\/([^/]+)\/tasks\/([^/]+)(?:\/artifacts\/([^/]+))?$/.exec(apiPath);
+        if (task) {
+          const [, service, taskId, name] = task.map((part) => part && decodeURIComponent(part));
+          const row = data.events.find((entry) => entry.service_name === service && entry.task_id === taskId);
+          if (!row) return error(404, "Task is not in this design fixture");
+          if (!name) return send({
+            task_id: taskId, status: "completed", timestamp: row.created_at, attempt_id: "preview-attempt",
+            result: { summary: "Synthetic task result" }, artifacts: ["report.txt"],
+          });
+          if (name !== "report.txt") return error(404, "Artifact is not in this design fixture");
+          response.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="report.txt"' });
+          return response.end("Synthetic task artifact\n");
+        }
         if (apiPath === "traffic/live") {
           // One finite SSE snapshot; intentionally no simulated progress or timers.
           const batch = { instance_id: data.instanceId, cursor: `${data.instanceId}:1`, gap: false, evicted_updates: 0, rows: trafficRows([...data.activeTraffic, ...data.trafficHistory.slice(0, 20)], query) };
