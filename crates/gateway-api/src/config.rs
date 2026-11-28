@@ -12,8 +12,11 @@ use std::{env, net::SocketAddr};
 pub struct Config {
     pub database_url: String,
     pub redis_url: String,
-    pub litellm_base_url: String,
-    pub litellm_service_key: String,
+    pub litellm_base_url: Option<String>,
+    pub litellm_service_key: Option<String>,
+    pub prefer_direct_openai: bool,
+    pub direct_anthropic_base_url: Option<String>,
+    pub direct_anthropic_service_key: Option<String>,
     pub gateway_admin_token: Option<String>,
     pub direct_openai_base_url: Option<String>,
     pub direct_openai_service_key: Option<String>,
@@ -45,11 +48,26 @@ impl Config {
     pub fn from_env() -> GatewayResult<Self> {
         let database_url = required("DATABASE_URL")?;
         let redis_url = required("REDIS_URL")?;
-        let litellm_base_url = required("LITELLM_BASE_URL")?;
-        let litellm_service_key = required("LITELLM_SERVICE_KEY")?;
+        let litellm_base_url = optional("LITELLM_BASE_URL");
+        let litellm_service_key = optional("LITELLM_SERVICE_KEY");
+        if litellm_base_url.is_some() != litellm_service_key.is_some() {
+            return Err(GatewayError::InvalidConfiguration);
+        }
         let gateway_admin_token = optional("GATEWAY_ADMIN_TOKEN");
         let direct_openai_base_url = optional("DIRECT_OPENAI_BASE_URL");
         let direct_openai_service_key = optional("DIRECT_OPENAI_SERVICE_KEY");
+        let prefer_direct_openai = optional_bool("GATEWAY_PREFER_DIRECT_OPENAI")?
+            .unwrap_or(litellm_base_url.is_none() && direct_openai_base_url.is_some());
+        if prefer_direct_openai
+            && (direct_openai_base_url.is_none() || direct_openai_service_key.is_none())
+        {
+            return Err(GatewayError::InvalidConfiguration);
+        }
+        let direct_anthropic_base_url = optional("DIRECT_ANTHROPIC_BASE_URL");
+        let direct_anthropic_service_key = optional("DIRECT_ANTHROPIC_SERVICE_KEY");
+        if direct_anthropic_base_url.is_some() != direct_anthropic_service_key.is_some() {
+            return Err(GatewayError::InvalidConfiguration);
+        }
         let relayna_worker_token = optional("RELAYNA_WORKER_TOKEN");
         let relayna_studio_base_url = optional("RELAYNA_STUDIO_BASE_URL");
         let relayna_studio_token = optional("RELAYNA_STUDIO_TOKEN");
@@ -258,6 +276,9 @@ impl Config {
             redis_url,
             litellm_base_url,
             litellm_service_key,
+            prefer_direct_openai,
+            direct_anthropic_base_url,
+            direct_anthropic_service_key,
             gateway_admin_token,
             direct_openai_base_url,
             direct_openai_service_key,

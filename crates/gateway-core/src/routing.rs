@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub enum Provider {
     LiteLlm,
     OpenAiCompatible,
+    Anthropic,
     InternalService,
 }
 
@@ -165,6 +166,7 @@ impl Provider {
         match self {
             Self::LiteLlm => "litellm",
             Self::OpenAiCompatible => "openai-compatible",
+            Self::Anthropic => "anthropic",
             Self::InternalService => "internal-service",
         }
     }

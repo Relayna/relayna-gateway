@@ -37,7 +37,7 @@ See [gateway monitoring](docs/operations/gateway-monitoring.md), [Traffic](docs/
 
 ## Start locally
 
-Gateway needs PostgreSQL 14+, Redis 6+, and LiteLLM or another supported upstream. Install the repository's Rust toolchain and configure the required connection and credential variables using [Getting Started](docs/getting-started.md), then run:
+Gateway needs PostgreSQL 14+ and Redis 6+. Choose the configured task services and inference providers your deployment needs. Install the repository's Rust toolchain and configure the required connection and credential variables using [Getting Started](docs/getting-started.md), then run:
 
 ```bash
 cargo run -p gateway-api

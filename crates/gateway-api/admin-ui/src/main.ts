@@ -1153,6 +1153,7 @@ async function keys() {
           <option value="">Route default</option>
           <option value="litellm">LiteLLM</option>
           <option value="openai-compatible">OpenAI-compatible</option>
+          <option value="anthropic">Anthropic</option>
           <option value="internal-service">Internal service</option>
         </select></label>
         <label data-policy-sim-model>Model<input name="model" value="gpt-4.1-mini"></label>
@@ -3081,7 +3082,7 @@ async function usage() {
         <label>Project<select name="project_id"><option value="">All</option>${projectOptions()}</select></label>
         <label>Virtual key<select name="key_id"><option value="">All</option>${keyOptions()}</select></label>
         <label>Service<select name="service"><option value="">All</option>${serviceOptions()}</select></label>
-        <label>Provider<select name="provider"><option value="">All</option><option value="litellm">litellm</option><option value="openai-compatible">openai-compatible</option><option value="internal-service">internal-service</option></select></label>
+        <label>Provider<select name="provider"><option value="">All</option><option value="litellm">litellm</option><option value="openai-compatible">openai-compatible</option><option value="anthropic">anthropic</option><option value="internal-service">internal-service</option></select></label>
         <label>Status<select name="status"><option value="">All</option><option value="success">Success</option><option value="failure">Failure</option></select></label>
         <label>Status code<input name="status_code" type="number" min="100" max="599" placeholder="500"></label>
         <label>Time range<select name="time_preset">
@@ -4905,7 +4906,7 @@ function mappingTargetName(mapping) {
 function providerPolicySelect(selected = [], neutral = false) {
   const values = new Set(Array.isArray(selected) && selected.length ? selected : neutral ? [] : ["litellm"]);
   return `<div class="checkbox-group" role="group" aria-label="Providers">
-    ${["litellm", "internal-service"].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
+    ${["litellm", "openai-compatible", "anthropic", "internal-service"].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
   </div>`;
 }
 

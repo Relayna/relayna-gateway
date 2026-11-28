@@ -10,7 +10,7 @@ flowchart LR
   core["gateway-core decisions"]
   store["PostgreSQL"]
   redis["Redis"]
-  litellm["LiteLLM or OpenAI-compatible upstream"]
+  upstream["Native providers, LiteLLM, or registered SDK services"]
   admin["Embedded admin portal"]
   entra["Microsoft Entra ID"]
 
@@ -23,7 +23,7 @@ flowchart LR
   control --> core
   core --> store
   core --> redis
-  proxy --> litellm
+  proxy --> upstream
 ```
 
 ## Request Flow
@@ -158,6 +158,19 @@ from an exact RSS limit. Rewritten output has a separate allocation charge;
 serialization preserves the original input extent and its processing workspace,
 including for unknown-length uploads and shrinking rewrites. A separate optional upstream request/stream ceiling
 spans the entire provider operation. See [mixed-body operation and limits](operations.md#mixed-body-sizes).
+
+LiteLLM is an optional upstream. Canonical OpenAI-compatible and
+Anthropic-compatible routes can use separately configured native credentials.
+The proxy evaluates the selected provider against the effective policy and
+keeps the existing route enablement, limits, and request governance.
+Foundry uses the registered service and its configured identity.
+[Configure upstream access](getting-started.md#configure-upstream-access).
+
+The global task API routes service-qualified IDs to an exact task service
+registration. It reuses registered service authorization and delegates durable
+submission, status, history, and replay to the SDK. Result and attachment
+endpoints project retained SDK status without adding task state to Gateway.
+[Task API contract](relayna-task-services.md#global-task-api).
 
 Canonical OpenAI-compatible and Anthropic-compatible routes can run in
 `managed_by_gateway` mode or `direct_litellm_passthrough` mode. Direct mode

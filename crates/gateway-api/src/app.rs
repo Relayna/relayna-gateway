@@ -3458,6 +3458,7 @@ fn parse_simulation_provider(value: &str) -> GatewayResult<Provider> {
     match value {
         "litellm" => Ok(Provider::LiteLlm),
         "openai-compatible" => Ok(Provider::OpenAiCompatible),
+        "anthropic" => Ok(Provider::Anthropic),
         "internal-service" => Ok(Provider::InternalService),
         _ => Err(GatewayError::PolicyDenied),
     }
