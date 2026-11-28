@@ -205,7 +205,7 @@ function setPending(root, pending, controls = null) {
   return targets;
 }
 
-async function api(path, options = {}) {
+async function api(path, { retryAuthentication = false, ...options } = {}) {
   const headers = {
     "content-type": "application/json",
     ...(token() ? { authorization: `Bearer ${token()}` } : {}),
@@ -219,17 +219,36 @@ async function api(path, options = {}) {
   finally { if (writing) pendingWrites -= 1; }
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
+    let code;
     try {
       const body = await response.json();
-      const code = body.error?.code;
+      code = body.error?.code;
       const detail = body.error?.message || body.error?.detail;
       message = [code, detail].filter(Boolean).join(": ") || message;
     } catch (_) {}
+    if (retryAuthentication && !writing && response.status === 503 && code === "authentication_overloaded") {
+      const retryAfterSeconds = Number(response.headers.get("Retry-After") ?? "1");
+      await new Promise((resolve) => setTimeout(resolve, retryAfterSeconds * 1000));
+      options.signal?.throwIfAborted();
+      return api(path, options);
+    }
     throw new Error(message);
   }
   if (options.method && options.method !== "GET") clearDirtyForms();
   if (response.status === 204) return null;
   return response.json();
+}
+
+async function loadAdminCatalog(paths) {
+  if (!token()) return Promise.all(paths.map((path) => api(path)));
+  const { signal } = viewController;
+  const results = [];
+  // Each operator-token request uses a shared Argon2 worker.
+  for (const path of paths) {
+    signal.throwIfAborted();
+    results.push(await api(path, { signal, retryAuthentication: true }));
+  }
+  return results;
 }
 
 async function json(path, options = {}) {
@@ -1667,12 +1686,12 @@ async function openFoundryEditor(kind, record, trigger) {
 
 async function providers() {
   const renderId = ++renderGeneration;
-  const loaded = await Promise.all([
-    api("/admin-ui/admin/providers"),
-    api("/admin-ui/admin/providers/litellm-credentials"),
-    api("/admin-ui/admin/providers/litellm-passthrough"),
-    api("/admin-ui/admin/keys"),
-    api("/admin-ui/admin/projects"),
+  const loaded = await loadAdminCatalog([
+    "/admin-ui/admin/providers",
+    "/admin-ui/admin/providers/litellm-credentials",
+    "/admin-ui/admin/providers/litellm-passthrough",
+    "/admin-ui/admin/keys",
+    "/admin-ui/admin/projects",
   ]);
   if (renderId !== renderGeneration) return;
   [state.providers, state.litellmCredentialMappings, state.litellmPassthroughSettings, state.keys, state.projects] = loaded;
@@ -1927,11 +1946,11 @@ function updateLiteLlmMappingTargetVisibility() {
 
 async function routes() {
   const renderId = ++renderGeneration;
-  const loaded = await Promise.all([
-    api("/admin-ui/admin/openai-routes"),
-    api("/admin-ui/admin/anthropic-routes"),
-    api("/admin-ui/admin/services"),
-    api("/admin-ui/admin/route-identities"),
+  const loaded = await loadAdminCatalog([
+    "/admin-ui/admin/openai-routes",
+    "/admin-ui/admin/anthropic-routes",
+    "/admin-ui/admin/services",
+    "/admin-ui/admin/route-identities",
   ]);
   if (renderId !== renderGeneration) return;
   [state.openaiRoutes, state.anthropicRoutes, state.services, state.routeIdentities] = loaded;

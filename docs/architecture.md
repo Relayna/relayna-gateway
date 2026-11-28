@@ -221,6 +221,12 @@ as break-glass access to approve the first Entra administrator. After an active
 token exists, env changes are ignored and rotation through the Admin portal is
 the supported change path.
 
+The Admin portal loads the Providers and Routes catalogs sequentially in
+operator-token mode to avoid filling the shared Argon2 workers with a single
+page load. If verification is temporarily overloaded, each catalog read retries
+once after the Gateway's `Retry-After` delay. Entra sessions load both catalogs
+with parallel reads.
+
 Owner APIs resolve the signed-in portal member or workload identity and inject
 the exact authorized service or project into every store query. Browser OIDC
 tokens never reach JavaScript, while managed identities must match tenant,
