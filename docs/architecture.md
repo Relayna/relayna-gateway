@@ -69,19 +69,19 @@ and a changed project is reflected in the returned identity. Operator state
 changes during verification also fail closed. These checks narrow the race with
 revocation; they do not lock identity state for a whole upstream request.
 
-Concurrent cold virtual-key requests with the same process-HMAC proof share one
-verification job **before** competing for crypto capacity. The proof binds the
-key ID, presented secret, and full stored hash; a wrong secret or changed hash
-cannot join a valid job. There are at most ten shared jobs, 63 followers per
+Concurrent cold virtual-key requests and operator-token requests with the same
+process-HMAC proof share one verification job **before** competing for crypto
+capacity. The proof binds the credential kind, ID, presented secret, and full
+stored hash. There are at most ten shared jobs, 63 followers per
 proof and 64 followers across all proofs. Each subscriber waits at most one
 second. Cancelling the first request does not cancel work needed by followers;
 the bounded job completes even if all subscribers leave. A stalled blocking job
 continues to hold its worker permit. Completion, panic, or runtime shutdown
-removes its registry entry and wakes subscribers. Every successful cold
-subscriber independently reloads and validates current database state, including
-project changes, before authorization. Failures are shared only with current
-subscribers and are never cached. Operator tokens and key generation retain the
-same executor without proof sharing.
+removes its registry entry and wakes subscribers. Every successful subscriber
+independently reloads and validates current database state before authorization.
+Operator-token requests also check their individual endpoint's required scopes.
+Operator-token results and verification failures are shared only with current
+subscribers. Key generation uses the same executor independently.
 
 Successful virtual-key secret verification can be reused for 60 seconds within
 one process, up to 1,024 proofs. Each proof binds the key ID, presented secret,
@@ -220,12 +220,6 @@ otherwise the gateway generates and prints one raw token once. Use that token
 as break-glass access to approve the first Entra administrator. After an active
 token exists, env changes are ignored and rotation through the Admin portal is
 the supported change path.
-
-The Admin portal loads the Providers and Routes catalogs sequentially in
-operator-token mode to avoid filling the shared Argon2 workers with a single
-page load. If verification is temporarily overloaded, each catalog read retries
-once after the Gateway's `Retry-After` delay. Entra sessions load both catalogs
-with parallel reads.
 
 Owner APIs resolve the signed-in portal member or workload identity and inject
 the exact authorized service or project into every store query. Browser OIDC

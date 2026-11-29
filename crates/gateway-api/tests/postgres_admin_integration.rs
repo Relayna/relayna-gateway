@@ -432,7 +432,7 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     .await;
     expect_success(status, &value, "virtual-key guardrail test");
 
-    for path in [
+    let page_reads = [
         "/admin-ui/admin/projects",
         "/admin-ui/admin/keys",
         "/admin-ui/admin/services",
@@ -447,8 +447,13 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
         "/admin-ui/admin/audit-events",
         "/admin-ui/admin/provider-health/state",
         "/admin-ui/admin/services/import/versions",
-    ] {
-        let (status, value) = call(app.clone(), Method::GET, path, Some(&token), None).await;
+        "/admin-ui/admin/usage/summary",
+    ];
+    let responses = futures_util::future::join_all(
+        page_reads.map(|path| call(app.clone(), Method::GET, path, Some(&token), None)),
+    )
+    .await;
+    for (path, (status, value)) in page_reads.into_iter().zip(responses) {
         expect_success(status, &value, path);
     }
 
@@ -981,7 +986,7 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     assert_eq!(status, StatusCode::CONFLICT);
 
     let (status, rotated) = call(
-        app,
+        app.clone(),
         Method::POST,
         "/admin-ui/admin/operator-token/rotate",
         Some(&token),
@@ -989,6 +994,25 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     )
     .await;
     expect_success(status, &rotated, "rotate operator token");
-    assert!(rotated["raw_token"].as_str().is_some());
+    let new_token = rotated["raw_token"].as_str().expect("rotated token");
+    let (status, denied) = call(
+        app.clone(),
+        Method::GET,
+        "/admin-ui/admin/projects",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(denied["error"]["code"], "disabled_operator_token");
+    let (status, projects) = call(
+        app,
+        Method::GET,
+        "/admin-ui/admin/projects",
+        Some(new_token),
+        None,
+    )
+    .await;
+    expect_success(status, &projects, "list projects with the rotated token");
     mock_task.abort();
 }

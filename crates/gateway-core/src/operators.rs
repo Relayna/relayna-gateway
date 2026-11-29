@@ -1,5 +1,5 @@
 use crate::{
-    auth::verify_secret,
+    auth::verify_operator_secret,
     errors::{GatewayError, GatewayResult},
 };
 use argon2::{
@@ -247,9 +247,7 @@ pub async fn verify_stored_operator_token(
     if stored.disabled || stored.revoked_at.is_some() {
         return Err(GatewayError::DisabledOperatorToken);
     }
-    let raw = zeroize::Zeroizing::new(raw_token.to_owned());
-    let hash = zeroize::Zeroizing::new(stored.token_hash.clone());
-    crate::auth::run_key_crypto(move || verify_secret(&raw, &hash))
+    verify_operator_secret(stored.id, raw_token, &stored.token_hash)
         .await
         .map_err(|error| match error {
             GatewayError::AuthenticationOverloaded => error,

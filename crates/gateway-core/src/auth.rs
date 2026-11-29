@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 mod verification_cache;
 #[path = "verification_flight.rs"]
 mod verification_flight;
+use verification_cache::CredentialKind;
 
 const RELAYNA_KEY_PREFIX: &str = "rk_live_";
 const LOOKUP_PREFIX_LEN: usize = 16;
@@ -41,6 +42,13 @@ pub async fn run_key_crypto<T: Send + 'static>(
     work: impl FnOnce() -> GatewayResult<T> + Send + 'static,
 ) -> GatewayResult<T> {
     verify_in_background(&KEY_VERIFICATION_SLOTS, &KEY_VERIFICATION_WAITERS, work).await
+}
+
+pub(crate) async fn verify_operator_secret(id: Uuid, raw: &str, hash: &str) -> GatewayResult<()> {
+    let proof = verification_cache::proof(CredentialKind::OperatorToken, id, raw, hash);
+    let raw = Zeroizing::new(raw.to_owned());
+    let hash = Zeroizing::new(hash.to_owned());
+    verification_flight::verify(proof, move || verify_secret(&raw, &hash)).await
 }
 
 pub async fn run_verification_cache_maintenance() {
@@ -198,11 +206,16 @@ where
             .ok_or(GatewayError::InvalidVirtualKey)?;
         validate_key_state(&stored, current_time())?;
 
-        let proof = verification_cache::proof(stored.id, key.raw(), &stored.key_hash);
+        let proof = verification_cache::proof(
+            CredentialKind::VirtualKey,
+            stored.id,
+            key.raw(),
+            &stored.key_hash,
+        );
         if !verification_cache::contains(proof) {
             let raw_key = key.raw.clone();
             let key_hash = Zeroizing::new(stored.key_hash.clone());
-            verification_flight::verify(proof, move || {
+            verification_flight::verify_cached(proof, move || {
                 if !verification_cache::contains(proof) {
                     verify_secret(&raw_key, &key_hash)?;
                     verification_cache::insert(proof);
@@ -455,6 +468,54 @@ mod tests {
         );
         assert_eq!(KEY_VERIFICATION_WAITERS.available_permits(), 8);
         drop(held);
+    }
+
+    #[tokio::test]
+    async fn concurrent_operator_requests_share_only_in_flight_verification() {
+        let _auth_test = AUTH_TEST_LOCK.lock().await;
+        let raw = format!("op_live_{}", Uuid::new_v4().simple());
+        let stored = crate::operators::StoredOperatorToken {
+            id: Uuid::new_v4(),
+            token_prefix: crate::operators::operator_token_prefix(&raw).unwrap(),
+            token_hash: hash(&raw),
+            roles: vec![],
+            scopes: vec![],
+            disabled: false,
+            revoked_at: None,
+        };
+        let held = KEY_VERIFICATION_SLOTS.acquire_many(2).await.unwrap();
+        let spawn = |raw: String| {
+            let stored = stored.clone();
+            tokio::spawn(async move {
+                crate::operators::verify_stored_operator_token(&raw, &stored).await
+            })
+        };
+        let requests: Vec<_> = (0..12).map(|_| spawn(raw.clone())).collect();
+        let wrong = spawn(format!("{raw}_wrong"));
+        tokio::time::timeout(StdDuration::from_millis(200), async {
+            while verification_flight::follower_count() != 11
+                || KEY_VERIFICATION_WAITERS.available_permits() != 6
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(held);
+        for request in requests {
+            assert_eq!(request.await.unwrap().unwrap().token_id, stored.id);
+        }
+        assert_eq!(
+            wrong.await.unwrap(),
+            Err(GatewayError::InvalidOperatorToken)
+        );
+
+        let _held = KEY_VERIFICATION_SLOTS.acquire_many(2).await.unwrap();
+        assert_eq!(
+            crate::operators::verify_stored_operator_token(&raw, &stored).await,
+            Err(GatewayError::AuthenticationOverloaded),
+            "a later request must compete for a new verifier"
+        );
     }
 
     #[tokio::test]
