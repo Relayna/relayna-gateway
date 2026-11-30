@@ -199,7 +199,7 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     .await
     .expect("point LiteLLM UI proxy at mock");
     let app = app::router_with_studio(
-        store,
+        store.clone(),
         RedisReadiness::new(&redis_url).expect("Redis readiness client"),
         Some(app::StudioCatalogClient::new(
             &mock_url,
@@ -327,6 +327,17 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     expect_success(status, &key, "create key");
     let key_id = key["key"]["id"].as_str().expect("key id");
     let raw_key = key["raw_key"].as_str().expect("raw key");
+    let customer_sources = format!("/admin-ui/admin/keys/{key_id}/customer-usage-sources");
+    let (status, sources) = call(
+        app.clone(),
+        Method::GET,
+        &customer_sources,
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &sources, "check unmapped customer source");
+    assert_eq!(sources, json!({"litellm": false}));
 
     let (status, value) = call(
         app.clone(),
@@ -631,6 +642,16 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
         let (status, value) = call(app.clone(), method, &path, Some(&token), None).await;
         expect_success(status, &value, &path);
     }
+    let (status, sources) = call(
+        app.clone(),
+        Method::GET,
+        &customer_sources,
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &sources, "check mapped customer source");
+    assert_eq!(sources, json!({"litellm": true}));
 
     for (method, path, body) in [
         (
@@ -939,6 +960,79 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
             "{path} returned {status}"
         );
     }
+
+    sqlx::query("INSERT INTO usage_events (request_id, key_id, project_id, route, provider, status, status_code, latency_ms, created_at, customer_id, total_tokens, estimated_cost) SELECT $1 || n, $2::uuid, $3::uuid, '/v1/messages', 'anthropic', 'success', 200, 1, '2026-06-02T12:00:00Z', 'customer-' || lpad(n::text, 3, '0'), CASE WHEN n = 1 THEN NULL ELSE 8 END, CASE WHEN n = 1 THEN NULL ELSE 0.02 END FROM generate_series(1, 105) AS n")
+        .bind(&suffix).bind(key_id).bind(project_id).execute(store.pool()).await.unwrap();
+    let dates = "start_date=2026-06-02&end_date=2026-06-02";
+    let query = format!("project_id={project_id}&{dates}");
+    let customers = format!("/admin-ui/admin/usage/customers?{query}");
+    let (status, _) = call(app.clone(), Method::GET, &customers, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, rows) = call(app.clone(), Method::GET, &customers, Some(&token), None).await;
+    expect_success(status, &rows, "browse native customers");
+    assert_eq!(rows["source"], "gateway");
+    assert_eq!(rows["customers"].as_array().unwrap().len(), 50);
+    assert_eq!(
+        rows["customers"][0],
+        json!({"customer_id":"customer-001","requests":1,"total_tokens":null,"recorded_cost_usd":null,"requests_with_cost":0})
+    );
+    assert_eq!(rows["next_after"], "customer-050");
+    let (status, rows) = call(
+        app.clone(),
+        Method::GET,
+        &format!("{customers}&after=customer-050"),
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &rows, "page native customers");
+    assert_eq!(rows["customers"][0]["customer_id"], "customer-051");
+    let (status, rows) = call(
+        app.clone(),
+        Method::GET,
+        &format!(
+            "/admin-ui/admin/usage/customers?key_id={key_id}&{dates}&customer_id=customer-051"
+        ),
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &rows, "find exact native customer by key");
+    assert_eq!(
+        rows["customers"],
+        json!([{"customer_id":"customer-051","requests":1,"total_tokens":8,"recorded_cost_usd":0.02,"requests_with_cost":1}])
+    );
+    let (status, rows) = call(
+        app.clone(),
+        Method::GET,
+        &format!(
+            "/admin-ui/admin/usage/customers?project_id={}&key_id={key_id}&{dates}",
+            Uuid::new_v4()
+        ),
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &rows, "scope native customers by project");
+    assert_eq!(rows["customers"], json!([]));
+    let (status, csv) = call(
+        app.clone(),
+        Method::GET,
+        &format!("/admin-ui/admin/usage/customers/export.csv?{query}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &csv, "export native customers");
+    let csv = csv.as_str().unwrap();
+    assert!(csv.starts_with("source,project_id,key_id,customer_id,"));
+    assert!(csv.contains(",customer-105,1,8,0.02,1,"));
+    assert_eq!(csv.lines().count(), 106);
+    sqlx::query("DELETE FROM usage_events WHERE project_id = $1::uuid AND customer_id IS NOT NULL")
+        .bind(project_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
 
     let empty_project_name = format!("empty-coverage-{suffix}");
     let (status, empty_project) = call(

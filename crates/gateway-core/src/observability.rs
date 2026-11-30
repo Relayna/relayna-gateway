@@ -42,6 +42,23 @@ pub struct UsageQuery {
     pub sort_order: Option<String>,
 }
 
+pub struct CustomerUsageFilter {
+    pub project_id: Option<Uuid>,
+    pub key_id: Option<Uuid>,
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    pub customer_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CustomerUsageRow {
+    pub customer_id: String,
+    pub requests: i64,
+    pub total_tokens: Option<i64>,
+    pub recorded_cost_usd: Option<f64>,
+    pub requests_with_cost: i64,
+}
+
 fn deserialize_optional_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
 where
     D: Deserializer<'de>,
@@ -272,6 +289,20 @@ pub struct ProviderHealth {
 pub trait UsageQueryStore: Send + Sync {
     async fn usage_summary(&self, query: UsageQuery) -> GatewayResult<UsageSummary>;
 
+    async fn customer_usage_page(
+        &self,
+        _filter: &CustomerUsageFilter,
+        _after: Option<&str>,
+        _limit: i64,
+        _snapshot: Option<&str>,
+    ) -> GatewayResult<Vec<CustomerUsageRow>> {
+        Err(crate::GatewayError::StoreUnavailable)
+    }
+
+    async fn customer_usage_snapshot(&self) -> GatewayResult<String> {
+        Err(crate::GatewayError::StoreUnavailable)
+    }
+
     async fn usage_timeseries(&self, query: UsageQuery)
         -> GatewayResult<Vec<UsageTimeseriesPoint>>;
 
@@ -382,6 +413,22 @@ impl<T> UsageQueryStore for std::sync::Arc<T>
 where
     T: UsageQueryStore + ?Sized,
 {
+    async fn customer_usage_page(
+        &self,
+        filter: &CustomerUsageFilter,
+        after: Option<&str>,
+        limit: i64,
+        snapshot: Option<&str>,
+    ) -> GatewayResult<Vec<CustomerUsageRow>> {
+        (**self)
+            .customer_usage_page(filter, after, limit, snapshot)
+            .await
+    }
+
+    async fn customer_usage_snapshot(&self) -> GatewayResult<String> {
+        (**self).customer_usage_snapshot().await
+    }
+
     async fn usage_summary(&self, query: UsageQuery) -> GatewayResult<UsageSummary> {
         (**self).usage_summary(query).await
     }

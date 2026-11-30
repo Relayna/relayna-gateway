@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use chrono::Datelike;
+use gateway_core::observability::{CustomerUsageFilter, CustomerUsageRow};
 use gateway_core::{
     access::{
         ManagedIdentityBinding, ManagedIdentityCreateRequest, ManagedIdentityPatchRequest,
@@ -963,9 +964,10 @@ impl PostgresStore {
                 created_at,
                 diagnostics,
                 pricing_rule_fingerprint,
-                task_service_name
+                task_service_name,
+                customer_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text::numeric, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text::numeric, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
             "#,
         )
         .bind(&event.request_id)
@@ -999,6 +1001,7 @@ impl PostgresStore {
         .bind(sqlx::types::Json(&event.diagnostics))
         .bind(&event.pricing_rule_fingerprint)
         .bind(task_service)
+        .bind(&event.customer_id)
         .execute(&self.pool)
         .await
         .map_err(|_| GatewayError::StoreUnavailable)?;
@@ -4775,6 +4778,73 @@ impl ServiceRouteLookup for PostgresStore {
 
 #[async_trait]
 impl UsageQueryStore for PostgresStore {
+    async fn customer_usage_snapshot(&self) -> GatewayResult<String> {
+        sqlx::query_scalar("SELECT pg_current_snapshot()::text")
+            .fetch_one(&self.usage_pool)
+            .await
+            .map_err(|_| GatewayError::StoreUnavailable)
+    }
+
+    async fn customer_usage_page(
+        &self,
+        filter: &CustomerUsageFilter,
+        after: Option<&str>,
+        limit: i64,
+        snapshot: Option<&str>,
+    ) -> GatewayResult<Vec<CustomerUsageRow>> {
+        let mut query = QueryBuilder::<Postgres>::new(
+            "SELECT customer_id, count(*), sum(total_tokens)::bigint,
+             sum(estimated_cost)::double precision, count(estimated_cost)
+             FROM usage_events u WHERE customer_id IS NOT NULL AND created_at >= ",
+        );
+        query.push_bind(filter.from).push(" AND created_at < ");
+        query.push_bind(filter.to).push(" AND project_id ");
+        if let Some(project_id) = filter.project_id {
+            query.push("= ").push_bind(project_id);
+        } else {
+            query.push("IS NULL");
+        }
+        if let Some(key_id) = filter.key_id {
+            query.push(" AND key_id = ").push_bind(key_id);
+        }
+        if let Some(customer_id) = &filter.customer_id {
+            query.push(" AND customer_id = ").push_bind(customer_id);
+        }
+        if let Some(after) = after {
+            query.push(" AND customer_id > ").push_bind(after);
+        }
+        if let Some(snapshot) = snapshot {
+            append_usage_snapshot(&mut query, snapshot, "u");
+        }
+        query
+            .push(" GROUP BY customer_id ORDER BY customer_id LIMIT ")
+            .push_bind(limit.clamp(1, 101));
+        query
+            .build_query_as::<(String, i64, Option<i64>, Option<f64>, i64)>()
+            .fetch_all(&self.usage_pool)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(
+                        |(
+                            customer_id,
+                            requests,
+                            total_tokens,
+                            recorded_cost_usd,
+                            requests_with_cost,
+                        )| CustomerUsageRow {
+                            customer_id,
+                            requests,
+                            total_tokens,
+                            recorded_cost_usd,
+                            requests_with_cost,
+                        },
+                    )
+                    .collect()
+            })
+            .map_err(|_| GatewayError::StoreUnavailable)
+    }
+
     async fn usage_summary(&self, query: UsageQuery) -> GatewayResult<UsageSummary> {
         let mut builder = QueryBuilder::<Postgres>::new(
             r#"
@@ -10286,6 +10356,7 @@ mod tests {
             request_id: format!("usage-{suffix}"),
             key_id: key.id,
             project_id: Some(project.id),
+            customer_id: None,
             route: Route::ServiceWildcard,
             model: Some("coverage-model".to_owned()),
             provider: Provider::InternalService,

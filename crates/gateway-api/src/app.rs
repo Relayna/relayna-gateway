@@ -1,3 +1,4 @@
+mod customer_usage;
 mod gateway_monitoring;
 mod litellm_customer_export;
 mod litellm_spend;
@@ -725,6 +726,15 @@ fn router_with_state_and_admission(
         .route("/admin-ui/admin/usage/by-project", get(usage_by_project))
         .route("/admin-ui/admin/usage/by-model", get(usage_by_model))
         .route("/admin-ui/admin/usage/by-provider", get(usage_by_provider))
+        .route("/admin-ui/admin/usage/customers", get(customer_usage::page))
+        .route(
+            "/admin-ui/admin/usage/customers/export.csv",
+            get(customer_usage::export),
+        )
+        .route(
+            "/admin-ui/admin/keys/{key_id}/customer-usage-sources",
+            get(customer_usage::sources),
+        )
         .route(
             "/admin-ui/admin/keys/{key_id}/litellm-spend",
             get(litellm_spend::key_spend),
@@ -10490,6 +10500,7 @@ mod tests {
             request_id: request_id.to_owned(),
             key_id: Uuid::new_v4(),
             project_id: Some(project_id),
+            customer_id: None,
             route: Route::ServiceWildcard,
             model: None,
             provider: gateway_core::Provider::InternalService,
@@ -12573,6 +12584,7 @@ mod tests {
                 request_id: "req-orders-ok".to_owned(),
                 key_id: Uuid::new_v4(),
                 project_id: Some(Uuid::new_v4()),
+                customer_id: None,
                 route: Route::ServiceWildcard,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -12603,6 +12615,7 @@ mod tests {
                 request_id: "req-orders-failed-debug".to_owned(),
                 key_id: Uuid::new_v4(),
                 project_id: None,
+                customer_id: None,
                 route: Route::ServiceWildcard,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -12633,6 +12646,7 @@ mod tests {
                 request_id: "req-payments-cross-service".to_owned(),
                 key_id: Uuid::new_v4(),
                 project_id: None,
+                customer_id: None,
                 route: Route::ServiceWildcard,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -15734,6 +15748,7 @@ mod tests {
                 request_id: "req-success".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::ChatCompletions,
                 model: Some("gpt-test".to_owned()),
                 provider: gateway_core::Provider::LiteLlm,
@@ -15764,6 +15779,7 @@ mod tests {
                 request_id: "=req-failure".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::ServiceWildcard,
                 model: Some("gpt-test".to_owned()),
                 provider: gateway_core::Provider::InternalService,
@@ -15895,6 +15911,7 @@ mod tests {
                 request_id: "svc-fixed".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::Summary,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -15925,6 +15942,7 @@ mod tests {
                 request_id: "svc-rule".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::Translation,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -16004,6 +16022,7 @@ mod tests {
             request_id: "project-a-key-a-summarizer-1".to_owned(),
             key_id: key_a,
             project_id: Some(project_a),
+            customer_id: None,
             route: Route::Summary,
             model: None,
             provider: gateway_core::Provider::InternalService,
@@ -16150,6 +16169,7 @@ mod tests {
                 request_id: "svc-fixed".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::Summary,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -16180,6 +16200,7 @@ mod tests {
                 request_id: "svc-rule".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::Translation,
                 model: None,
                 provider: gateway_core::Provider::InternalService,
@@ -16210,6 +16231,7 @@ mod tests {
                 request_id: "svc-next".to_owned(),
                 key_id,
                 project_id: Some(project_id),
+                customer_id: None,
                 route: Route::Summary,
                 model: None,
                 provider: gateway_core::Provider::InternalService,

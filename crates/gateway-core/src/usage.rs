@@ -7,6 +7,19 @@ use uuid::Uuid;
 
 use crate::GatewayResult;
 
+pub const CUSTOMER_ID_HEADER: &str = "x-customer-id";
+
+pub fn valid_customer_id(value: &str) -> bool {
+    let mut bytes = value.bytes();
+    value.len() <= 128
+        && !value.starts_with(crate::auth::RELAYNA_KEY_PREFIX)
+        && !value.starts_with(crate::operators::OPERATOR_TOKEN_PREFIX)
+        && bytes
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageStatus {
     Success,
@@ -19,6 +32,7 @@ pub struct UsageEvent {
     pub request_id: String,
     pub key_id: Uuid,
     pub project_id: Option<Uuid>,
+    pub customer_id: Option<String>,
     pub route: Route,
     pub model: Option<String>,
     pub provider: Provider,
@@ -134,6 +148,7 @@ impl UsageEvent {
             request_id: request_id.into(),
             key_id: key.key_id,
             project_id: key.project_id,
+            customer_id: None,
             route,
             model,
             provider: Provider::LiteLlm,
@@ -163,6 +178,11 @@ impl UsageEvent {
 
     pub fn with_estimated_cost_usd(mut self, estimated_cost_usd: Option<f64>) -> Self {
         self.estimated_cost_usd = estimated_cost_usd;
+        self
+    }
+
+    pub fn with_customer_id(mut self, customer_id: Option<String>) -> Self {
+        self.customer_id = customer_id;
         self
     }
 

@@ -34,8 +34,8 @@ unavailable; Gateway does not substitute its own usage totals.
 
 ## Browse customer costs
 
-In **Usage & cost**, select a **Virtual key** and apply filters to show
-**LiteLLM customer costs**. Choose **From (UTC day)** and **To (UTC day)**, then
+In **Usage & cost**, select a **Virtual key** and apply filters, then choose
+**LiteLLM** as the **Customer usage source**. Choose **From (UTC day)** and **To (UTC day)**, then
 select **Load customer costs**. The table shows each recorded **Customer ID**,
 **Cost (USD)** and **Requests** for the selected key's mapped LiteLLM credential.
 Enabled key mappings take precedence over project mappings, including for
@@ -96,6 +96,10 @@ are excluded from the table. An available empty result says no activity was
 recorded for the checked customers; failed reads display **unavailable**, without
 showing zero costs. If activity exceeds the bounded read, try a shorter date
 range or smaller page.
+
+Native Gateway customer reporting uses `x-customer-id`. An application can send
+both headers on the same request when it needs attribution in both reports.
+See [Gateway customer usage](admin-portal.md#customer-usage).
 
 The additive endpoint is
 `GET /admin-ui/admin/keys/{key_id}/litellm-customer-spend?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`.
