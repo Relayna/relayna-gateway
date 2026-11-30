@@ -1026,23 +1026,72 @@ describe("Foundry connection verification", () => {
 import { ProviderCreate, mountProviderCreate } from "../crates/gateway-api/admin-ui/src/react/provider-create";
 describe("unified provider creation", () => {
   const props = () => ({onSave:vi.fn().mockResolvedValue(undefined),onClose:vi.fn()});
+  const picker = () => screen.getByRole("combobox",{name:"Provider"});
+  const choose = async (user: ReturnType<typeof userEvent.setup>, label: string) => {
+    await user.click(picker());
+    await user.click(await screen.findByRole("option",{name:label}));
+  };
   const fill = (label:string,value:string) => fireEvent.change(screen.getByLabelText(label),{target:{value}});
-  const submit = () => fireEvent.submit(screen.getByRole("button",{name:"Create provider"}).closest("form")!);
+  const submit = () => fireEvent.submit(screen.getByRole("button",{name:"Save provider"}).closest("form")!);
   const common = () => {fill("Name","Production");fill("Endpoint","http://localhost:4000");};
-  it("offers all providers and preserves ordinary provider creation and enabled state",async()=>{
-    const p=props();render(<ProviderCreate {...p}/>);
-    expect(screen.getByRole("option",{name:"Azure Foundry"})).toBeTruthy();
+  it("starts with an unselected provider and reveals connection settings after a choice",async()=>{
+    const p=props();const user=userEvent.setup();render(<ProviderCreate {...p}/>);
+    expect(picker().textContent).toBe("Select a provider");
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.queryByRole("button",{name:"Save provider"})).toBeNull();
+    expect(screen.queryByText("Deployment setup")).toBeNull();
+    picker().focus();
+    await user.keyboard("{Enter}");
+    const options = within(await screen.findByRole("listbox"));
+    const marks = ["OpenAI","Anthropic","Azure Foundry","LiteLLM","Internal service"].map(name => {
+      const image = options.getByRole("option",{name}).querySelector("img");
+      expect(image?.alt).toBe("");
+      return image?.src;
+    });
+    expect(marks.every(mark => mark?.startsWith("data:image/svg+xml"))).toBe(true);
+    expect(new Set(marks).size).toBe(5);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(p.onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(picker()));
+    await choose(user, "LiteLLM");
     expect((screen.getByLabelText("Name") as HTMLInputElement).required).toBe(true);
     expect((screen.getByLabelText("Endpoint") as HTMLInputElement).required).toBe(true);
     common();await userEvent.setup().click(screen.getByLabelText("Enabled"));
     await act(async()=>submit());expect(p.onSave).toHaveBeenCalledWith({provider:"litellm",name:"Production",base_url:"http://localhost:4000",enabled:false,credential_header_mode:"authorization_bearer",credential_header_name:null,credential_header_value_format:"raw"});
     expect(p.onClose).toHaveBeenCalledOnce();
   });
+  it("saves native upstreams with their own API keys and scopes passthrough to LiteLLM",async()=>{
+    const p=props();const user=userEvent.setup();const onOpenLiteLlmSettings=vi.fn();
+    render(<ProviderCreate {...p} onOpenLiteLlmSettings={onOpenLiteLlmSettings}/>);
+    expect(screen.queryByRole("button",{name:"Open LiteLLM routing"})).toBeNull();
+    await choose(user,"OpenAI");
+    expect((screen.getByLabelText("Endpoint") as HTMLInputElement).value).toBe("https://api.openai.com");
+    expect((screen.getByLabelText("API key") as HTMLInputElement).required).toBe(true);
+    expect(screen.queryByLabelText("Default credential (optional)")).toBeNull();
+    fill("Name","OpenAI");fill("API key","openai-fixture");
+    await act(async()=>submit());
+    expect(p.onSave).toHaveBeenLastCalledWith({provider:"openai-compatible",name:"OpenAI",base_url:"https://api.openai.com",enabled:true,credential:"openai-fixture"});
+    await choose(user,"Anthropic");
+    expect((screen.getByLabelText("Endpoint") as HTMLInputElement).value).toBe("https://api.anthropic.com");
+    expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByLabelText("Credential mode")).toBeNull();
+    fill("Name","Anthropic");fill("API key","anthropic-fixture");
+    await act(async()=>submit());
+    expect(p.onSave).toHaveBeenLastCalledWith({provider:"anthropic",name:"Anthropic",base_url:"https://api.anthropic.com",enabled:true,credential:"anthropic-fixture"});
+    await choose(user,"LiteLLM");
+    await user.click(screen.getByRole("button",{name:"Open LiteLLM routing"}));
+    expect(onOpenLiteLlmSettings).toHaveBeenCalledOnce();
+    expect(p.onSave).toHaveBeenCalledTimes(2);
+  });
   it("supports custom headers and clears credentials when switching provider types",async()=>{
-    const p=props();const user=userEvent.setup();render(<ProviderCreate {...p}/>);common();
+    const p=props();const user=userEvent.setup();render(<ProviderCreate {...p}/>);
+    await choose(user,"LiteLLM");common();
     fill("Default credential (optional)","do-not-carry-over");await user.selectOptions(screen.getByLabelText("Credential mode"),"custom_header");fill("Custom header","x-litellm-key");
-    await user.selectOptions(screen.getByLabelText("Provider"),"internal-service");
+    await choose(user,"Internal service");
     expect((screen.getByLabelText("Default credential (optional)") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByLabelText("Custom header")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Credential mode"),"custom_header");common();
     expect((screen.getByLabelText("Custom header") as HTMLInputElement).required).toBe(true);
     fill("Default credential (optional)"," preserve whitespace ");fill("Custom header","x-service-key");await user.selectOptions(screen.getByLabelText("Header value"),"bearer");
     await act(async()=>submit());expect(p.onSave).toHaveBeenLastCalledWith(expect.objectContaining({provider:"internal-service",enabled:true,credential:" preserve whitespace ",credential_header_mode:"custom_header",credential_header_name:"x-service-key",credential_header_value_format:"bearer"}));
@@ -1050,25 +1099,26 @@ describe("unified provider creation", () => {
     await act(async()=>submit());expect(p.onSave.mock.lastCall![0].credential_header_name).toBeNull();
   });
   it("creates Azure identities without generic credentials or stale hidden fields",async()=>{
-    const p=props();const user=userEvent.setup();render(<ProviderCreate {...p}/>);common();fill("Default credential (optional)","generic-secret");
-    await user.selectOptions(screen.getByLabelText("Provider"),"azure-foundry");
+    const p=props();const user=userEvent.setup();render(<ProviderCreate {...p}/>);
+    await choose(user,"LiteLLM");fill("Default credential (optional)","generic-secret");
+    await choose(user,"Azure Foundry");
     expect(screen.queryByLabelText("Credential mode")).toBeNull();expect(screen.queryByLabelText("Default credential (optional)")).toBeNull();
-    fill("Project endpoint","https://account.services.ai.azure.com/api/projects/demo");fill("Tenant ID","tenant");fill("Client ID","client");
+    fill("Name","Production");fill("Project endpoint","https://account.services.ai.azure.com/api/projects/demo");fill("Tenant ID","tenant");fill("Client ID","client");
     await act(async()=>submit());expect(p.onSave.mock.lastCall![0]).toEqual({provider:"azure-foundry",name:"Production",base_url:"https://account.services.ai.azure.com/api/projects/demo",enabled:true,foundry:{method:"workload_identity",tenant_id:"tenant",client_id:"client"}});
     await user.selectOptions(screen.getByLabelText("Azure identity"),"client_secret");expect((screen.getByLabelText("Client secret") as HTMLInputElement).required).toBe(true);fill("Client secret"," azure-secret ");
     await act(async()=>submit());expect(p.onSave.mock.lastCall![0]).toMatchObject({credential:" azure-secret ",foundry:{method:"client_secret"}});
     await user.selectOptions(screen.getByLabelText("Azure identity"),"managed_identity");fill("Client ID (optional)","");
     expect(screen.queryByLabelText("Tenant ID")).toBeNull();expect(screen.queryByLabelText("Client secret")).toBeNull();
     await act(async()=>submit());expect(p.onSave.mock.lastCall![0]).toMatchObject({foundry:{method:"managed_identity",tenant_id:null,client_id:null}});expect(p.onSave.mock.lastCall![0]).not.toHaveProperty("credential");
-    await user.selectOptions(screen.getByLabelText("Provider"),"litellm");
+    await choose(user,"LiteLLM");
     expect(screen.queryByLabelText("Azure identity")).toBeNull();expect((screen.getByLabelText("Default credential (optional)") as HTMLInputElement).value).toBe("");
   });
   it("shows errors for correction and blocks closing or editing during a save",async()=>{
     const p=props();const user=userEvent.setup();let resolve!:()=>void;p.onSave.mockRejectedValueOnce(new Error("Endpoint is invalid.")).mockRejectedValueOnce("Try again.").mockImplementationOnce(()=>new Promise<void>(r=>{resolve=r;}));
-    render(<ProviderCreate {...p}/>);common();await act(async()=>submit());expect(screen.getByRole("alert").textContent).toBe("Endpoint is invalid.");await act(async()=>submit());expect(screen.getByRole("alert").textContent).toBe("Try again.");
-    await user.selectOptions(screen.getByLabelText("Provider"),"internal-service");expect(screen.queryByRole("alert")).toBeNull();await act(async()=>submit());
-    expect((screen.getByRole("button",{name:"Creating…"}) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByLabelText("Provider").closest("fieldset")!.disabled).toBe(true);
+    render(<ProviderCreate {...p}/>);await choose(user,"LiteLLM");common();await act(async()=>submit());expect(screen.getByRole("alert").textContent).toBe("Endpoint is invalid.");await act(async()=>submit());expect(screen.getByRole("alert").textContent).toBe("Try again.");
+    await choose(user,"Internal service");expect(screen.queryByRole("alert")).toBeNull();common();await act(async()=>submit());
+    expect((screen.getByRole("button",{name:"Saving…"}) as HTMLButtonElement).disabled).toBe(true);
+    expect((picker() as HTMLButtonElement).disabled).toBe(true);
     await user.keyboard("{Escape}");expect(p.onClose).not.toHaveBeenCalled();await act(async()=>resolve());expect(p.onClose).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button",{name:"Cancel"}));expect(p.onClose).toHaveBeenCalledTimes(2);await user.keyboard("{Escape}");expect(p.onClose).toHaveBeenCalledTimes(3);
   });

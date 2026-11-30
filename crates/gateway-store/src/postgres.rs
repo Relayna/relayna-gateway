@@ -3713,6 +3713,17 @@ impl AdminProviderConfigStore for PostgresStore {
                     value.as_ref().is_some_and(|v| !v.trim().is_empty())
                 }),
         )?;
+        if response.provider.is_native() {
+            let current: Option<String> = row
+                .try_get("credential_secret")
+                .map_err(|_| GatewayError::StoreUnavailable)?;
+            let effective = credential_secret.as_ref().unwrap_or(&current);
+            response.provider.validate_native_connection(
+                &response.base_url,
+                effective.as_deref(),
+                response.credential_header_mode,
+            )?;
+        }
         response.validate_header_settings()?;
 
         let updated = sqlx::query(
@@ -3999,16 +4010,11 @@ impl PostgresStore {
     }
 }
 
-#[async_trait]
-impl ProviderConfigLookup for PostgresStore {
-    async fn foundry_config(
+impl PostgresStore {
+    async fn active_provider_config(
         &self,
-        id: Uuid,
-    ) -> GatewayResult<Option<gateway_core::foundry::FoundryRuntimeConfig>> {
-        self.load_foundry_config(id, true).await
-    }
-
-    async fn active_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        provider: Provider,
+    ) -> GatewayResult<Option<ProviderRuntimeConfig>> {
         let row = sqlx::query(
             r#"
             SELECT
@@ -4018,18 +4024,19 @@ impl ProviderConfigLookup for PostgresStore {
                 credential_header_name,
                 credential_header_value_format
             FROM provider_configs
-            WHERE provider = 'litellm'
+            WHERE provider = $1
               AND enabled
             ORDER BY updated_at DESC
             LIMIT 1
             "#,
         )
+        .bind(provider.as_str())
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| GatewayError::StoreUnavailable)?;
         match row {
             Some(row) => Ok(Some(ProviderRuntimeConfig {
-                provider: Provider::LiteLlm,
+                provider,
                 base_url: row
                     .try_get("base_url")
                     .map_err(|_| GatewayError::StoreUnavailable)?,
@@ -4047,6 +4054,32 @@ impl ProviderConfigLookup for PostgresStore {
                 )?,
             })),
             None => Ok(None),
+        }
+    }
+}
+
+#[async_trait]
+impl ProviderConfigLookup for PostgresStore {
+    async fn foundry_config(
+        &self,
+        id: Uuid,
+    ) -> GatewayResult<Option<gateway_core::foundry::FoundryRuntimeConfig>> {
+        self.load_foundry_config(id, true).await
+    }
+
+    async fn active_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        self.active_provider_config(Provider::LiteLlm).await
+    }
+
+    async fn active_native_config(
+        &self,
+        provider: Provider,
+    ) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        match provider {
+            Provider::OpenAiCompatible | Provider::Anthropic => {
+                self.active_provider_config(provider).await
+            }
+            _ => Ok(None),
         }
     }
 
@@ -5300,6 +5333,10 @@ impl ProviderIntelligenceStore for PostgresStore {
                     .map_err(|_| GatewayError::StoreUnavailable)?,
                 provider: match parse_provider_config_kind(&provider)? {
                     gateway_core::ProviderConfigKind::LiteLlm => Provider::LiteLlm,
+                    gateway_core::ProviderConfigKind::OpenAiCompatible => {
+                        Provider::OpenAiCompatible
+                    }
+                    gateway_core::ProviderConfigKind::Anthropic => Provider::Anthropic,
                     gateway_core::ProviderConfigKind::InternalService
                     | gateway_core::ProviderConfigKind::AzureFoundry => Provider::InternalService,
                 },

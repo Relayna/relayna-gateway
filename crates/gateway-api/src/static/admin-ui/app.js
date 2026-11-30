@@ -1,6 +1,6 @@
 // \0rolldown/runtime.js
 var __create = Object.create;
-var __defProp$19 = Object.defineProperty;
+var __defProp$24 = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
@@ -16,24 +16,24 @@ var __esmMin = (fn, res, err) => () => {
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __exportAll = (all, no_symbols) => {
 	let target = {};
-	for (var name in all) __defProp$19(target, name, {
+	for (var name in all) __defProp$24(target, name, {
 		get: all[name],
 		enumerable: true
 	});
-	if (!no_symbols) __defProp$19(target, Symbol.toStringTag, { value: "Module" });
+	if (!no_symbols) __defProp$24(target, Symbol.toStringTag, { value: "Module" });
 	return target;
 };
 var __copyProps = (to, from, except, desc) => {
 	if (from && typeof from === "object" || typeof from === "function") for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++) {
 		key = keys[i];
-		if (!__hasOwnProp.call(to, key) && key !== except) __defProp$19(to, key, {
+		if (!__hasOwnProp.call(to, key) && key !== except) __defProp$24(to, key, {
 			get: ((k) => from[k]).bind(null, key),
 			enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
 		});
 	}
 	return to;
 };
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp$19(target, "default", {
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp$24(target, "default", {
 	value: mod,
 	enumerable: true
 }) : target, mod));
@@ -11490,30 +11490,30 @@ function composeRefs(...refs) {
 	};
 }
 function useComposedRefs(...refs) {
-	return import_react$40.useCallback(composeRefs(...refs), refs);
+	return import_react$45.useCallback(composeRefs(...refs), refs);
 }
-var import_react$40, __defProp$18, __name$18;
-var init_dist$20 = __esmMin((() => {
-	import_react$40 = /* @__PURE__ */ __toESM(require_react(), 1);
-	__defProp$18 = Object.defineProperty;
-	__name$18 = (target, value) => __defProp$18(target, "name", {
+var import_react$45, __defProp$23, __name$23;
+var init_dist$25 = __esmMin((() => {
+	import_react$45 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$23 = Object.defineProperty;
+	__name$23 = (target, value) => __defProp$23(target, "name", {
 		value,
 		configurable: true
 	});
-	__name$18(setRef$1, "setRef");
-	__name$18(composeRefs, "composeRefs");
-	__name$18(useComposedRefs, "useComposedRefs");
+	__name$23(setRef$1, "setRef");
+	__name$23(composeRefs, "composeRefs");
+	__name$23(useComposedRefs, "useComposedRefs");
 }));
 // node_modules/@radix-ui/react-slot/dist/index.mjs
 // @__NO_SIDE_EFFECTS__
 function createSlot(ownerName) {
-	const Slot2 = import_react$39.forwardRef((props, forwardedRef) => {
+	const Slot2 = import_react$44.forwardRef((props, forwardedRef) => {
 		let { children, ...slotProps } = props;
 		let slottableElement = null;
 		let hasSlottable = false;
 		const newChildren = [];
 		if (isLazyComponent(children) && typeof use === "function") children = use(children._payload);
-		import_react$39.Children.forEach(children, (maybeSlottable) => {
+		import_react$44.Children.forEach(children, (maybeSlottable) => {
 			if (isSlottable(maybeSlottable)) {
 				hasSlottable = true;
 				const slottable = maybeSlottable;
@@ -11523,8 +11523,8 @@ function createSlot(ownerName) {
 				newChildren.push(slottableElement?.props?.children);
 			} else newChildren.push(maybeSlottable);
 		});
-		if (slottableElement) slottableElement = import_react$39.cloneElement(slottableElement, void 0, newChildren);
-		else if (!hasSlottable && import_react$39.Children.count(children) === 1 && import_react$39.isValidElement(children)) slottableElement = children;
+		if (slottableElement) slottableElement = import_react$44.cloneElement(slottableElement, void 0, newChildren);
+		else if (!hasSlottable && import_react$44.Children.count(children) === 1 && import_react$44.isValidElement(children)) slottableElement = children;
 		const slottableElementRef = slottableElement ? getElementRef$1(slottableElement) : void 0;
 		const composedRef = useComposedRefs(forwardedRef, slottableElementRef);
 		if (!slottableElement) {
@@ -11532,15 +11532,15 @@ function createSlot(ownerName) {
 			return children;
 		}
 		const mergedProps = mergeProps(slotProps, slottableElement.props ?? {});
-		if (slottableElement.type !== import_react$39.Fragment) mergedProps.ref = forwardedRef ? composedRef : slottableElementRef;
-		return import_react$39.cloneElement(slottableElement, mergedProps);
+		if (slottableElement.type !== import_react$44.Fragment) mergedProps.ref = forwardedRef ? composedRef : slottableElementRef;
+		return import_react$44.cloneElement(slottableElement, mergedProps);
 	});
 	Slot2.displayName = `${ownerName}.Slot`;
 	return Slot2;
 }
 // @__NO_SIDE_EFFECTS__
 function createSlottable(ownerName) {
-	const Slottable2 = /* @__PURE__ */ __name$17((props) => "child" in props ? props.children(props.child) : props.children, "Slottable");
+	const Slottable2 = /* @__PURE__ */ __name$22((props) => "child" in props ? props.children(props.child) : props.children, "Slottable");
 	Slottable2.displayName = `${ownerName}.Slottable`;
 	Slottable2.__radixId = SLOTTABLE_IDENTIFIER;
 	return Slottable2;
@@ -11578,7 +11578,7 @@ function getElementRef$1(element) {
 	return element.props.ref || element.ref;
 }
 function isSlottable(child) {
-	return import_react$39.isValidElement(child) && typeof child.type === "function" && "__radixId" in child.type && child.type.__radixId === SLOTTABLE_IDENTIFIER;
+	return import_react$44.isValidElement(child) && typeof child.type === "function" && "__radixId" in child.type && child.type.__radixId === SLOTTABLE_IDENTIFIER;
 }
 function isLazyComponent(element) {
 	return element != null && typeof element === "object" && "$$typeof" in element && element.$$typeof === REACT_LAZY_TYPE && "_payload" in element && isPromiseLike(element._payload);
@@ -11586,44 +11586,44 @@ function isLazyComponent(element) {
 function isPromiseLike(value) {
 	return typeof value === "object" && value !== null && "then" in value;
 }
-var import_react$39, __defProp$17, __name$17, Slot$1, SLOTTABLE_IDENTIFIER, getSlottableElementFromSlottable, REACT_LAZY_TYPE, createSlotError, createSlottableError, use;
-var init_dist$19 = __esmMin((() => {
-	import_react$39 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$20();
-	__defProp$17 = Object.defineProperty;
-	__name$17 = (target, value) => __defProp$17(target, "name", {
+var import_react$44, __defProp$22, __name$22, Slot$2, SLOTTABLE_IDENTIFIER, getSlottableElementFromSlottable, REACT_LAZY_TYPE, createSlotError, createSlottableError, use;
+var init_dist$24 = __esmMin((() => {
+	import_react$44 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$25();
+	__defProp$22 = Object.defineProperty;
+	__name$22 = (target, value) => __defProp$22(target, "name", {
 		value,
 		configurable: true
 	});
-	__name$17(createSlot, "createSlot");
-	Slot$1 = /* @__PURE__ */ createSlot("Slot");
+	__name$22(createSlot, "createSlot");
+	Slot$2 = /* @__PURE__ */ createSlot("Slot");
 	SLOTTABLE_IDENTIFIER = Symbol.for("radix.slottable");
-	__name$17(createSlottable, "createSlottable");
-	getSlottableElementFromSlottable = /* @__PURE__ */ __name$17((slottable, child) => {
+	__name$22(createSlottable, "createSlottable");
+	getSlottableElementFromSlottable = /* @__PURE__ */ __name$22((slottable, child) => {
 		if ("child" in slottable.props) {
 			const child2 = slottable.props.child;
-			if (!import_react$39.isValidElement(child2)) return null;
-			return import_react$39.cloneElement(child2, void 0, slottable.props.children(child2.props.children));
+			if (!import_react$44.isValidElement(child2)) return null;
+			return import_react$44.cloneElement(child2, void 0, slottable.props.children(child2.props.children));
 		}
-		return import_react$39.isValidElement(child) ? child : null;
+		return import_react$44.isValidElement(child) ? child : null;
 	}, "getSlottableElementFromSlottable");
-	__name$17(mergeProps, "mergeProps");
-	__name$17(getElementRef$1, "getElementRef");
-	__name$17(isSlottable, "isSlottable");
+	__name$22(mergeProps, "mergeProps");
+	__name$22(getElementRef$1, "getElementRef");
+	__name$22(isSlottable, "isSlottable");
 	REACT_LAZY_TYPE = Symbol.for("react.lazy");
-	__name$17(isLazyComponent, "isLazyComponent");
-	__name$17(isPromiseLike, "isPromiseLike");
-	createSlotError = /* @__PURE__ */ __name$17((ownerName) => {
+	__name$22(isLazyComponent, "isLazyComponent");
+	__name$22(isPromiseLike, "isPromiseLike");
+	createSlotError = /* @__PURE__ */ __name$22((ownerName) => {
 		return `${ownerName} failed to slot onto its children. Expected a single React element child or \`Slottable\`.`;
 	}, "createSlotError");
-	createSlottableError = /* @__PURE__ */ __name$17((ownerName) => {
+	createSlottableError = /* @__PURE__ */ __name$22((ownerName) => {
 		return `${ownerName} failed to slot onto its \`Slottable\`. Expected \`Slottable\` to receive a single React element child.`;
 	}, "createSlottableError");
-	use = import_react$39[" use ".trim().toString()];
+	use = import_react$44[" use ".trim().toString()];
 }));
 // node_modules/@radix-ui/primitive/dist/index.mjs
 function composeEventHandlers(originalEventHandler, ourEventHandler, { checkForDefaultPrevented = true } = {}) {
-	return /* @__PURE__ */ __name$16(function handleEvent(event) {
+	return /* @__PURE__ */ __name$21(function handleEvent(event) {
 		originalEventHandler?.(event);
 		if (checkForDefaultPrevented === false || !event || !event.defaultPrevented) return ourEventHandler?.(event);
 	}, "handleEvent");
@@ -11652,19 +11652,19 @@ function getActiveElement(node, activeDescendant = false) {
 function isFrame(element) {
 	return element.tagName === "IFRAME";
 }
-var __defProp$16, __name$16, canUseDOM;
-var init_dist$18 = __esmMin((() => {
-	__defProp$16 = Object.defineProperty;
-	__name$16 = (target, value) => __defProp$16(target, "name", {
+var __defProp$21, __name$21, canUseDOM;
+var init_dist$23 = __esmMin((() => {
+	__defProp$21 = Object.defineProperty;
+	__name$21 = (target, value) => __defProp$21(target, "name", {
 		value,
 		configurable: true
 	});
 	canUseDOM = !!(typeof window !== "undefined" && window.document && window.document.createElement);
-	__name$16(composeEventHandlers, "composeEventHandlers");
-	__name$16(getOwnerWindow, "getOwnerWindow");
-	__name$16(getOwnerDocument, "getOwnerDocument");
-	__name$16(getActiveElement, "getActiveElement");
-	__name$16(isFrame, "isFrame");
+	__name$21(composeEventHandlers, "composeEventHandlers");
+	__name$21(getOwnerWindow, "getOwnerWindow");
+	__name$21(getOwnerDocument, "getOwnerDocument");
+	__name$21(getActiveElement, "getActiveElement");
+	__name$21(isFrame, "isFrame");
 }));
 // node_modules/react/cjs/react-jsx-runtime.production.js
 /**
@@ -11707,12 +11707,12 @@ var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 // node_modules/@radix-ui/react-context/dist/index.mjs
 // @__NO_SIDE_EFFECTS__
 function createContext2(rootComponentName, defaultContext) {
-	const Context = import_react$38.createContext(defaultContext);
+	const Context = import_react$43.createContext(defaultContext);
 	Context.displayName = rootComponentName + "Context";
-	const Provider = /* @__PURE__ */ __name$15((props) => {
+	const Provider = /* @__PURE__ */ __name$20((props) => {
 		const { children, ...context } = props;
-		const value = import_react$38.useMemo(() => context, Object.values(context));
-		return /* @__PURE__ */ (0, import_jsx_runtime$20.jsx)(Context.Provider, {
+		const value = import_react$43.useMemo(() => context, Object.values(context));
+		return /* @__PURE__ */ (0, import_jsx_runtime$23.jsx)(Context.Provider, {
 			value,
 			children
 		});
@@ -11720,28 +11720,28 @@ function createContext2(rootComponentName, defaultContext) {
 	Provider.displayName = rootComponentName + "Provider";
 	function useContext2(consumerName, options = {}) {
 		const { optional = false } = options;
-		const context = import_react$38.useContext(Context);
+		const context = import_react$43.useContext(Context);
 		if (context) return context;
 		if (defaultContext !== void 0) return defaultContext;
 		if (optional) return void 0;
 		throw new Error(`\`${consumerName}\` must be used within \`${rootComponentName}\``);
 	}
-	__name$15(useContext2, "useContext");
+	__name$20(useContext2, "useContext");
 	return [Provider, useContext2];
 }
 // @__NO_SIDE_EFFECTS__
 function createContextScope(scopeName, createContextScopeDeps = []) {
 	let defaultContexts = [];
 	function createContext3(rootComponentName, defaultContext) {
-		const BaseContext = import_react$38.createContext(defaultContext);
+		const BaseContext = import_react$43.createContext(defaultContext);
 		BaseContext.displayName = rootComponentName + "Context";
 		const index = defaultContexts.length;
 		defaultContexts = [...defaultContexts, defaultContext];
-		const Provider = /* @__PURE__ */ __name$15((props) => {
+		const Provider = /* @__PURE__ */ __name$20((props) => {
 			const { scope, children, ...context } = props;
 			const Context = scope?.[scopeName]?.[index] || BaseContext;
-			const value = import_react$38.useMemo(() => context, Object.values(context));
-			return /* @__PURE__ */ (0, import_jsx_runtime$20.jsx)(Context.Provider, {
+			const value = import_react$43.useMemo(() => context, Object.values(context));
+			return /* @__PURE__ */ (0, import_jsx_runtime$23.jsx)(Context.Provider, {
 				value,
 				children
 			});
@@ -11750,23 +11750,23 @@ function createContextScope(scopeName, createContextScopeDeps = []) {
 		function useContext2(consumerName, scope, options = {}) {
 			const { optional = false } = options;
 			const Context = scope?.[scopeName]?.[index] || BaseContext;
-			const context = import_react$38.useContext(Context);
+			const context = import_react$43.useContext(Context);
 			if (context) return context;
 			if (defaultContext !== void 0) return defaultContext;
 			if (optional) return void 0;
 			throw new Error(`\`${consumerName}\` must be used within \`${rootComponentName}\``);
 		}
-		__name$15(useContext2, "useContext");
+		__name$20(useContext2, "useContext");
 		return [Provider, useContext2];
 	}
-	__name$15(createContext3, "createContext");
-	const createScope = /* @__PURE__ */ __name$15(() => {
+	__name$20(createContext3, "createContext");
+	const createScope = /* @__PURE__ */ __name$20(() => {
 		const scopeContexts = defaultContexts.map((defaultContext) => {
-			return import_react$38.createContext(defaultContext);
+			return import_react$43.createContext(defaultContext);
 		});
-		return /* @__PURE__ */ __name$15(function useScope(scope) {
+		return /* @__PURE__ */ __name$20(function useScope(scope) {
 			const contexts = scope?.[scopeName] || scopeContexts;
-			return import_react$38.useMemo(() => ({ [`__scope${scopeName}`]: {
+			return import_react$43.useMemo(() => ({ [`__scope${scopeName}`]: {
 				...scope,
 				[scopeName]: contexts
 			} }), [scope, contexts]);
@@ -11778,12 +11778,12 @@ function createContextScope(scopeName, createContextScopeDeps = []) {
 function composeContextScopes(...scopes) {
 	const baseScope = scopes[0];
 	if (scopes.length === 1) return baseScope;
-	const createScope = /* @__PURE__ */ __name$15(() => {
+	const createScope = /* @__PURE__ */ __name$20(() => {
 		const scopeHooks = scopes.map((createScope2) => ({
 			useScope: createScope2(),
 			scopeName: createScope2.scopeName
 		}));
-		return /* @__PURE__ */ __name$15(function useComposedScopes(overrideScopes) {
+		return /* @__PURE__ */ __name$20(function useComposedScopes(overrideScopes) {
 			const nextScopes = scopeHooks.reduce((nextScopes2, { useScope, scopeName }) => {
 				const currentScope = useScope(overrideScopes)[`__scope${scopeName}`];
 				return {
@@ -11791,58 +11791,58 @@ function composeContextScopes(...scopes) {
 					...currentScope
 				};
 			}, {});
-			return import_react$38.useMemo(() => ({ [`__scope${baseScope.scopeName}`]: nextScopes }), [nextScopes]);
+			return import_react$43.useMemo(() => ({ [`__scope${baseScope.scopeName}`]: nextScopes }), [nextScopes]);
 		}, "useComposedScopes");
 	}, "createScope");
 	createScope.scopeName = baseScope.scopeName;
 	return createScope;
 }
-var import_react$38, import_jsx_runtime$20, __defProp$15, __name$15;
-var init_dist$17 = __esmMin((() => {
-	import_react$38 = /* @__PURE__ */ __toESM(require_react(), 1);
-	import_jsx_runtime$20 = require_jsx_runtime();
-	__defProp$15 = Object.defineProperty;
-	__name$15 = (target, value) => __defProp$15(target, "name", {
+var import_react$43, import_jsx_runtime$23, __defProp$20, __name$20;
+var init_dist$22 = __esmMin((() => {
+	import_react$43 = /* @__PURE__ */ __toESM(require_react(), 1);
+	import_jsx_runtime$23 = require_jsx_runtime();
+	__defProp$20 = Object.defineProperty;
+	__name$20 = (target, value) => __defProp$20(target, "name", {
 		value,
 		configurable: true
 	});
-	__name$15(createContext2, "createContext");
-	__name$15(createContextScope, "createContextScope");
-	__name$15(composeContextScopes, "composeContextScopes");
+	__name$20(createContext2, "createContext");
+	__name$20(createContextScope, "createContextScope");
+	__name$20(composeContextScopes, "composeContextScopes");
 }));
 // node_modules/@radix-ui/react-use-layout-effect/dist/index.mjs
-var import_react$37, useLayoutEffect2;
-var init_dist$16 = __esmMin((() => {
-	import_react$37 = /* @__PURE__ */ __toESM(require_react(), 1);
-	useLayoutEffect2 = globalThis?.document ? import_react$37.useLayoutEffect : () => {};
+var import_react$42, useLayoutEffect2;
+var init_dist$21 = __esmMin((() => {
+	import_react$42 = /* @__PURE__ */ __toESM(require_react(), 1);
+	useLayoutEffect2 = globalThis?.document ? import_react$42.useLayoutEffect : () => {};
 }));
 // node_modules/@radix-ui/react-id/dist/index.mjs
 function useId$3(deterministicId) {
-	const [id, setId] = import_react$36.useState(useReactId());
+	const [id, setId] = import_react$41.useState(useReactId());
 	useLayoutEffect2(() => {
 		if (!deterministicId) setId((reactId) => reactId ?? String(count$3++));
 	}, [deterministicId]);
 	return deterministicId || (id ? `radix-${id}` : "");
 }
-var import_react$36, __defProp$14, __name$14, useReactId, count$3;
-var init_dist$15 = __esmMin((() => {
-	import_react$36 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$16();
-	__defProp$14 = Object.defineProperty;
-	__name$14 = (target, value) => __defProp$14(target, "name", {
+var import_react$41, __defProp$19, __name$19, useReactId, count$3;
+var init_dist$20 = __esmMin((() => {
+	import_react$41 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$21();
+	__defProp$19 = Object.defineProperty;
+	__name$19 = (target, value) => __defProp$19(target, "name", {
 		value,
 		configurable: true
 	});
-	useReactId = import_react$36[" useId ".trim().toString()] || (() => void 0);
+	useReactId = import_react$41[" useId ".trim().toString()] || (() => void 0);
 	count$3 = 0;
-	__name$14(useId$3, "useId");
+	__name$19(useId$3, "useId");
 }));
 // node_modules/@radix-ui/primitive/dist/internal/is-development.false.mjs
 var init_is_development_false = __esmMin((() => {}));
 // node_modules/@radix-ui/react-use-effect-event/dist/index.mjs
 function useEffectEvent(callback) {
 	if (typeof useReactEffectEvent === "function") return useReactEffectEvent(callback);
-	const ref = import_react$35.useRef(() => {
+	const ref = import_react$40.useRef(() => {
 		throw new Error("Cannot call an event handler while rendering.");
 	});
 	if (typeof useReactInsertionEffect === "function") useReactInsertionEffect(() => {
@@ -11851,31 +11851,31 @@ function useEffectEvent(callback) {
 	else useLayoutEffect2(() => {
 		ref.current = callback;
 	});
-	return import_react$35.useMemo(() => ((...args) => ref.current?.(...args)), []);
+	return import_react$40.useMemo(() => ((...args) => ref.current?.(...args)), []);
 }
-var import_react$35, __defProp$13, __name$13, useReactEffectEvent, useReactInsertionEffect;
-var init_dist$14 = __esmMin((() => {
-	init_dist$16();
-	import_react$35 = /* @__PURE__ */ __toESM(require_react(), 1);
-	__defProp$13 = Object.defineProperty;
-	__name$13 = (target, value) => __defProp$13(target, "name", {
+var import_react$40, __defProp$18, __name$18, useReactEffectEvent, useReactInsertionEffect;
+var init_dist$19 = __esmMin((() => {
+	init_dist$21();
+	import_react$40 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$18 = Object.defineProperty;
+	__name$18 = (target, value) => __defProp$18(target, "name", {
 		value,
 		configurable: true
 	});
-	useReactEffectEvent = import_react$35[" useEffectEvent ".trim().toString()];
-	useReactInsertionEffect = import_react$35[" useInsertionEffect ".trim().toString()];
-	__name$13(useEffectEvent, "useEffectEvent");
+	useReactEffectEvent = import_react$40[" useEffectEvent ".trim().toString()];
+	useReactInsertionEffect = import_react$40[" useInsertionEffect ".trim().toString()];
+	__name$18(useEffectEvent, "useEffectEvent");
 }));
 // node_modules/@radix-ui/react-use-controllable-state/dist/index.mjs
-function useControllableState({ prop, defaultProp, onChange = /* @__PURE__ */ __name$12(() => {}, "onChange"), caller }) {
+function useControllableState({ prop, defaultProp, onChange = /* @__PURE__ */ __name$17(() => {}, "onChange"), caller }) {
 	const [uncontrolledProp, setUncontrolledProp, onChangeRef] = useUncontrolledState({
 		defaultProp,
 		onChange
 	});
 	const isControlled = prop !== void 0;
-	return [isControlled ? prop : uncontrolledProp, import_react$33.useCallback((nextValue) => {
+	return [isControlled ? prop : uncontrolledProp, import_react$38.useCallback((nextValue) => {
 		if (isControlled) {
-			const value2 = isFunction$1(nextValue) ? nextValue(prop) : nextValue;
+			const value2 = isFunction$2(nextValue) ? nextValue(prop) : nextValue;
 			if (value2 !== prop) onChangeRef.current?.(value2);
 		} else setUncontrolledProp(nextValue);
 	}, [
@@ -11886,13 +11886,13 @@ function useControllableState({ prop, defaultProp, onChange = /* @__PURE__ */ __
 	])];
 }
 function useUncontrolledState({ defaultProp, onChange }) {
-	const [value, setValue] = import_react$33.useState(defaultProp);
-	const prevValueRef = import_react$33.useRef(value);
-	const onChangeRef = import_react$33.useRef(onChange);
+	const [value, setValue] = import_react$38.useState(defaultProp);
+	const prevValueRef = import_react$38.useRef(value);
+	const onChangeRef = import_react$38.useRef(onChange);
 	useInsertionEffect(() => {
 		onChangeRef.current = onChange;
 	}, [onChange]);
-	import_react$33.useEffect(() => {
+	import_react$38.useEffect(() => {
 		if (prevValueRef.current !== value) {
 			onChangeRef.current?.(value);
 			prevValueRef.current = value;
@@ -11904,7 +11904,7 @@ function useUncontrolledState({ defaultProp, onChange }) {
 		onChangeRef
 	];
 }
-function isFunction$1(value) {
+function isFunction$2(value) {
 	return typeof value === "function";
 }
 function useControllableStateReducer(reducer, userArgs, initialArg, init) {
@@ -11916,7 +11916,7 @@ function useControllableStateReducer(reducer, userArgs, initialArg, init) {
 		state: defaultProp
 	}];
 	if (init) args.push(init);
-	const [internalState, dispatch] = import_react$34.useReducer((state2, action) => {
+	const [internalState, dispatch] = import_react$39.useReducer((state2, action) => {
 		if (action.type === SYNC_STATE) return {
 			...state2,
 			state: action.state
@@ -11926,8 +11926,8 @@ function useControllableStateReducer(reducer, userArgs, initialArg, init) {
 		return next;
 	}, ...args);
 	const uncontrolledState = internalState.state;
-	const prevValueRef = import_react$34.useRef(uncontrolledState);
-	import_react$34.useEffect(() => {
+	const prevValueRef = import_react$39.useRef(uncontrolledState);
+	import_react$39.useEffect(() => {
 		if (prevValueRef.current !== uncontrolledState) {
 			prevValueRef.current = uncontrolledState;
 			if (!isControlled) onChange(uncontrolledState);
@@ -11937,14 +11937,14 @@ function useControllableStateReducer(reducer, userArgs, initialArg, init) {
 		prevValueRef,
 		isControlled
 	]);
-	const state = import_react$34.useMemo(() => {
+	const state = import_react$39.useMemo(() => {
 		if (controlledState !== void 0) return {
 			...internalState,
 			state: controlledState
 		};
 		return internalState;
 	}, [internalState, controlledState]);
-	import_react$34.useEffect(() => {
+	import_react$39.useEffect(() => {
 		if (isControlled && !Object.is(controlledState, internalState.state)) dispatch({
 			type: SYNC_STATE,
 			state: controlledState
@@ -11956,37 +11956,37 @@ function useControllableStateReducer(reducer, userArgs, initialArg, init) {
 	]);
 	return [state, dispatch];
 }
-var import_react$33, import_react$34, __defProp$12, __name$12, useInsertionEffect, SYNC_STATE;
-var init_dist$13 = __esmMin((() => {
-	import_react$33 = /* @__PURE__ */ __toESM(require_react(), 1);
+var import_react$38, import_react$39, __defProp$17, __name$17, useInsertionEffect, SYNC_STATE;
+var init_dist$18 = __esmMin((() => {
+	import_react$38 = /* @__PURE__ */ __toESM(require_react(), 1);
 	init_is_development_false();
-	init_dist$16();
-	import_react$34 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$14();
-	__defProp$12 = Object.defineProperty;
-	__name$12 = (target, value) => __defProp$12(target, "name", {
+	init_dist$21();
+	import_react$39 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$19();
+	__defProp$17 = Object.defineProperty;
+	__name$17 = (target, value) => __defProp$17(target, "name", {
 		value,
 		configurable: true
 	});
-	useInsertionEffect = import_react$33[" useInsertionEffect ".trim().toString()] || useLayoutEffect2;
-	__name$12(useControllableState, "useControllableState");
-	__name$12(useUncontrolledState, "useUncontrolledState");
-	__name$12(isFunction$1, "isFunction");
+	useInsertionEffect = import_react$38[" useInsertionEffect ".trim().toString()] || useLayoutEffect2;
+	__name$17(useControllableState, "useControllableState");
+	__name$17(useUncontrolledState, "useUncontrolledState");
+	__name$17(isFunction$2, "isFunction");
 	SYNC_STATE = Symbol("RADIX:SYNC_STATE");
-	__name$12(useControllableStateReducer, "useControllableStateReducer");
+	__name$17(useControllableStateReducer, "useControllableStateReducer");
 }));
 // node_modules/@radix-ui/react-primitive/dist/index.mjs
 function dispatchDiscreteCustomEvent(target, event) {
-	if (target) import_react_dom$5.flushSync(() => target.dispatchEvent(event));
+	if (target) import_react_dom$6.flushSync(() => target.dispatchEvent(event));
 }
-var import_react$32, import_react_dom$5, import_jsx_runtime$19, __defProp$11, __name$11, Primitive;
-var init_dist$12 = __esmMin((() => {
-	import_react$32 = /* @__PURE__ */ __toESM(require_react(), 1);
-	import_react_dom$5 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
-	init_dist$19();
-	import_jsx_runtime$19 = require_jsx_runtime();
-	__defProp$11 = Object.defineProperty;
-	__name$11 = (target, value) => __defProp$11(target, "name", {
+var import_react$37, import_react_dom$6, import_jsx_runtime$22, __defProp$16, __name$16, Primitive;
+var init_dist$17 = __esmMin((() => {
+	import_react$37 = /* @__PURE__ */ __toESM(require_react(), 1);
+	import_react_dom$6 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
+	init_dist$24();
+	import_jsx_runtime$22 = require_jsx_runtime();
+	__defProp$16 = Object.defineProperty;
+	__name$16 = (target, value) => __defProp$16(target, "name", {
 		value,
 		configurable: true
 	});
@@ -12010,11 +12010,11 @@ var init_dist$12 = __esmMin((() => {
 		"ul"
 	].reduce((primitive, node) => {
 		const Slot = /* @__PURE__ */ createSlot(`Primitive.${node}`);
-		const Node = import_react$32.forwardRef((props, forwardedRef) => {
+		const Node = import_react$37.forwardRef((props, forwardedRef) => {
 			const { asChild, ...primitiveProps } = props;
 			const Comp = asChild ? Slot : node;
 			if (typeof window !== "undefined") window[Symbol.for("radix-ui")] = true;
-			return /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(Comp, {
+			return /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(Comp, {
 				...primitiveProps,
 				ref: forwardedRef
 			});
@@ -12025,31 +12025,31 @@ var init_dist$12 = __esmMin((() => {
 			[node]: Node
 		};
 	}, {});
-	__name$11(dispatchDiscreteCustomEvent, "dispatchDiscreteCustomEvent");
+	__name$16(dispatchDiscreteCustomEvent, "dispatchDiscreteCustomEvent");
 }));
 // node_modules/@radix-ui/react-use-callback-ref/dist/index.mjs
 function useCallbackRef$1(callback) {
-	const callbackRef = import_react$31.useRef(callback);
-	import_react$31.useEffect(() => {
+	const callbackRef = import_react$36.useRef(callback);
+	import_react$36.useEffect(() => {
 		callbackRef.current = callback;
 	});
-	return import_react$31.useMemo(() => ((...args) => callbackRef.current?.(...args)), []);
+	return import_react$36.useMemo(() => ((...args) => callbackRef.current?.(...args)), []);
 }
-var import_react$31, __defProp$10, __name$10;
-var init_dist$11 = __esmMin((() => {
-	import_react$31 = /* @__PURE__ */ __toESM(require_react(), 1);
-	__defProp$10 = Object.defineProperty;
-	__name$10 = (target, value) => __defProp$10(target, "name", {
+var import_react$36, __defProp$15, __name$15;
+var init_dist$16 = __esmMin((() => {
+	import_react$36 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$15 = Object.defineProperty;
+	__name$15 = (target, value) => __defProp$15(target, "name", {
 		value,
 		configurable: true
 	});
-	__name$10(useCallbackRef$1, "useCallbackRef");
+	__name$15(useCallbackRef$1, "useCallbackRef");
 }));
 // node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs
 function useDismissableLayerSurface() {
-	const context = import_react$30.useContext(DismissableLayerContext);
-	const [node, setNode] = import_react$30.useState(null);
-	import_react$30.useEffect(() => {
+	const context = import_react$35.useContext(DismissableLayerContext);
+	const [node, setNode] = import_react$35.useState(null);
+	import_react$35.useEffect(() => {
 		if (!node) return;
 		context.dismissableSurfaces.add(node);
 		return () => {
@@ -12061,21 +12061,21 @@ function useDismissableLayerSurface() {
 function usePointerDownOutside(onPointerDownOutside, args) {
 	const { ownerDocument = globalThis?.document, deferPointerDownOutside = false, isDeferredPointerDownOutsideRef, dismissableSurfaces, shouldHandlePointerDownOutside = IS_TRUE } = args;
 	const handlePointerDownOutside = useCallbackRef$1(onPointerDownOutside);
-	const isPointerInsideReactTreeRef = import_react$30.useRef(false);
-	const isPointerDownOutsideRef = import_react$30.useRef(false);
-	const interceptedOutsideInteractionEventsRef = import_react$30.useRef(/* @__PURE__ */ new Map());
-	const handleClickRef = import_react$30.useRef(() => {});
-	import_react$30.useEffect(() => {
+	const isPointerInsideReactTreeRef = import_react$35.useRef(false);
+	const isPointerDownOutsideRef = import_react$35.useRef(false);
+	const interceptedOutsideInteractionEventsRef = import_react$35.useRef(/* @__PURE__ */ new Map());
+	const handleClickRef = import_react$35.useRef(() => {});
+	import_react$35.useEffect(() => {
 		function resetOutsideInteraction() {
 			isPointerDownOutsideRef.current = false;
 			isDeferredPointerDownOutsideRef.current = false;
 			interceptedOutsideInteractionEventsRef.current.clear();
 		}
-		__name$9(resetOutsideInteraction, "resetOutsideInteraction");
+		__name$14(resetOutsideInteraction, "resetOutsideInteraction");
 		function isOutsideInteractionIntercepted() {
 			return Array.from(interceptedOutsideInteractionEventsRef.current.values()).some(Boolean);
 		}
-		__name$9(isOutsideInteractionIntercepted, "isOutsideInteractionIntercepted");
+		__name$14(isOutsideInteractionIntercepted, "isOutsideInteractionIntercepted");
 		function handleInteractionCapture(event) {
 			if (!isPointerDownOutsideRef.current) return;
 			const target = event.target;
@@ -12084,12 +12084,12 @@ function usePointerDownOutside(onPointerDownOutside, args) {
 				if (isPointerDownOutsideRef.current) handleClickRef.current();
 			}, 0);
 		}
-		__name$9(handleInteractionCapture, "handleInteractionCapture");
+		__name$14(handleInteractionCapture, "handleInteractionCapture");
 		function handleInteractionBubble(event) {
 			if (isPointerDownOutsideRef.current) interceptedOutsideInteractionEventsRef.current.set(event.type, false);
 		}
-		__name$9(handleInteractionBubble, "handleInteractionBubble");
-		const handlePointerDown = /* @__PURE__ */ __name$9((event) => {
+		__name$14(handleInteractionBubble, "handleInteractionBubble");
+		const handlePointerDown = /* @__PURE__ */ __name$14((event) => {
 			if (event.target && !isPointerInsideReactTreeRef.current) {
 				let handleAndDispatchPointerDownOutsideEvent2 = function() {
 					ownerDocument.removeEventListener("click", handleClickRef.current);
@@ -12097,7 +12097,7 @@ function usePointerDownOutside(onPointerDownOutside, args) {
 					resetOutsideInteraction();
 					if (!wasOutsideInteractionIntercepted) handleAndDispatchCustomEvent(POINTER_DOWN_OUTSIDE, handlePointerDownOutside, eventDetail, { discrete: true });
 				};
-				__name$9(handleAndDispatchPointerDownOutsideEvent2, "handleAndDispatchPointerDownOutsideEvent");
+				__name$14(handleAndDispatchPointerDownOutsideEvent2, "handleAndDispatchPointerDownOutsideEvent");
 				if (!shouldHandlePointerDownOutside(event.target)) {
 					ownerDocument.removeEventListener("click", handleClickRef.current);
 					resetOutsideInteraction();
@@ -12152,21 +12152,21 @@ function usePointerDownOutside(onPointerDownOutside, args) {
 		dismissableSurfaces,
 		shouldHandlePointerDownOutside
 	]);
-	return { onPointerDownCapture: /* @__PURE__ */ __name$9(() => isPointerInsideReactTreeRef.current = true, "onPointerDownCapture") };
+	return { onPointerDownCapture: /* @__PURE__ */ __name$14(() => isPointerInsideReactTreeRef.current = true, "onPointerDownCapture") };
 }
 function useFocusOutside(onFocusOutside, ownerDocument = globalThis?.document) {
 	const handleFocusOutside = useCallbackRef$1(onFocusOutside);
-	const isFocusInsideReactTreeRef = import_react$30.useRef(false);
-	import_react$30.useEffect(() => {
-		const handleFocus = /* @__PURE__ */ __name$9((event) => {
+	const isFocusInsideReactTreeRef = import_react$35.useRef(false);
+	import_react$35.useEffect(() => {
+		const handleFocus = /* @__PURE__ */ __name$14((event) => {
 			if (event.target && !isFocusInsideReactTreeRef.current) handleAndDispatchCustomEvent(FOCUS_OUTSIDE, handleFocusOutside, { originalEvent: event }, { discrete: false });
 		}, "handleFocus");
 		ownerDocument.addEventListener("focusin", handleFocus);
 		return () => ownerDocument.removeEventListener("focusin", handleFocus);
 	}, [ownerDocument, handleFocusOutside]);
 	return {
-		onFocusCapture: /* @__PURE__ */ __name$9(() => isFocusInsideReactTreeRef.current = true, "onFocusCapture"),
-		onBlurCapture: /* @__PURE__ */ __name$9(() => isFocusInsideReactTreeRef.current = false, "onBlurCapture")
+		onFocusCapture: /* @__PURE__ */ __name$14(() => isFocusInsideReactTreeRef.current = true, "onFocusCapture"),
+		onBlurCapture: /* @__PURE__ */ __name$14(() => isFocusInsideReactTreeRef.current = false, "onBlurCapture")
 	};
 }
 function dispatchUpdate() {
@@ -12184,34 +12184,34 @@ function handleAndDispatchCustomEvent(name, handler, detail, { discrete }) {
 	if (discrete) dispatchDiscreteCustomEvent(target, event);
 	else target.dispatchEvent(event);
 }
-var import_react$30, import_jsx_runtime$18, __defProp$9, __name$9, CONTEXT_UPDATE, POINTER_DOWN_OUTSIDE, FOCUS_OUTSIDE, originalBodyPointerEvents, DismissableLayerContext, DismissableLayer, IS_TRUE;
-var init_dist$10 = __esmMin((() => {
-	import_react$30 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$18();
-	init_dist$12();
-	init_dist$20();
-	init_dist$11();
-	import_jsx_runtime$18 = require_jsx_runtime();
-	__defProp$9 = Object.defineProperty;
-	__name$9 = (target, value) => __defProp$9(target, "name", {
+var import_react$35, import_jsx_runtime$21, __defProp$14, __name$14, CONTEXT_UPDATE, POINTER_DOWN_OUTSIDE, FOCUS_OUTSIDE, originalBodyPointerEvents, DismissableLayerContext, DismissableLayer, IS_TRUE;
+var init_dist$15 = __esmMin((() => {
+	import_react$35 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$23();
+	init_dist$17();
+	init_dist$25();
+	init_dist$16();
+	import_jsx_runtime$21 = require_jsx_runtime();
+	__defProp$14 = Object.defineProperty;
+	__name$14 = (target, value) => __defProp$14(target, "name", {
 		value,
 		configurable: true
 	});
 	CONTEXT_UPDATE = "dismissableLayer.update";
 	POINTER_DOWN_OUTSIDE = "dismissableLayer.pointerDownOutside";
 	FOCUS_OUTSIDE = "dismissableLayer.focusOutside";
-	DismissableLayerContext = import_react$30.createContext({
+	DismissableLayerContext = import_react$35.createContext({
 		layers: /* @__PURE__ */ new Set(),
 		layersWithOutsidePointerEventsDisabled: /* @__PURE__ */ new Set(),
 		branches: /* @__PURE__ */ new Set(),
 		dismissableSurfaces: /* @__PURE__ */ new Set()
 	});
-	DismissableLayer = /* @__PURE__ */ import_react$30.forwardRef(/* @__PURE__ */ __name$9(function DismissableLayer2(props, forwardedRef) {
+	DismissableLayer = /* @__PURE__ */ import_react$35.forwardRef(/* @__PURE__ */ __name$14(function DismissableLayer2(props, forwardedRef) {
 		const { disableOutsidePointerEvents = false, deferPointerDownOutside = false, onEscapeKeyDown, onPointerDownOutside, onFocusOutside, onInteractOutside, onDismiss, ...layerProps } = props;
-		const context = import_react$30.useContext(DismissableLayerContext);
-		const [node, setNode] = import_react$30.useState(null);
+		const context = import_react$35.useContext(DismissableLayerContext);
+		const [node, setNode] = import_react$35.useState(null);
 		const ownerDocument = node?.ownerDocument ?? globalThis?.document;
-		const [, force] = import_react$30.useState({});
+		const [, force] = import_react$35.useState({});
 		const composedRefs = useComposedRefs(forwardedRef, setNode);
 		const layers = Array.from(context.layers);
 		const [highestLayerWithOutsidePointerEventsDisabled] = [...context.layersWithOutsidePointerEventsDisabled].slice(-1);
@@ -12219,7 +12219,7 @@ var init_dist$10 = __esmMin((() => {
 		const index = node ? layers.indexOf(node) : -1;
 		const isBodyPointerEventsDisabled = context.layersWithOutsidePointerEventsDisabled.size > 0;
 		const isPointerEventsEnabled = index >= highestLayerWithOutsidePointerEventsDisabledIndex;
-		const isDeferredPointerDownOutsideRef = import_react$30.useRef(false);
+		const isDeferredPointerDownOutsideRef = import_react$35.useRef(false);
 		const pointerDownOutside = usePointerDownOutside((event) => {
 			onPointerDownOutside?.(event);
 			onInteractOutside?.(event);
@@ -12229,7 +12229,7 @@ var init_dist$10 = __esmMin((() => {
 			deferPointerDownOutside,
 			isDeferredPointerDownOutsideRef,
 			dismissableSurfaces: context.dismissableSurfaces,
-			shouldHandlePointerDownOutside: import_react$30.useCallback((target) => {
+			shouldHandlePointerDownOutside: import_react$35.useCallback((target) => {
 				if (!(target instanceof Node)) return false;
 				const isPointerDownOnBranch = [...context.branches].some((branch) => branch.contains(target));
 				return isPointerEventsEnabled && !isPointerDownOnBranch;
@@ -12252,7 +12252,7 @@ var init_dist$10 = __esmMin((() => {
 				onDismiss();
 			}
 		});
-		import_react$30.useEffect(() => {
+		import_react$35.useEffect(() => {
 			if (!isHighestLayer) return;
 			ownerDocument.addEventListener("keydown", handleKeyDown, { capture: true });
 			return () => ownerDocument.removeEventListener("keydown", handleKeyDown, { capture: true });
@@ -12261,7 +12261,7 @@ var init_dist$10 = __esmMin((() => {
 			isHighestLayer,
 			handleKeyDown
 		]);
-		import_react$30.useEffect(() => {
+		import_react$35.useEffect(() => {
 			if (!node) return;
 			if (disableOutsidePointerEvents) {
 				if (context.layersWithOutsidePointerEventsDisabled.size === 0) {
@@ -12284,7 +12284,7 @@ var init_dist$10 = __esmMin((() => {
 			disableOutsidePointerEvents,
 			context
 		]);
-		import_react$30.useEffect(() => {
+		import_react$35.useEffect(() => {
 			return () => {
 				if (!node) return;
 				context.layers.delete(node);
@@ -12292,12 +12292,12 @@ var init_dist$10 = __esmMin((() => {
 				dispatchUpdate();
 			};
 		}, [node, context]);
-		import_react$30.useEffect(() => {
-			const handleUpdate = /* @__PURE__ */ __name$9(() => force({}), "handleUpdate");
+		import_react$35.useEffect(() => {
+			const handleUpdate = /* @__PURE__ */ __name$14(() => force({}), "handleUpdate");
 			document.addEventListener(CONTEXT_UPDATE, handleUpdate);
 			return () => document.removeEventListener(CONTEXT_UPDATE, handleUpdate);
 		}, []);
-		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Primitive.div, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$21.jsx)(Primitive.div, {
 			...layerProps,
 			ref: composedRefs,
 			style: {
@@ -12309,12 +12309,12 @@ var init_dist$10 = __esmMin((() => {
 			onPointerDownCapture: composeEventHandlers(props.onPointerDownCapture, pointerDownOutside.onPointerDownCapture)
 		});
 	}, "DismissableLayer"));
-	__name$9(useDismissableLayerSurface, "useDismissableLayerSurface");
-	IS_TRUE = /* @__PURE__ */ __name$9(() => true, "IS_TRUE");
-	__name$9(usePointerDownOutside, "usePointerDownOutside");
-	__name$9(useFocusOutside, "useFocusOutside");
-	__name$9(dispatchUpdate, "dispatchUpdate");
-	__name$9(handleAndDispatchCustomEvent, "handleAndDispatchCustomEvent");
+	__name$14(useDismissableLayerSurface, "useDismissableLayerSurface");
+	IS_TRUE = /* @__PURE__ */ __name$14(() => true, "IS_TRUE");
+	__name$14(usePointerDownOutside, "usePointerDownOutside");
+	__name$14(useFocusOutside, "useFocusOutside");
+	__name$14(dispatchUpdate, "dispatchUpdate");
+	__name$14(handleAndDispatchCustomEvent, "handleAndDispatchCustomEvent");
 }));
 // node_modules/@radix-ui/react-focus-scope/dist/index.mjs
 function focusFirst(candidates, { select = false } = {}) {
@@ -12330,7 +12330,7 @@ function getTabbableEdges(container) {
 }
 function getTabbableCandidates(container) {
 	const nodes = [];
-	const walker = document.createTreeWalker(container, NodeFilter.SHOW_ELEMENT, { acceptNode: /* @__PURE__ */ __name$8((node) => {
+	const walker = document.createTreeWalker(container, NodeFilter.SHOW_ELEMENT, { acceptNode: /* @__PURE__ */ __name$13((node) => {
 		const isHiddenInput = node.tagName === "INPUT" && node.type === "hidden";
 		if (node.disabled || node.hidden || isHiddenInput) return NodeFilter.FILTER_SKIP;
 		return node.tabIndex >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -12385,15 +12385,15 @@ function arrayRemove(array, item) {
 function removeLinks(items) {
 	return items.filter((item) => item.tagName !== "A");
 }
-var import_react$29, import_jsx_runtime$17, __defProp$8, __name$8, AUTOFOCUS_ON_MOUNT, AUTOFOCUS_ON_UNMOUNT, EVENT_OPTIONS, FocusScope, focusScopesStack;
-var init_dist$9 = __esmMin((() => {
-	import_react$29 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$20();
-	init_dist$12();
-	init_dist$11();
-	import_jsx_runtime$17 = require_jsx_runtime();
-	__defProp$8 = Object.defineProperty;
-	__name$8 = (target, value) => __defProp$8(target, "name", {
+var import_react$34, import_jsx_runtime$20, __defProp$13, __name$13, AUTOFOCUS_ON_MOUNT, AUTOFOCUS_ON_UNMOUNT, EVENT_OPTIONS, FocusScope, focusScopesStack;
+var init_dist$14 = __esmMin((() => {
+	import_react$34 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$25();
+	init_dist$17();
+	init_dist$16();
+	import_jsx_runtime$20 = require_jsx_runtime();
+	__defProp$13 = Object.defineProperty;
+	__name$13 = (target, value) => __defProp$13(target, "name", {
 		value,
 		configurable: true
 	});
@@ -12403,14 +12403,14 @@ var init_dist$9 = __esmMin((() => {
 		bubbles: false,
 		cancelable: true
 	};
-	FocusScope = /* @__PURE__ */ import_react$29.forwardRef(/* @__PURE__ */ __name$8(function FocusScope2(props, forwardedRef) {
+	FocusScope = /* @__PURE__ */ import_react$34.forwardRef(/* @__PURE__ */ __name$13(function FocusScope2(props, forwardedRef) {
 		const { loop = false, trapped = false, onMountAutoFocus: onMountAutoFocusProp, onUnmountAutoFocus: onUnmountAutoFocusProp, ...scopeProps } = props;
-		const [container, setContainer] = import_react$29.useState(null);
+		const [container, setContainer] = import_react$34.useState(null);
 		const onMountAutoFocus = useCallbackRef$1(onMountAutoFocusProp);
 		const onUnmountAutoFocus = useCallbackRef$1(onUnmountAutoFocusProp);
-		const lastFocusedElementRef = import_react$29.useRef(null);
+		const lastFocusedElementRef = import_react$34.useRef(null);
 		const composedRefs = useComposedRefs(forwardedRef, setContainer);
-		const focusScope = import_react$29.useRef({
+		const focusScope = import_react$34.useRef({
 			paused: false,
 			pause() {
 				this.paused = true;
@@ -12419,7 +12419,7 @@ var init_dist$9 = __esmMin((() => {
 				this.paused = false;
 			}
 		}).current;
-		import_react$29.useEffect(() => {
+		import_react$34.useEffect(() => {
 			if (trapped) {
 				let handleFocusIn2 = function(event) {
 					if (focusScope.paused || !container) return;
@@ -12435,9 +12435,9 @@ var init_dist$9 = __esmMin((() => {
 					if (document.activeElement !== document.body) return;
 					for (const mutation of mutations) if (mutation.removedNodes.length > 0) focus(container);
 				};
-				__name$8(handleFocusIn2, "handleFocusIn");
-				__name$8(handleFocusOut2, "handleFocusOut");
-				__name$8(handleMutations2, "handleMutations");
+				__name$13(handleFocusIn2, "handleFocusIn");
+				__name$13(handleFocusOut2, "handleFocusOut");
+				__name$13(handleMutations2, "handleMutations");
 				document.addEventListener("focusin", handleFocusIn2);
 				document.addEventListener("focusout", handleFocusOut2);
 				const mutationObserver = new MutationObserver(handleMutations2);
@@ -12456,7 +12456,7 @@ var init_dist$9 = __esmMin((() => {
 			container,
 			focusScope.paused
 		]);
-		import_react$29.useEffect(() => {
+		import_react$34.useEffect(() => {
 			if (container) {
 				focusScopesStack.add(focusScope);
 				const previouslyFocusedElement = document.activeElement;
@@ -12487,7 +12487,7 @@ var init_dist$9 = __esmMin((() => {
 			onUnmountAutoFocus,
 			focusScope
 		]);
-		const handleKeyDown = import_react$29.useCallback((event) => {
+		const handleKeyDown = import_react$34.useCallback((event) => {
 			if (!loop && !trapped) return;
 			if (focusScope.paused) return;
 			const isTabKey = event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey;
@@ -12510,44 +12510,44 @@ var init_dist$9 = __esmMin((() => {
 			trapped,
 			focusScope.paused
 		]);
-		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(Primitive.div, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$20.jsx)(Primitive.div, {
 			tabIndex: -1,
 			...scopeProps,
 			ref: composedRefs,
 			onKeyDown: handleKeyDown
 		});
 	}, "FocusScope"));
-	__name$8(focusFirst, "focusFirst");
-	__name$8(getTabbableEdges, "getTabbableEdges");
-	__name$8(getTabbableCandidates, "getTabbableCandidates");
-	__name$8(findVisible, "findVisible");
-	__name$8(isHidden, "isHidden");
-	__name$8(isSelectableInput, "isSelectableInput");
-	__name$8(focus, "focus");
+	__name$13(focusFirst, "focusFirst");
+	__name$13(getTabbableEdges, "getTabbableEdges");
+	__name$13(getTabbableCandidates, "getTabbableCandidates");
+	__name$13(findVisible, "findVisible");
+	__name$13(isHidden, "isHidden");
+	__name$13(isSelectableInput, "isSelectableInput");
+	__name$13(focus, "focus");
 	focusScopesStack = createFocusScopesStack();
-	__name$8(createFocusScopesStack, "createFocusScopesStack");
-	__name$8(arrayRemove, "arrayRemove");
-	__name$8(removeLinks, "removeLinks");
+	__name$13(createFocusScopesStack, "createFocusScopesStack");
+	__name$13(arrayRemove, "arrayRemove");
+	__name$13(removeLinks, "removeLinks");
 }));
 // node_modules/@radix-ui/react-portal/dist/index.mjs
-var import_react$28, import_react_dom$4, import_jsx_runtime$16, __defProp$7, __name$7, Portal$1;
-var init_dist$8 = __esmMin((() => {
-	import_react$28 = /* @__PURE__ */ __toESM(require_react(), 1);
-	import_react_dom$4 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
-	init_dist$12();
-	init_dist$16();
-	import_jsx_runtime$16 = require_jsx_runtime();
-	__defProp$7 = Object.defineProperty;
-	__name$7 = (target, value) => __defProp$7(target, "name", {
+var import_react$33, import_react_dom$5, import_jsx_runtime$19, __defProp$12, __name$12, Portal$1;
+var init_dist$13 = __esmMin((() => {
+	import_react$33 = /* @__PURE__ */ __toESM(require_react(), 1);
+	import_react_dom$5 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
+	init_dist$17();
+	init_dist$21();
+	import_jsx_runtime$19 = require_jsx_runtime();
+	__defProp$12 = Object.defineProperty;
+	__name$12 = (target, value) => __defProp$12(target, "name", {
 		value,
 		configurable: true
 	});
-	Portal$1 = /* @__PURE__ */ import_react$28.forwardRef(/* @__PURE__ */ __name$7(function Portal2(props, forwardedRef) {
+	Portal$1 = /* @__PURE__ */ import_react$33.forwardRef(/* @__PURE__ */ __name$12(function Portal2(props, forwardedRef) {
 		const { container: containerProp, ...portalProps } = props;
-		const [mounted, setMounted] = import_react$28.useState(false);
+		const [mounted, setMounted] = import_react$33.useState(false);
 		useLayoutEffect2(() => setMounted(true), []);
 		const container = containerProp || mounted && globalThis?.document?.body;
-		return container ? import_react_dom$4.createPortal(/* @__PURE__ */ (0, import_jsx_runtime$16.jsx)(Primitive.div, {
+		return container ? import_react_dom$5.createPortal(/* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(Primitive.div, {
 			...portalProps,
 			ref: forwardedRef
 		}), container) : null;
@@ -12555,16 +12555,16 @@ var init_dist$8 = __esmMin((() => {
 }));
 // node_modules/@radix-ui/react-presence/dist/index.mjs
 function useStateMachine(initialState, machine) {
-	return import_react$27.useReducer((state, event) => {
+	return import_react$32.useReducer((state, event) => {
 		return machine[state][event] ?? state;
 	}, initialState);
 }
 function usePresence(present) {
-	const [node, setNode] = import_react$26.useState();
-	const stylesRef = import_react$26.useRef(null);
-	const prevPresentRef = import_react$26.useRef(present);
-	const prevAnimationNameRef = import_react$26.useRef("none");
-	const mountAnimationNameRef = import_react$26.useRef(void 0);
+	const [node, setNode] = import_react$31.useState();
+	const stylesRef = import_react$31.useRef(null);
+	const prevPresentRef = import_react$31.useRef(present);
+	const prevAnimationNameRef = import_react$31.useRef("none");
+	const mountAnimationNameRef = import_react$31.useRef(void 0);
 	const [state, send] = useStateMachine(present ? "mounted" : "unmounted", {
 		mounted: {
 			UNMOUNT: "unmounted",
@@ -12576,7 +12576,7 @@ function usePresence(present) {
 		},
 		unmounted: { MOUNT: "mounted" }
 	});
-	import_react$26.useEffect(() => {
+	import_react$31.useEffect(() => {
 		if (state === "mounted") {
 			prevAnimationNameRef.current = mountAnimationNameRef.current ?? getAnimationName(stylesRef.current);
 			mountAnimationNameRef.current = void 0;
@@ -12601,7 +12601,7 @@ function usePresence(present) {
 		if (node) {
 			let timeoutId;
 			const ownerWindow = node.ownerDocument.defaultView ?? window;
-			const handleAnimationEnd = /* @__PURE__ */ __name$6((event) => {
+			const handleAnimationEnd = /* @__PURE__ */ __name$11((event) => {
 				const isCurrentAnimation = getAnimationName(stylesRef.current).includes(CSS.escape(event.animationName));
 				if (event.target === node && isCurrentAnimation) {
 					send("ANIMATION_END");
@@ -12614,7 +12614,7 @@ function usePresence(present) {
 					}
 				}
 			}, "handleAnimationEnd");
-			const handleAnimationStart = /* @__PURE__ */ __name$6((event) => {
+			const handleAnimationStart = /* @__PURE__ */ __name$11((event) => {
 				if (event.target === node) prevAnimationNameRef.current = getAnimationName(stylesRef.current);
 			}, "handleAnimationStart");
 			node.addEventListener("animationstart", handleAnimationStart);
@@ -12630,7 +12630,7 @@ function usePresence(present) {
 	}, [node, send]);
 	return {
 		isPresent: ["mounted", "unmountSuspended"].includes(state),
-		ref: import_react$26.useCallback((node2) => {
+		ref: import_react$31.useCallback((node2) => {
 			if (node2) {
 				const styles = getComputedStyle(node2);
 				stylesRef.current = styles;
@@ -12645,9 +12645,9 @@ function setRef(ref, value) {
 	else if (ref !== null && ref !== void 0) ref.current = value;
 }
 function useStableComposedRefs(...refs) {
-	const refsRef = import_react$26.useRef(refs);
+	const refsRef = import_react$31.useRef(refs);
 	refsRef.current = refs;
-	return import_react$26.useCallback((node) => {
+	return import_react$31.useCallback((node) => {
 		const currentRefs = refsRef.current;
 		let hasCleanup = false;
 		const cleanups = currentRefs.map((ref) => {
@@ -12676,29 +12676,29 @@ function getElementRef(element) {
 	if (mayWarn) return element.props.ref;
 	return element.props.ref || element.ref;
 }
-var import_react$26, import_react$27, __defProp$6, __name$6, Presence;
-var init_dist$7 = __esmMin((() => {
-	import_react$26 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$16();
-	import_react$27 = /* @__PURE__ */ __toESM(require_react(), 1);
-	__defProp$6 = Object.defineProperty;
-	__name$6 = (target, value) => __defProp$6(target, "name", {
+var import_react$31, import_react$32, __defProp$11, __name$11, Presence;
+var init_dist$12 = __esmMin((() => {
+	import_react$31 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$21();
+	import_react$32 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$11 = Object.defineProperty;
+	__name$11 = (target, value) => __defProp$11(target, "name", {
 		value,
 		configurable: true
 	});
-	__name$6(useStateMachine, "useStateMachine");
-	Presence = /* @__PURE__ */ __name$6((props) => {
+	__name$11(useStateMachine, "useStateMachine");
+	Presence = /* @__PURE__ */ __name$11((props) => {
 		const { present, children } = props;
 		const presence = usePresence(present);
-		const child = typeof children === "function" ? children({ present: presence.isPresent }) : import_react$26.Children.only(children);
+		const child = typeof children === "function" ? children({ present: presence.isPresent }) : import_react$31.Children.only(children);
 		const ref = useStableComposedRefs(presence.ref, getElementRef(child));
-		return typeof children === "function" || presence.isPresent ? import_react$26.cloneElement(child, { ref }) : null;
+		return typeof children === "function" || presence.isPresent ? import_react$31.cloneElement(child, { ref }) : null;
 	}, "Presence");
-	__name$6(usePresence, "usePresence");
-	__name$6(setRef, "setRef");
-	__name$6(useStableComposedRefs, "useStableComposedRefs");
-	__name$6(getAnimationName, "getAnimationName");
-	__name$6(getElementRef, "getElementRef");
+	__name$11(usePresence, "usePresence");
+	__name$11(setRef, "setRef");
+	__name$11(useStableComposedRefs, "useStableComposedRefs");
+	__name$11(getAnimationName, "getAnimationName");
+	__name$11(getElementRef, "getElementRef");
 }));
 // node_modules/@radix-ui/react-focus-guards/dist/index.mjs
 function FocusGuards(props) {
@@ -12706,7 +12706,7 @@ function FocusGuards(props) {
 	return props.children;
 }
 function useFocusGuards() {
-	import_react$25.useEffect(() => {
+	import_react$30.useEffect(() => {
 		if (!guards) guards = {
 			start: createFocusGuard(),
 			end: createFocusGuard()
@@ -12735,19 +12735,19 @@ function createFocusGuard() {
 	element.style.pointerEvents = "none";
 	return element;
 }
-var import_react$25, __defProp$5, __name$5, count$2, guards;
-var init_dist$6 = __esmMin((() => {
-	import_react$25 = /* @__PURE__ */ __toESM(require_react(), 1);
-	__defProp$5 = Object.defineProperty;
-	__name$5 = (target, value) => __defProp$5(target, "name", {
+var import_react$30, __defProp$10, __name$10, count$2, guards;
+var init_dist$11 = __esmMin((() => {
+	import_react$30 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$10 = Object.defineProperty;
+	__name$10 = (target, value) => __defProp$10(target, "name", {
 		value,
 		configurable: true
 	});
 	count$2 = 0;
 	guards = null;
-	__name$5(FocusGuards, "FocusGuards");
-	__name$5(useFocusGuards, "useFocusGuards");
-	__name$5(createFocusGuard, "createFocusGuard");
+	__name$10(FocusGuards, "FocusGuards");
+	__name$10(useFocusGuards, "useFocusGuards");
+	__name$10(createFocusGuard, "createFocusGuard");
 }));
 // node_modules/tslib/tslib.es6.mjs
 function __rest(s, e) {
@@ -12824,7 +12824,7 @@ var init_assignRef = __esmMin((() => {}));
 * @returns {MutableRefObject}
 */
 function useCallbackRef(initialValue, callback) {
-	var ref = (0, import_react$24.useState)(function() {
+	var ref = (0, import_react$29.useState)(function() {
 		return {
 			value: initialValue,
 			callback,
@@ -12845,9 +12845,9 @@ function useCallbackRef(initialValue, callback) {
 	ref.callback = callback;
 	return ref.facade;
 }
-var import_react$24;
+var import_react$29;
 var init_useRef = __esmMin((() => {
-	import_react$24 = /* @__PURE__ */ __toESM(require_react());
+	import_react$29 = /* @__PURE__ */ __toESM(require_react());
 }));
 // node_modules/use-callback-ref/dist/es2015/useMergeRef.js
 /**
@@ -12887,12 +12887,12 @@ function useMergeRefs(refs, defaultValue) {
 	}, [refs]);
 	return callbackRef;
 }
-var import_react$23, useIsomorphicLayoutEffect, currentValues;
+var import_react$28, useIsomorphicLayoutEffect, currentValues;
 var init_useMergeRef = __esmMin((() => {
-	import_react$23 = /* @__PURE__ */ __toESM(require_react());
+	import_react$28 = /* @__PURE__ */ __toESM(require_react());
 	init_assignRef();
 	init_useRef();
-	useIsomorphicLayoutEffect = typeof window !== "undefined" ? import_react$23.useLayoutEffect : import_react$23.useEffect;
+	useIsomorphicLayoutEffect = typeof window !== "undefined" ? import_react$28.useLayoutEffect : import_react$28.useEffect;
 	currentValues = /* @__PURE__ */ new WeakMap();
 }));
 // node_modules/use-callback-ref/dist/es2015/index.js
@@ -12987,16 +12987,16 @@ function exportSidecar(medium, exported) {
 	medium.useMedium(exported);
 	return SideCar;
 }
-var import_react$22, SideCar;
+var import_react$27, SideCar;
 var init_exports = __esmMin((() => {
 	init_tslib_es6();
-	import_react$22 = /* @__PURE__ */ __toESM(require_react());
+	import_react$27 = /* @__PURE__ */ __toESM(require_react());
 	SideCar = function(_a) {
 		var sideCar = _a.sideCar, rest = __rest(_a, ["sideCar"]);
 		if (!sideCar) throw new Error("Sidecar: please provide `sideCar` property to import the right car");
 		var Target = sideCar.read();
 		if (!Target) throw new Error("Sidecar medium not found");
-		return import_react$22.createElement(Target, __assign({}, rest));
+		return import_react$27.createElement(Target, __assign({}, rest));
 	};
 	SideCar.isSideCarExport = true;
 }));
@@ -13013,17 +13013,17 @@ var init_medium = __esmMin((() => {
 	effectCar = createSidecarMedium();
 }));
 // node_modules/react-remove-scroll/dist/es2015/UI.js
-var import_react$21, nothing, RemoveScroll;
+var import_react$26, nothing, RemoveScroll;
 var init_UI = __esmMin((() => {
 	init_tslib_es6();
-	import_react$21 = /* @__PURE__ */ __toESM(require_react());
+	import_react$26 = /* @__PURE__ */ __toESM(require_react());
 	init_constants();
 	init_es2015$6();
 	init_medium();
 	nothing = function() {};
-	RemoveScroll = import_react$21.forwardRef(function(props, parentRef) {
-		var ref = import_react$21.useRef(null);
-		var _a = import_react$21.useState({
+	RemoveScroll = import_react$26.forwardRef(function(props, parentRef) {
+		var ref = import_react$26.useRef(null);
+		var _a = import_react$26.useState({
 			onScrollCapture: nothing,
 			onWheelCapture: nothing,
 			onTouchMoveCapture: nothing
@@ -13046,7 +13046,7 @@ var init_UI = __esmMin((() => {
 		var SideCar = sideCar;
 		var containerRef = useMergeRefs([ref, parentRef]);
 		var containerProps = __assign(__assign({}, rest), callbacks);
-		return import_react$21.createElement(import_react$21.Fragment, null, enabled && import_react$21.createElement(SideCar, {
+		return import_react$26.createElement(import_react$26.Fragment, null, enabled && import_react$26.createElement(SideCar, {
 			sideCar: effectCar,
 			removeScrollBar,
 			shards,
@@ -13057,7 +13057,7 @@ var init_UI = __esmMin((() => {
 			allowPinchZoom: !!allowPinchZoom,
 			lockRef: ref,
 			gapMode
-		}), forwardProps ? import_react$21.cloneElement(import_react$21.Children.only(children), __assign(__assign({}, containerProps), { ref: containerRef })) : import_react$21.createElement(Container, __assign({}, containerProps, {
+		}), forwardProps ? import_react$26.cloneElement(import_react$26.Children.only(children), __assign(__assign({}, containerProps), { ref: containerRef })) : import_react$26.createElement(Container, __assign({}, containerProps, {
 			className,
 			ref: containerRef
 		}), children));
@@ -13120,14 +13120,14 @@ var init_singleton = __esmMin((() => {
 	};
 }));
 // node_modules/react-style-singleton/dist/es2015/hook.js
-var import_react$20, styleHookSingleton;
+var import_react$25, styleHookSingleton;
 var init_hook = __esmMin((() => {
-	import_react$20 = /* @__PURE__ */ __toESM(require_react());
+	import_react$25 = /* @__PURE__ */ __toESM(require_react());
 	init_singleton();
 	styleHookSingleton = function() {
 		var sheet = stylesheetSingleton();
 		return function(styles, isDynamic) {
-			import_react$20.useEffect(function() {
+			import_react$25.useEffect(function() {
 				sheet.add(styles);
 				return function() {
 					sheet.remove();
@@ -13194,9 +13194,9 @@ var init_utils = __esmMin((() => {
 	};
 }));
 // node_modules/react-remove-scroll-bar/dist/es2015/component.js
-var import_react$19, Style, lockAttribute, getStyles, getCurrentUseCounter, useLockAttribute, RemoveScrollBar;
+var import_react$24, Style, lockAttribute, getStyles, getCurrentUseCounter, useLockAttribute, RemoveScrollBar;
 var init_component = __esmMin((() => {
-	import_react$19 = /* @__PURE__ */ __toESM(require_react());
+	import_react$24 = /* @__PURE__ */ __toESM(require_react());
 	init_es2015$3();
 	init_constants();
 	init_utils();
@@ -13216,7 +13216,7 @@ var init_component = __esmMin((() => {
 		return isFinite(counter) ? counter : 0;
 	};
 	useLockAttribute = function() {
-		import_react$19.useEffect(function() {
+		import_react$24.useEffect(function() {
 			document.body.setAttribute(lockAttribute, (getCurrentUseCounter() + 1).toString());
 			return function() {
 				var newCounter = getCurrentUseCounter() - 1;
@@ -13228,10 +13228,10 @@ var init_component = __esmMin((() => {
 	RemoveScrollBar = function(_a) {
 		var noRelative = _a.noRelative, noImportant = _a.noImportant, _b = _a.gapMode, gapMode = _b === void 0 ? "margin" : _b;
 		useLockAttribute();
-		var gap = import_react$19.useMemo(function() {
+		var gap = import_react$24.useMemo(function() {
 			return getGapWidth(gapMode);
 		}, [gapMode]);
-		return import_react$19.createElement(Style, { styles: getStyles(gap, !noRelative, gapMode, !noImportant ? "!important" : "") });
+		return import_react$24.createElement(Style, { styles: getStyles(gap, !noRelative, gapMode, !noImportant ? "!important" : "") });
 	};
 }));
 // node_modules/react-remove-scroll-bar/dist/es2015/index.js
@@ -13341,16 +13341,16 @@ var init_handleScroll = __esmMin((() => {
 }));
 // node_modules/react-remove-scroll/dist/es2015/SideEffect.js
 function RemoveScrollSideCar(props) {
-	var shouldPreventQueue = import_react$18.useRef([]);
-	var touchStartRef = import_react$18.useRef([0, 0]);
-	var activeAxis = import_react$18.useRef();
-	var id = import_react$18.useState(idCounter++)[0];
-	var Style = import_react$18.useState(styleSingleton)[0];
-	var lastProps = import_react$18.useRef(props);
-	import_react$18.useEffect(function() {
+	var shouldPreventQueue = import_react$23.useRef([]);
+	var touchStartRef = import_react$23.useRef([0, 0]);
+	var activeAxis = import_react$23.useRef();
+	var id = import_react$23.useState(idCounter++)[0];
+	var Style = import_react$23.useState(styleSingleton)[0];
+	var lastProps = import_react$23.useRef(props);
+	import_react$23.useEffect(function() {
 		lastProps.current = props;
 	}, [props]);
-	import_react$18.useEffect(function() {
+	import_react$23.useEffect(function() {
 		if (props.inert) {
 			document.body.classList.add("block-interactivity-".concat(id));
 			var allow_1 = __spreadArray([props.lockRef.current], (props.shards || []).map(extractRef), true).filter(Boolean);
@@ -13369,7 +13369,7 @@ function RemoveScrollSideCar(props) {
 		props.lockRef.current,
 		props.shards
 	]);
-	var shouldCancelEvent = import_react$18.useCallback(function(event, parent) {
+	var shouldCancelEvent = import_react$23.useCallback(function(event, parent) {
 		if ("touches" in event && event.touches.length === 2 || event.type === "wheel" && event.ctrlKey) return !lastProps.current.allowPinchZoom;
 		var touch = getTouchXY(event);
 		var touchStart = touchStartRef.current;
@@ -13395,7 +13395,7 @@ function RemoveScrollSideCar(props) {
 		var cancelingAxis = activeAxis.current || currentAxis;
 		return handleScroll(cancelingAxis, parent, event, cancelingAxis === "h" ? deltaX : deltaY, true);
 	}, []);
-	var shouldPrevent = import_react$18.useCallback(function(_event) {
+	var shouldPrevent = import_react$23.useCallback(function(_event) {
 		var event = _event;
 		if (!lockStack.length || lockStack[lockStack.length - 1] !== Style) return;
 		var delta = "deltaY" in event ? getDeltaXY(event) : getTouchXY(event);
@@ -13415,7 +13415,7 @@ function RemoveScrollSideCar(props) {
 			}
 		}
 	}, []);
-	var shouldCancel = import_react$18.useCallback(function(name, delta, target, should) {
+	var shouldCancel = import_react$23.useCallback(function(name, delta, target, should) {
 		var event = {
 			name,
 			delta,
@@ -13430,17 +13430,17 @@ function RemoveScrollSideCar(props) {
 			});
 		}, 1);
 	}, []);
-	var scrollTouchStart = import_react$18.useCallback(function(event) {
+	var scrollTouchStart = import_react$23.useCallback(function(event) {
 		touchStartRef.current = getTouchXY(event);
 		activeAxis.current = void 0;
 	}, []);
-	var scrollWheel = import_react$18.useCallback(function(event) {
+	var scrollWheel = import_react$23.useCallback(function(event) {
 		shouldCancel(event.type, getDeltaXY(event), event.target, shouldCancelEvent(event, props.lockRef.current));
 	}, []);
-	var scrollTouchMove = import_react$18.useCallback(function(event) {
+	var scrollTouchMove = import_react$23.useCallback(function(event) {
 		shouldCancel(event.type, getTouchXY(event), event.target, shouldCancelEvent(event, props.lockRef.current));
 	}, []);
-	import_react$18.useEffect(function() {
+	import_react$23.useEffect(function() {
 		lockStack.push(Style);
 		props.setCallbacks({
 			onScrollCapture: scrollWheel,
@@ -13460,7 +13460,7 @@ function RemoveScrollSideCar(props) {
 		};
 	}, []);
 	var removeScrollBar = props.removeScrollBar, inert = props.inert;
-	return import_react$18.createElement(import_react$18.Fragment, null, inert ? import_react$18.createElement(Style, { styles: generateStyle(id) }) : null, removeScrollBar ? import_react$18.createElement(RemoveScrollBar, {
+	return import_react$23.createElement(import_react$23.Fragment, null, inert ? import_react$23.createElement(Style, { styles: generateStyle(id) }) : null, removeScrollBar ? import_react$23.createElement(RemoveScrollBar, {
 		noRelative: props.noRelative,
 		gapMode: props.gapMode
 	}) : null);
@@ -13476,10 +13476,10 @@ function getOutermostShadowParent(node) {
 	}
 	return shadowParent;
 }
-var import_react$18, getTouchXY, getDeltaXY, extractRef, deltaCompare, generateStyle, idCounter, lockStack;
+var import_react$23, getTouchXY, getDeltaXY, extractRef, deltaCompare, generateStyle, idCounter, lockStack;
 var init_SideEffect = __esmMin((() => {
 	init_tslib_es6();
-	import_react$18 = /* @__PURE__ */ __toESM(require_react());
+	import_react$23 = /* @__PURE__ */ __toESM(require_react());
 	init_es2015$2();
 	init_es2015$3();
 	init_aggresiveCapture();
@@ -13511,14 +13511,14 @@ var init_sidecar = __esmMin((() => {
 	sidecar_default = exportSidecar(effectCar, RemoveScrollSideCar);
 }));
 // node_modules/react-remove-scroll/dist/es2015/Combination.js
-var import_react$17, ReactRemoveScroll;
+var import_react$22, ReactRemoveScroll;
 var init_Combination = __esmMin((() => {
 	init_tslib_es6();
-	import_react$17 = /* @__PURE__ */ __toESM(require_react());
+	import_react$22 = /* @__PURE__ */ __toESM(require_react());
 	init_UI();
 	init_sidecar();
-	ReactRemoveScroll = import_react$17.forwardRef(function(props, ref) {
-		return import_react$17.createElement(RemoveScroll, __assign({}, props, {
+	ReactRemoveScroll = import_react$22.forwardRef(function(props, ref) {
+		return import_react$22.createElement(RemoveScroll, __assign({}, props, {
 			ref,
 			sideCar: sidecar_default
 		}));
@@ -13626,46 +13626,46 @@ var init_es2015 = __esmMin((() => {
 function getState(open) {
 	return open ? "open" : "closed";
 }
-var import_react$16, import_jsx_runtime$15, __defProp$4, __name$4, DIALOG_NAME, createDialogContext, createDialogScope, DialogProvider, useDialogContext, Dialog$1, PORTAL_NAME$1, PortalProvider$1, usePortalContext$1, DialogPortal, OVERLAY_NAME, DialogOverlay, Slot, DialogOverlayImpl, CONTENT_NAME$2, DialogContent, DialogContentModal, DialogContentNonModal, DialogContentImpl, TITLE_NAME, DialogTitle, DESCRIPTION_NAME, DialogDescription, CLOSE_NAME, DialogClose;
-var init_dist$5 = __esmMin((() => {
-	import_react$16 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$18();
+var import_react$21, import_jsx_runtime$18, __defProp$9, __name$9, DIALOG_NAME, createDialogContext, createDialogScope, DialogProvider, useDialogContext, Dialog$1, PORTAL_NAME$1, PortalProvider$2, usePortalContext$2, DialogPortal, OVERLAY_NAME, DialogOverlay, Slot$1, DialogOverlayImpl, CONTENT_NAME$3, DialogContent, DialogContentModal, DialogContentNonModal, DialogContentImpl, TITLE_NAME, DialogTitle, DESCRIPTION_NAME, DialogDescription, CLOSE_NAME, DialogClose;
+var init_dist$10 = __esmMin((() => {
+	import_react$21 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$23();
+	init_dist$25();
+	init_dist$22();
 	init_dist$20();
-	init_dist$17();
+	init_dist$18();
 	init_dist$15();
+	init_dist$14();
 	init_dist$13();
-	init_dist$10();
-	init_dist$9();
-	init_dist$8();
-	init_dist$7();
 	init_dist$12();
-	init_dist$6();
-	init_dist$16();
+	init_dist$17();
+	init_dist$11();
+	init_dist$21();
 	init_es2015$1();
 	init_es2015();
-	init_dist$19();
-	import_jsx_runtime$15 = require_jsx_runtime();
-	__defProp$4 = Object.defineProperty;
-	__name$4 = (target, value) => __defProp$4(target, "name", {
+	init_dist$24();
+	import_jsx_runtime$18 = require_jsx_runtime();
+	__defProp$9 = Object.defineProperty;
+	__name$9 = (target, value) => __defProp$9(target, "name", {
 		value,
 		configurable: true
 	});
 	DIALOG_NAME = "Dialog";
 	[createDialogContext, createDialogScope] = /* @__PURE__ */ createContextScope(DIALOG_NAME);
 	[DialogProvider, useDialogContext] = createDialogContext(DIALOG_NAME);
-	Dialog$1 = /* @__PURE__ */ __name$4((props) => {
+	Dialog$1 = /* @__PURE__ */ __name$9((props) => {
 		const { __scopeDialog, children, open: openProp, defaultOpen, onOpenChange, modal = true } = props;
-		const triggerRef = import_react$16.useRef(null);
-		const contentRef = import_react$16.useRef(null);
+		const triggerRef = import_react$21.useRef(null);
+		const contentRef = import_react$21.useRef(null);
 		const [open, setOpen] = useControllableState({
 			prop: openProp,
 			defaultProp: defaultOpen ?? false,
 			onChange: onOpenChange,
 			caller: DIALOG_NAME
 		});
-		const [titleCount, setTitleCount] = import_react$16.useState(0);
-		const [descriptionCount, setDescriptionCount] = import_react$16.useState(0);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DialogProvider, {
+		const [titleCount, setTitleCount] = import_react$21.useState(0);
+		const [descriptionCount, setDescriptionCount] = import_react$21.useState(0);
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DialogProvider, {
 			scope: __scopeDialog,
 			triggerRef,
 			contentRef,
@@ -13678,22 +13678,22 @@ var init_dist$5 = __esmMin((() => {
 			setDescriptionCount,
 			open,
 			onOpenChange: setOpen,
-			onOpenToggle: import_react$16.useCallback(() => setOpen((prevOpen) => !prevOpen), [setOpen]),
+			onOpenToggle: import_react$21.useCallback(() => setOpen((prevOpen) => !prevOpen), [setOpen]),
 			modal,
 			children
 		});
 	}, "Dialog");
 	PORTAL_NAME$1 = "DialogPortal";
-	[PortalProvider$1, usePortalContext$1] = createDialogContext(PORTAL_NAME$1, { forceMount: void 0 });
-	DialogPortal = /* @__PURE__ */ __name$4((props) => {
+	[PortalProvider$2, usePortalContext$2] = createDialogContext(PORTAL_NAME$1, { forceMount: void 0 });
+	DialogPortal = /* @__PURE__ */ __name$9((props) => {
 		const { __scopeDialog, forceMount, children, container } = props;
 		const context = useDialogContext(PORTAL_NAME$1, __scopeDialog);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(PortalProvider$1, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(PortalProvider$2, {
 			scope: __scopeDialog,
 			forceMount,
-			children: import_react$16.Children.map(children, (child) => /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Presence, {
+			children: import_react$21.Children.map(children, (child) => /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Presence, {
 				present: forceMount || context.open,
-				children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Portal$1, {
+				children: /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Portal$1, {
 					asChild: true,
 					container,
 					children: child
@@ -13702,28 +13702,28 @@ var init_dist$5 = __esmMin((() => {
 		});
 	}, "DialogPortal");
 	OVERLAY_NAME = "DialogOverlay";
-	DialogOverlay = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogOverlay2(props, forwardedRef) {
-		const portalContext = usePortalContext$1(OVERLAY_NAME, props.__scopeDialog);
+	DialogOverlay = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogOverlay2(props, forwardedRef) {
+		const portalContext = usePortalContext$2(OVERLAY_NAME, props.__scopeDialog);
 		const { forceMount = portalContext.forceMount, ...overlayProps } = props;
 		const context = useDialogContext(OVERLAY_NAME, props.__scopeDialog);
-		return context.modal ? /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Presence, {
+		return context.modal ? /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Presence, {
 			present: forceMount || context.open,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DialogOverlayImpl, {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DialogOverlayImpl, {
 				...overlayProps,
 				ref: forwardedRef
 			})
 		}) : null;
 	}, "DialogOverlay"));
-	Slot = /* @__PURE__ */ createSlot("DialogOverlay.RemoveScroll");
-	DialogOverlayImpl = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogOverlayImpl2(props, forwardedRef) {
+	Slot$1 = /* @__PURE__ */ createSlot("DialogOverlay.RemoveScroll");
+	DialogOverlayImpl = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogOverlayImpl2(props, forwardedRef) {
 		const { __scopeDialog, ...overlayProps } = props;
 		const context = useDialogContext(OVERLAY_NAME, __scopeDialog);
 		const composedRefs = useComposedRefs(forwardedRef, useDismissableLayerSurface());
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(ReactRemoveScroll, {
-			as: Slot,
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(ReactRemoveScroll, {
+			as: Slot$1,
 			allowPinchZoom: true,
 			shards: [context.contentRef],
-			children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Primitive.div, {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Primitive.div, {
 				"data-state": getState(context.open),
 				...overlayProps,
 				ref: composedRefs,
@@ -13734,31 +13734,31 @@ var init_dist$5 = __esmMin((() => {
 			})
 		});
 	}, "DialogOverlayImpl"));
-	CONTENT_NAME$2 = "DialogContent";
-	DialogContent = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogContent2(props, forwardedRef) {
-		const portalContext = usePortalContext$1(CONTENT_NAME$2, props.__scopeDialog);
+	CONTENT_NAME$3 = "DialogContent";
+	DialogContent = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogContent2(props, forwardedRef) {
+		const portalContext = usePortalContext$2(CONTENT_NAME$3, props.__scopeDialog);
 		const { forceMount = portalContext.forceMount, ...contentProps } = props;
-		const context = useDialogContext(CONTENT_NAME$2, props.__scopeDialog);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Presence, {
+		const context = useDialogContext(CONTENT_NAME$3, props.__scopeDialog);
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Presence, {
 			present: forceMount || context.open,
-			children: context.modal ? /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DialogContentModal, {
+			children: context.modal ? /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DialogContentModal, {
 				...contentProps,
 				ref: forwardedRef
-			}) : /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DialogContentNonModal, {
+			}) : /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DialogContentNonModal, {
 				...contentProps,
 				ref: forwardedRef
 			})
 		});
 	}, "DialogContent"));
-	DialogContentModal = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogContentModal2(props, forwardedRef) {
-		const context = useDialogContext(CONTENT_NAME$2, props.__scopeDialog);
-		const contentRef = import_react$16.useRef(null);
+	DialogContentModal = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogContentModal2(props, forwardedRef) {
+		const context = useDialogContext(CONTENT_NAME$3, props.__scopeDialog);
+		const contentRef = import_react$21.useRef(null);
 		const composedRefs = useComposedRefs(forwardedRef, context.contentRef, contentRef);
-		import_react$16.useEffect(() => {
+		import_react$21.useEffect(() => {
 			const content = contentRef.current;
 			if (content) return hideOthers(content);
 		}, []);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DialogContentImpl, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DialogContentImpl, {
 			...props,
 			ref: composedRefs,
 			trapFocus: context.open,
@@ -13775,11 +13775,11 @@ var init_dist$5 = __esmMin((() => {
 			onFocusOutside: composeEventHandlers(props.onFocusOutside, (event) => event.preventDefault())
 		});
 	}, "DialogContentModal"));
-	DialogContentNonModal = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogContentNonModal2(props, forwardedRef) {
-		const context = useDialogContext(CONTENT_NAME$2, props.__scopeDialog);
-		const hasInteractedOutsideRef = import_react$16.useRef(false);
-		const hasPointerDownOutsideRef = import_react$16.useRef(false);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DialogContentImpl, {
+	DialogContentNonModal = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogContentNonModal2(props, forwardedRef) {
+		const context = useDialogContext(CONTENT_NAME$3, props.__scopeDialog);
+		const hasInteractedOutsideRef = import_react$21.useRef(false);
+		const hasPointerDownOutsideRef = import_react$21.useRef(false);
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DialogContentImpl, {
 			...props,
 			ref: forwardedRef,
 			trapFocus: false,
@@ -13805,17 +13805,17 @@ var init_dist$5 = __esmMin((() => {
 			}
 		});
 	}, "DialogContentNonModal"));
-	DialogContentImpl = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogContentImpl2(props, forwardedRef) {
+	DialogContentImpl = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogContentImpl2(props, forwardedRef) {
 		const { __scopeDialog, trapFocus, onOpenAutoFocus, onCloseAutoFocus, ...contentProps } = props;
-		const context = useDialogContext(CONTENT_NAME$2, __scopeDialog);
+		const context = useDialogContext(CONTENT_NAME$3, __scopeDialog);
 		useFocusGuards();
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(import_jsx_runtime$15.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(FocusScope, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(import_jsx_runtime$18.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(FocusScope, {
 			asChild: true,
 			loop: true,
 			trapped: trapFocus,
 			onMountAutoFocus: onOpenAutoFocus,
 			onUnmountAutoFocus: onCloseAutoFocus,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(DismissableLayer, {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(DismissableLayer, {
 				role: "dialog",
 				id: context.contentId,
 				"aria-describedby": context.descriptionPresent ? context.descriptionId : void 0,
@@ -13829,7 +13829,7 @@ var init_dist$5 = __esmMin((() => {
 		}) });
 	}, "DialogContentImpl"));
 	TITLE_NAME = "DialogTitle";
-	DialogTitle = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogTitle2(props, forwardedRef) {
+	DialogTitle = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogTitle2(props, forwardedRef) {
 		const { __scopeDialog, ...titleProps } = props;
 		const context = useDialogContext(TITLE_NAME, __scopeDialog);
 		const { setTitleCount } = context;
@@ -13837,14 +13837,14 @@ var init_dist$5 = __esmMin((() => {
 			setTitleCount((count) => count + 1);
 			return () => setTitleCount((count) => count - 1);
 		}, [setTitleCount]);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Primitive.h2, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Primitive.h2, {
 			id: context.titleId,
 			...titleProps,
 			ref: forwardedRef
 		});
 	}, "DialogTitle"));
 	DESCRIPTION_NAME = "DialogDescription";
-	DialogDescription = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogDescription2(props, forwardedRef) {
+	DialogDescription = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogDescription2(props, forwardedRef) {
 		const { __scopeDialog, ...descriptionProps } = props;
 		const context = useDialogContext(DESCRIPTION_NAME, __scopeDialog);
 		const { setDescriptionCount } = context;
@@ -13852,24 +13852,591 @@ var init_dist$5 = __esmMin((() => {
 			setDescriptionCount((count) => count + 1);
 			return () => setDescriptionCount((count) => count - 1);
 		}, [setDescriptionCount]);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Primitive.p, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Primitive.p, {
 			id: context.descriptionId,
 			...descriptionProps,
 			ref: forwardedRef
 		});
 	}, "DialogDescription"));
 	CLOSE_NAME = "DialogClose";
-	DialogClose = /* @__PURE__ */ import_react$16.forwardRef(/* @__PURE__ */ __name$4(function DialogClose2(props, forwardedRef) {
+	DialogClose = /* @__PURE__ */ import_react$21.forwardRef(/* @__PURE__ */ __name$9(function DialogClose2(props, forwardedRef) {
 		const { __scopeDialog, ...closeProps } = props;
 		const context = useDialogContext(CLOSE_NAME, __scopeDialog);
-		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Primitive.button, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(Primitive.button, {
 			type: "button",
 			...closeProps,
 			ref: forwardedRef,
 			onClick: composeEventHandlers(props.onClick, () => context.onOpenChange(false))
 		});
 	}, "DialogClose"));
-	__name$4(getState, "getState");
+	__name$9(getState, "getState");
+}));
+// node_modules/@radix-ui/number/dist/index.mjs
+function clamp$1(value, [min, max]) {
+	return Math.min(max, Math.max(min, value));
+}
+var __defProp$8, __name$8;
+var init_dist$9 = __esmMin((() => {
+	__defProp$8 = Object.defineProperty;
+	__name$8 = (target, value) => __defProp$8(target, "name", {
+		value,
+		configurable: true
+	});
+	__name$8(clamp$1, "clamp");
+}));
+// node_modules/@radix-ui/react-collection/dist/index.mjs
+// @__NO_SIDE_EFFECTS__
+function createCollection(name) {
+	const PROVIDER_NAME = name + "CollectionProvider";
+	const [createCollectionContext, createCollectionScope] = /* @__PURE__ */ createContextScope(PROVIDER_NAME);
+	const [CollectionProviderImpl, useCollectionContext] = createCollectionContext(PROVIDER_NAME, {
+		collectionRef: { current: null },
+		itemMap: /* @__PURE__ */ new Map()
+	});
+	const CollectionProvider = /* @__PURE__ */ __name$7((props) => {
+		const { scope, children } = props;
+		const ref = import_react$19.useRef(null);
+		const itemMap = import_react$19.useRef(/* @__PURE__ */ new Map()).current;
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionProviderImpl, {
+			scope,
+			itemMap,
+			collectionRef: ref,
+			children
+		});
+	}, "CollectionProvider");
+	CollectionProvider.displayName = PROVIDER_NAME;
+	const COLLECTION_SLOT_NAME = name + "CollectionSlot";
+	const CollectionSlotImpl = /* @__PURE__ */ createSlot(COLLECTION_SLOT_NAME);
+	const CollectionSlot = import_react$19.forwardRef((props, forwardedRef) => {
+		const { scope, children } = props;
+		const composedRefs = useComposedRefs(forwardedRef, useCollectionContext(COLLECTION_SLOT_NAME, scope).collectionRef);
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionSlotImpl, {
+			ref: composedRefs,
+			children
+		});
+	});
+	CollectionSlot.displayName = COLLECTION_SLOT_NAME;
+	const ITEM_SLOT_NAME = name + "CollectionItemSlot";
+	const ITEM_DATA_ATTR = "data-radix-collection-item";
+	const CollectionItemSlotImpl = /* @__PURE__ */ createSlot(ITEM_SLOT_NAME);
+	const CollectionItemSlot = import_react$19.forwardRef((props, forwardedRef) => {
+		const { scope, children, ...itemData } = props;
+		const ref = import_react$19.useRef(null);
+		const composedRefs = useComposedRefs(forwardedRef, ref);
+		const context = useCollectionContext(ITEM_SLOT_NAME, scope);
+		import_react$19.useEffect(() => {
+			context.itemMap.set(ref, {
+				ref,
+				...itemData
+			});
+			return () => void context.itemMap.delete(ref);
+		});
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionItemSlotImpl, {
+			[ITEM_DATA_ATTR]: "",
+			ref: composedRefs,
+			children
+		});
+	});
+	CollectionItemSlot.displayName = ITEM_SLOT_NAME;
+	function useCollection(scope) {
+		const context = useCollectionContext(name + "CollectionConsumer", scope);
+		return import_react$19.useCallback(() => {
+			const collectionNode = context.collectionRef.current;
+			if (!collectionNode) return [];
+			const orderedNodes = Array.from(collectionNode.querySelectorAll(`[${ITEM_DATA_ATTR}]`));
+			return Array.from(context.itemMap.values()).sort((a, b) => orderedNodes.indexOf(a.ref.current) - orderedNodes.indexOf(b.ref.current));
+		}, [context.collectionRef, context.itemMap]);
+	}
+	__name$7(useCollection, "useCollection");
+	return [
+		{
+			Provider: CollectionProvider,
+			Slot: CollectionSlot,
+			ItemSlot: CollectionItemSlot
+		},
+		useCollection,
+		createCollectionScope
+	];
+}
+function at(array, index) {
+	if ("at" in Array.prototype) return Array.prototype.at.call(array, index);
+	const actualIndex = toSafeIndex(array, index);
+	return actualIndex === -1 ? void 0 : array[actualIndex];
+}
+function toSafeIndex(array, index) {
+	const length = array.length;
+	const relativeIndex = toSafeInteger(index);
+	const actualIndex = relativeIndex >= 0 ? relativeIndex : length + relativeIndex;
+	return actualIndex < 0 || actualIndex >= length ? -1 : actualIndex;
+}
+function toSafeInteger(number) {
+	return number !== number || number === 0 ? 0 : Math.trunc(number);
+}
+// @__NO_SIDE_EFFECTS__
+function createCollection2(name) {
+	const PROVIDER_NAME = name + "CollectionProvider";
+	const [createCollectionContext, createCollectionScope] = /* @__PURE__ */ createContextScope(PROVIDER_NAME);
+	const [CollectionContextProvider, useCollectionContext] = createCollectionContext(PROVIDER_NAME, {
+		collectionElement: null,
+		collectionRef: { current: null },
+		collectionRefObject: { current: null },
+		itemMap: new OrderedDict(),
+		setItemMap: /* @__PURE__ */ __name$7(() => void 0, "setItemMap")
+	});
+	const CollectionProvider = /* @__PURE__ */ __name$7(({ state, ...props }) => {
+		return state ? /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionProviderImpl, {
+			...props,
+			state
+		}) : /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionInit, { ...props });
+	}, "CollectionProvider");
+	CollectionProvider.displayName = PROVIDER_NAME;
+	const CollectionInit = /* @__PURE__ */ __name$7((props) => {
+		const state = useInitCollection();
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionProviderImpl, {
+			...props,
+			state
+		});
+	}, "CollectionInit");
+	CollectionInit.displayName = PROVIDER_NAME + "Init";
+	const CollectionProviderImpl = /* @__PURE__ */ __name$7((props) => {
+		const { scope, children, state } = props;
+		const ref = import_react$20.useRef(null);
+		const [collectionElement, setCollectionElement] = import_react$20.useState(null);
+		const composeRefs = useComposedRefs(ref, setCollectionElement);
+		const [itemMap, setItemMap] = state;
+		import_react$20.useEffect(() => {
+			if (!collectionElement) return;
+			const observer = getChildListObserver(() => {});
+			observer.observe(collectionElement, {
+				childList: true,
+				subtree: true
+			});
+			return () => {
+				observer.disconnect();
+			};
+		}, [collectionElement]);
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionContextProvider, {
+			scope,
+			itemMap,
+			setItemMap,
+			collectionRef: composeRefs,
+			collectionRefObject: ref,
+			collectionElement,
+			children
+		});
+	}, "CollectionProviderImpl");
+	CollectionProviderImpl.displayName = PROVIDER_NAME + "Impl";
+	const COLLECTION_SLOT_NAME = name + "CollectionSlot";
+	const CollectionSlotImpl = /* @__PURE__ */ createSlot(COLLECTION_SLOT_NAME);
+	const CollectionSlot = import_react$20.forwardRef((props, forwardedRef) => {
+		const { scope, children } = props;
+		const composedRefs = useComposedRefs(forwardedRef, useCollectionContext(COLLECTION_SLOT_NAME, scope).collectionRef);
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionSlotImpl, {
+			ref: composedRefs,
+			children
+		});
+	});
+	CollectionSlot.displayName = COLLECTION_SLOT_NAME;
+	const ITEM_SLOT_NAME = name + "CollectionItemSlot";
+	const ITEM_DATA_ATTR = "data-radix-collection-item";
+	const CollectionItemSlotImpl = /* @__PURE__ */ createSlot(ITEM_SLOT_NAME);
+	const CollectionItemSlot = import_react$20.forwardRef((props, forwardedRef) => {
+		const { scope, children, ...itemData } = props;
+		const ref = import_react$20.useRef(null);
+		const [element, setElement] = import_react$20.useState(null);
+		const composedRefs = useComposedRefs(forwardedRef, ref, setElement);
+		const { setItemMap } = useCollectionContext(ITEM_SLOT_NAME, scope);
+		const itemDataRef = import_react$20.useRef(itemData);
+		if (!shallowEqual(itemDataRef.current, itemData)) itemDataRef.current = itemData;
+		const memoizedItemData = itemDataRef.current;
+		import_react$20.useEffect(() => {
+			const itemData2 = memoizedItemData;
+			setItemMap((map) => {
+				if (!element) return map;
+				if (!map.has(element)) {
+					map.set(element, {
+						...itemData2,
+						element
+					});
+					return map.toSorted(sortByDocumentPosition);
+				}
+				return map.set(element, {
+					...itemData2,
+					element
+				}).toSorted(sortByDocumentPosition);
+			});
+			return () => {
+				setItemMap((map) => {
+					if (!element || !map.has(element)) return map;
+					map.delete(element);
+					return new OrderedDict(map);
+				});
+			};
+		}, [
+			element,
+			memoizedItemData,
+			setItemMap
+		]);
+		return /* @__PURE__ */ (0, import_jsx_runtime$17.jsx)(CollectionItemSlotImpl, {
+			[ITEM_DATA_ATTR]: "",
+			ref: composedRefs,
+			children
+		});
+	});
+	CollectionItemSlot.displayName = ITEM_SLOT_NAME;
+	function useInitCollection() {
+		return import_react$20.useState(new OrderedDict());
+	}
+	__name$7(useInitCollection, "useInitCollection");
+	function useCollection(scope) {
+		const { itemMap } = useCollectionContext(name + "CollectionConsumer", scope);
+		return itemMap;
+	}
+	__name$7(useCollection, "useCollection");
+	return [{
+		Provider: CollectionProvider,
+		Slot: CollectionSlot,
+		ItemSlot: CollectionItemSlot
+	}, {
+		createCollectionScope,
+		useCollection,
+		useInitCollection
+	}];
+}
+function shallowEqual(a, b) {
+	if (a === b) return true;
+	if (typeof a !== "object" || typeof b !== "object") return false;
+	if (a == null || b == null) return false;
+	const keysA = Object.keys(a);
+	const keysB = Object.keys(b);
+	if (keysA.length !== keysB.length) return false;
+	for (const key of keysA) {
+		if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+		if (a[key] !== b[key]) return false;
+	}
+	return true;
+}
+function isElementPreceding(a, b) {
+	return !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_PRECEDING);
+}
+function sortByDocumentPosition(a, b) {
+	return !a[1].element || !b[1].element ? 0 : isElementPreceding(a[1].element, b[1].element) ? -1 : 1;
+}
+function getChildListObserver(callback) {
+	return new MutationObserver((mutationsList) => {
+		for (const mutation of mutationsList) if (mutation.type === "childList") {
+			callback();
+			return;
+		}
+	});
+}
+var import_react$19, import_jsx_runtime$17, import_react$20, __defProp$7, __name$7, __instanciated, OrderedDict;
+var init_dist$8 = __esmMin((() => {
+	import_react$19 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$22();
+	init_dist$25();
+	init_dist$24();
+	import_jsx_runtime$17 = require_jsx_runtime();
+	import_react$20 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$7 = Object.defineProperty;
+	__name$7 = (target, value) => __defProp$7(target, "name", {
+		value,
+		configurable: true
+	});
+	__name$7(createCollection, "createCollection");
+	__instanciated = /* @__PURE__ */ new WeakMap();
+	OrderedDict = class _OrderedDict extends Map {
+		static {
+			__name$7(this, "OrderedDict");
+		}
+		#keys;
+		constructor(entries) {
+			super(entries);
+			this.#keys = [...super.keys()];
+			__instanciated.set(this, true);
+		}
+		set(key, value) {
+			if (__instanciated.get(this)) {
+				if (this.has(key)) this.#keys[this.#keys.indexOf(key)] = key;
+				else this.#keys.push(key);
+			}
+			super.set(key, value);
+			return this;
+		}
+		insert(index, key, value) {
+			const has = this.has(key);
+			const length = this.#keys.length;
+			const relativeIndex = toSafeInteger(index);
+			let actualIndex = relativeIndex >= 0 ? relativeIndex : length + relativeIndex;
+			const safeIndex = actualIndex < 0 || actualIndex >= length ? -1 : actualIndex;
+			if (safeIndex === this.size || has && safeIndex === this.size - 1 || safeIndex === -1) {
+				this.set(key, value);
+				return this;
+			}
+			const size = this.size + (has ? 0 : 1);
+			if (relativeIndex < 0) actualIndex++;
+			const keys = [...this.#keys];
+			let nextValue;
+			let shouldSkip = false;
+			for (let i = actualIndex; i < size; i++) if (actualIndex === i) {
+				let nextKey = keys[i];
+				if (keys[i] === key) nextKey = keys[i + 1];
+				if (has) this.delete(key);
+				nextValue = this.get(nextKey);
+				this.set(key, value);
+			} else {
+				if (!shouldSkip && keys[i - 1] === key) shouldSkip = true;
+				const currentKey = keys[shouldSkip ? i : i - 1];
+				const currentValue = nextValue;
+				nextValue = this.get(currentKey);
+				this.delete(currentKey);
+				this.set(currentKey, currentValue);
+			}
+			return this;
+		}
+		with(index, key, value) {
+			const copy = new _OrderedDict(this);
+			copy.insert(index, key, value);
+			return copy;
+		}
+		before(key) {
+			const index = this.#keys.indexOf(key) - 1;
+			if (index < 0) return;
+			return this.entryAt(index);
+		}
+		/**
+		* Sets a new key-value pair at the position before the given key.
+		*/
+		setBefore(key, newKey, value) {
+			const index = this.#keys.indexOf(key);
+			if (index === -1) return this;
+			return this.insert(index, newKey, value);
+		}
+		after(key) {
+			let index = this.#keys.indexOf(key);
+			index = index === -1 || index === this.size - 1 ? -1 : index + 1;
+			if (index === -1) return;
+			return this.entryAt(index);
+		}
+		/**
+		* Sets a new key-value pair at the position after the given key.
+		*/
+		setAfter(key, newKey, value) {
+			const index = this.#keys.indexOf(key);
+			if (index === -1) return this;
+			return this.insert(index + 1, newKey, value);
+		}
+		first() {
+			return this.entryAt(0);
+		}
+		last() {
+			return this.entryAt(-1);
+		}
+		clear() {
+			this.#keys = [];
+			return super.clear();
+		}
+		delete(key) {
+			const deleted = super.delete(key);
+			if (deleted) this.#keys.splice(this.#keys.indexOf(key), 1);
+			return deleted;
+		}
+		deleteAt(index) {
+			const key = this.keyAt(index);
+			if (key !== void 0) return this.delete(key);
+			return false;
+		}
+		at(index) {
+			const key = at(this.#keys, index);
+			if (key !== void 0) return this.get(key);
+		}
+		entryAt(index) {
+			const key = at(this.#keys, index);
+			if (key !== void 0) return [key, this.get(key)];
+		}
+		indexOf(key) {
+			return this.#keys.indexOf(key);
+		}
+		keyAt(index) {
+			return at(this.#keys, index);
+		}
+		from(key, offset) {
+			const index = this.indexOf(key);
+			if (index === -1) return;
+			let dest = index + offset;
+			if (dest < 0) dest = 0;
+			if (dest >= this.size) dest = this.size - 1;
+			return this.at(dest);
+		}
+		keyFrom(key, offset) {
+			const index = this.indexOf(key);
+			if (index === -1) return;
+			let dest = index + offset;
+			if (dest < 0) dest = 0;
+			if (dest >= this.size) dest = this.size - 1;
+			return this.keyAt(dest);
+		}
+		find(predicate, thisArg) {
+			let index = 0;
+			for (const entry of this) {
+				if (Reflect.apply(predicate, thisArg, [
+					entry,
+					index,
+					this
+				])) return entry;
+				index++;
+			}
+		}
+		findIndex(predicate, thisArg) {
+			let index = 0;
+			for (const entry of this) {
+				if (Reflect.apply(predicate, thisArg, [
+					entry,
+					index,
+					this
+				])) return index;
+				index++;
+			}
+			return -1;
+		}
+		filter(predicate, thisArg) {
+			const entries = [];
+			let index = 0;
+			for (const entry of this) {
+				if (Reflect.apply(predicate, thisArg, [
+					entry,
+					index,
+					this
+				])) entries.push(entry);
+				index++;
+			}
+			return new _OrderedDict(entries);
+		}
+		map(callbackfn, thisArg) {
+			const entries = [];
+			let index = 0;
+			for (const entry of this) {
+				entries.push([entry[0], Reflect.apply(callbackfn, thisArg, [
+					entry,
+					index,
+					this
+				])]);
+				index++;
+			}
+			return new _OrderedDict(entries);
+		}
+		reduce(...args) {
+			const [callbackfn, initialValue] = args;
+			let index = 0;
+			let accumulator = initialValue ?? this.at(0);
+			for (const entry of this) {
+				if (index === 0 && args.length === 1) accumulator = entry;
+				else accumulator = Reflect.apply(callbackfn, this, [
+					accumulator,
+					entry,
+					index,
+					this
+				]);
+				index++;
+			}
+			return accumulator;
+		}
+		reduceRight(...args) {
+			const [callbackfn, initialValue] = args;
+			let accumulator = initialValue ?? this.at(-1);
+			for (let index = this.size - 1; index >= 0; index--) {
+				const entry = this.at(index);
+				if (index === this.size - 1 && args.length === 1) accumulator = entry;
+				else accumulator = Reflect.apply(callbackfn, this, [
+					accumulator,
+					entry,
+					index,
+					this
+				]);
+			}
+			return accumulator;
+		}
+		toSorted(compareFn) {
+			const entries = [...this.entries()].sort(compareFn);
+			return new _OrderedDict(entries);
+		}
+		toReversed() {
+			const reversed = new _OrderedDict();
+			for (let index = this.size - 1; index >= 0; index--) {
+				const key = this.keyAt(index);
+				const element = this.get(key);
+				reversed.set(key, element);
+			}
+			return reversed;
+		}
+		toSpliced(...args) {
+			const entries = [...this.entries()];
+			entries.splice(...args);
+			return new _OrderedDict(entries);
+		}
+		slice(start, end) {
+			const result = new _OrderedDict();
+			let stop = this.size - 1;
+			if (start === void 0) return result;
+			if (start < 0) start = start + this.size;
+			if (end !== void 0 && end > 0) stop = end - 1;
+			for (let index = start; index <= stop; index++) {
+				const key = this.keyAt(index);
+				const element = this.get(key);
+				result.set(key, element);
+			}
+			return result;
+		}
+		every(predicate, thisArg) {
+			let index = 0;
+			for (const entry of this) {
+				if (!Reflect.apply(predicate, thisArg, [
+					entry,
+					index,
+					this
+				])) return false;
+				index++;
+			}
+			return true;
+		}
+		some(predicate, thisArg) {
+			let index = 0;
+			for (const entry of this) {
+				if (Reflect.apply(predicate, thisArg, [
+					entry,
+					index,
+					this
+				])) return true;
+				index++;
+			}
+			return false;
+		}
+	};
+	__name$7(at, "at");
+	__name$7(toSafeIndex, "toSafeIndex");
+	__name$7(toSafeInteger, "toSafeInteger");
+	__name$7(createCollection2, "createCollection");
+	__name$7(shallowEqual, "shallowEqual");
+	__name$7(isElementPreceding, "isElementPreceding");
+	__name$7(sortByDocumentPosition, "sortByDocumentPosition");
+	__name$7(getChildListObserver, "getChildListObserver");
+}));
+// node_modules/@radix-ui/react-direction/dist/index.mjs
+function useDirection(localDir) {
+	const globalDir = import_react$18.useContext(DirectionContext);
+	return localDir || globalDir || "ltr";
+}
+var import_react$18, __defProp$6, __name$6, DirectionContext;
+var init_dist$7 = __esmMin((() => {
+	import_react$18 = /* @__PURE__ */ __toESM(require_react(), 1);
+	require_jsx_runtime();
+	__defProp$6 = Object.defineProperty;
+	__name$6 = (target, value) => __defProp$6(target, "name", {
+		value,
+		configurable: true
+	});
+	DirectionContext = import_react$18.createContext(void 0);
+	__name$6(useDirection, "useDirection");
 }));
 // node_modules/@floating-ui/utils/dist/floating-ui.utils.mjs
 function clamp(start, value, end) {
@@ -15147,7 +15714,7 @@ function roundByDPR(element, value) {
 	return Math.round(value * dpr) / dpr;
 }
 function useLatestRef(value) {
-	const ref = import_react$14.useRef(value);
+	const ref = import_react$16.useRef(value);
 	index$1(() => {
 		ref.current = value;
 	});
@@ -15160,7 +15727,7 @@ function useLatestRef(value) {
 function useFloating(options) {
 	if (options === void 0) options = {};
 	const { placement = "bottom", strategy = "absolute", middleware = [], platform, elements: { reference: externalReference, floating: externalFloating } = {}, transform = true, whileElementsMounted, open } = options;
-	const [data, setData] = import_react$14.useState({
+	const [data, setData] = import_react$16.useState({
 		x: 0,
 		y: 0,
 		strategy,
@@ -15168,17 +15735,17 @@ function useFloating(options) {
 		middlewareData: {},
 		isPositioned: false
 	});
-	const [latestMiddleware, setLatestMiddleware] = import_react$14.useState(middleware);
+	const [latestMiddleware, setLatestMiddleware] = import_react$16.useState(middleware);
 	if (!deepEqual(latestMiddleware, middleware)) setLatestMiddleware(middleware);
-	const [_reference, _setReference] = import_react$14.useState(null);
-	const [_floating, _setFloating] = import_react$14.useState(null);
-	const setReference = import_react$14.useCallback((node) => {
+	const [_reference, _setReference] = import_react$16.useState(null);
+	const [_floating, _setFloating] = import_react$16.useState(null);
+	const setReference = import_react$16.useCallback((node) => {
 		if (node !== referenceRef.current) {
 			referenceRef.current = node;
 			_setReference(node);
 		}
 	}, []);
-	const setFloating = import_react$14.useCallback((node) => {
+	const setFloating = import_react$16.useCallback((node) => {
 		if (node !== floatingRef.current) {
 			floatingRef.current = node;
 			_setFloating(node);
@@ -15186,14 +15753,14 @@ function useFloating(options) {
 	}, []);
 	const referenceEl = externalReference || _reference;
 	const floatingEl = externalFloating || _floating;
-	const referenceRef = import_react$14.useRef(null);
-	const floatingRef = import_react$14.useRef(null);
-	const dataRef = import_react$14.useRef(data);
+	const referenceRef = import_react$16.useRef(null);
+	const floatingRef = import_react$16.useRef(null);
+	const dataRef = import_react$16.useRef(data);
 	const hasWhileElementsMounted = whileElementsMounted != null;
 	const whileElementsMountedRef = useLatestRef(whileElementsMounted);
 	const platformRef = useLatestRef(platform);
 	const openRef = useLatestRef(open);
-	const update = import_react$14.useCallback(() => {
+	const update = import_react$16.useCallback(() => {
 		if (!referenceRef.current || !floatingRef.current) return;
 		const config = {
 			placement,
@@ -15208,7 +15775,7 @@ function useFloating(options) {
 			};
 			if (isMountedRef.current && !deepEqual(dataRef.current, fullData)) {
 				dataRef.current = fullData;
-				import_react_dom$3.flushSync(() => {
+				import_react_dom$4.flushSync(() => {
 					setData(fullData);
 				});
 			}
@@ -15229,7 +15796,7 @@ function useFloating(options) {
 			}));
 		}
 	}, [open]);
-	const isMountedRef = import_react$14.useRef(false);
+	const isMountedRef = import_react$16.useRef(false);
 	index$1(() => {
 		isMountedRef.current = true;
 		return () => {
@@ -15250,17 +15817,17 @@ function useFloating(options) {
 		whileElementsMountedRef,
 		hasWhileElementsMounted
 	]);
-	const refs = import_react$14.useMemo(() => ({
+	const refs = import_react$16.useMemo(() => ({
 		reference: referenceRef,
 		floating: floatingRef,
 		setReference,
 		setFloating
 	}), [setReference, setFloating]);
-	const elements = import_react$14.useMemo(() => ({
+	const elements = import_react$16.useMemo(() => ({
 		reference: referenceEl,
 		floating: floatingEl
 	}), [referenceEl, floatingEl]);
-	const floatingStyles = import_react$14.useMemo(() => {
+	const floatingStyles = import_react$16.useMemo(() => {
 		const initialStyles = {
 			position: strategy,
 			left: 0,
@@ -15286,7 +15853,7 @@ function useFloating(options) {
 		data.x,
 		data.y
 	]);
-	return import_react$14.useMemo(() => ({
+	return import_react$16.useMemo(() => ({
 		...data,
 		update,
 		refs,
@@ -15300,13 +15867,13 @@ function useFloating(options) {
 		floatingStyles
 	]);
 }
-var import_react$14, import_react$15, import_react_dom$3, index$1, arrow$1, offset, shift, limitShift, flip, size, hide, arrow;
+var import_react$16, import_react$17, import_react_dom$4, index$1, arrow$1, offset, shift, limitShift, flip, size, hide, arrow;
 var init_floating_ui_react_dom = __esmMin((() => {
 	init_floating_ui_dom();
-	import_react$14 = /* @__PURE__ */ __toESM(require_react(), 1);
-	import_react$15 = /* @__PURE__ */ __toESM(require_react(), 1);
-	import_react_dom$3 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
-	index$1 = typeof document !== "undefined" ? import_react$15.useLayoutEffect : function noop() {};
+	import_react$16 = /* @__PURE__ */ __toESM(require_react(), 1);
+	import_react$17 = /* @__PURE__ */ __toESM(require_react(), 1);
+	import_react_dom$4 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
+	index$1 = typeof document !== "undefined" ? import_react$17.useLayoutEffect : function noop() {};
 	arrow$1 = (options) => {
 		function isRef(value) {
 			return {}.hasOwnProperty.call(value, "current");
@@ -15388,7 +15955,7 @@ var init_floating_ui_react_dom = __esmMin((() => {
 }));
 // node_modules/@radix-ui/react-use-size/dist/index.mjs
 function useSize(element) {
-	const [size, setSize] = import_react$13.useState(void 0);
+	const [size, setSize] = import_react$15.useState(void 0);
 	useLayoutEffect2(() => {
 		if (element) {
 			setSize({
@@ -15421,16 +15988,16 @@ function useSize(element) {
 	}, [element]);
 	return size;
 }
-var import_react$13, __defProp$3, __name$3;
-var init_dist$4 = __esmMin((() => {
-	import_react$13 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$16();
-	__defProp$3 = Object.defineProperty;
-	__name$3 = (target, value) => __defProp$3(target, "name", {
+var import_react$15, __defProp$5, __name$5;
+var init_dist$6 = __esmMin((() => {
+	import_react$15 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$21();
+	__defProp$5 = Object.defineProperty;
+	__name$5 = (target, value) => __defProp$5(target, "name", {
 		value,
 		configurable: true
 	});
-	__name$3(useSize, "useSize");
+	__name$5(useSize, "useSize");
 }));
 // node_modules/@radix-ui/react-popper/dist/index.mjs
 function isNotNull(value) {
@@ -15440,30 +16007,30 @@ function getSideAndAlignFromPlacement(placement) {
 	const [side, align = "center"] = placement.split("-");
 	return [side, align];
 }
-var import_react$12, import_jsx_runtime$14, __defProp$2, __name$2, POPPER_NAME, createPopperContext, createPopperScope, PopperProvider, usePopperContext, Popper, ANCHOR_NAME, PopperAnchor, CONTENT_NAME$1, PopperContentProvider, useContentContext, PopperContent, transformOrigin, Root2, Anchor, Content;
-var init_dist$3 = __esmMin((() => {
-	import_react$12 = /* @__PURE__ */ __toESM(require_react(), 1);
+var import_react$14, import_jsx_runtime$15, __defProp$4, __name$4, POPPER_NAME, createPopperContext, createPopperScope, PopperProvider, usePopperContext, Popper, ANCHOR_NAME, PopperAnchor, CONTENT_NAME$2, PopperContentProvider, useContentContext, PopperContent, transformOrigin, Root2, Anchor, Content;
+var init_dist$5 = __esmMin((() => {
+	import_react$14 = /* @__PURE__ */ __toESM(require_react(), 1);
 	init_floating_ui_react_dom();
-	init_dist$20();
+	init_dist$25();
+	init_dist$22();
 	init_dist$17();
-	init_dist$12();
-	init_dist$11();
 	init_dist$16();
-	init_dist$4();
-	import_jsx_runtime$14 = require_jsx_runtime();
-	__defProp$2 = Object.defineProperty;
-	__name$2 = (target, value) => __defProp$2(target, "name", {
+	init_dist$21();
+	init_dist$6();
+	import_jsx_runtime$15 = require_jsx_runtime();
+	__defProp$4 = Object.defineProperty;
+	__name$4 = (target, value) => __defProp$4(target, "name", {
 		value,
 		configurable: true
 	});
 	POPPER_NAME = "Popper";
 	[createPopperContext, createPopperScope] = /* @__PURE__ */ createContextScope(POPPER_NAME);
 	[PopperProvider, usePopperContext] = createPopperContext(POPPER_NAME);
-	Popper = /* @__PURE__ */ __name$2((props) => {
+	Popper = /* @__PURE__ */ __name$4((props) => {
 		const { __scopePopper, children } = props;
-		const [anchor, setAnchor] = import_react$12.useState(null);
-		const [placementState, setPlacementState] = import_react$12.useState(void 0);
-		return /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(PopperProvider, {
+		const [anchor, setAnchor] = import_react$14.useState(null);
+		const [placementState, setPlacementState] = import_react$14.useState(void 0);
+		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(PopperProvider, {
 			scope: __scopePopper,
 			anchor,
 			onAnchorChange: setAnchor,
@@ -15473,17 +16040,17 @@ var init_dist$3 = __esmMin((() => {
 		});
 	}, "Popper");
 	ANCHOR_NAME = "PopperAnchor";
-	PopperAnchor = /* @__PURE__ */ import_react$12.forwardRef(/* @__PURE__ */ __name$2(function PopperAnchor2(props, forwardedRef) {
+	PopperAnchor = /* @__PURE__ */ import_react$14.forwardRef(/* @__PURE__ */ __name$4(function PopperAnchor2(props, forwardedRef) {
 		const { __scopePopper, virtualRef, ...anchorProps } = props;
 		const context = usePopperContext(ANCHOR_NAME, __scopePopper);
-		const ref = import_react$12.useRef(null);
+		const ref = import_react$14.useRef(null);
 		const onAnchorChange = context.onAnchorChange;
-		const composedRefs = useComposedRefs(forwardedRef, import_react$12.useCallback((node) => {
+		const composedRefs = useComposedRefs(forwardedRef, import_react$14.useCallback((node) => {
 			ref.current = node;
 			if (node) onAnchorChange(node);
 		}, [onAnchorChange]));
-		const anchorRef = import_react$12.useRef(null);
-		import_react$12.useEffect(() => {
+		const anchorRef = import_react$14.useRef(null);
+		import_react$14.useEffect(() => {
 			if (!virtualRef) return;
 			const previousAnchor = anchorRef.current;
 			anchorRef.current = virtualRef.current;
@@ -15492,21 +16059,21 @@ var init_dist$3 = __esmMin((() => {
 		const sideAndAlign = context.placementState && getSideAndAlignFromPlacement(context.placementState);
 		const placedSide = sideAndAlign?.[0];
 		const placedAlign = sideAndAlign?.[1];
-		return virtualRef ? null : /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(Primitive.div, {
+		return virtualRef ? null : /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Primitive.div, {
 			"data-radix-popper-side": placedSide,
 			"data-radix-popper-align": placedAlign,
 			...anchorProps,
 			ref: composedRefs
 		});
 	}, "PopperAnchor"));
-	CONTENT_NAME$1 = "PopperContent";
-	[PopperContentProvider, useContentContext] = createPopperContext(CONTENT_NAME$1);
-	PopperContent = /* @__PURE__ */ import_react$12.forwardRef(/* @__PURE__ */ __name$2(function PopperContent2(props, forwardedRef) {
+	CONTENT_NAME$2 = "PopperContent";
+	[PopperContentProvider, useContentContext] = createPopperContext(CONTENT_NAME$2);
+	PopperContent = /* @__PURE__ */ import_react$14.forwardRef(/* @__PURE__ */ __name$4(function PopperContent2(props, forwardedRef) {
 		const { __scopePopper, side = "bottom", sideOffset = 0, align = "center", alignOffset = 0, arrowPadding = 0, avoidCollisions = true, collisionBoundary = [], collisionPadding: collisionPaddingProp = 0, sticky = "partial", hideWhenDetached = false, updatePositionStrategy = "optimized", onPlaced, ...contentProps } = props;
-		const context = usePopperContext(CONTENT_NAME$1, __scopePopper);
-		const [content, setContent] = import_react$12.useState(null);
+		const context = usePopperContext(CONTENT_NAME$2, __scopePopper);
+		const [content, setContent] = import_react$14.useState(null);
 		const composedRefs = useComposedRefs(forwardedRef, setContent);
-		const [arrow$4, setArrow] = import_react$12.useState(null);
+		const [arrow$4, setArrow] = import_react$14.useState(null);
 		const arrowSize = useSize(arrow$4);
 		const arrowWidth = arrowSize?.width ?? 0;
 		const arrowHeight = arrowSize?.height ?? 0;
@@ -15528,7 +16095,7 @@ var init_dist$3 = __esmMin((() => {
 		const { refs, floatingStyles, placement, isPositioned, middlewareData } = useFloating({
 			strategy: "fixed",
 			placement: desiredPlacement,
-			whileElementsMounted: /* @__PURE__ */ __name$2((...args) => {
+			whileElementsMounted: /* @__PURE__ */ __name$4((...args) => {
 				return autoUpdate(...args, { animationFrame: updatePositionStrategy === "always" });
 			}, "whileElementsMounted"),
 			elements: { reference: context.anchor },
@@ -15546,7 +16113,7 @@ var init_dist$3 = __esmMin((() => {
 				avoidCollisions && flip({ ...detectOverflowOptions }),
 				size({
 					...detectOverflowOptions,
-					apply: /* @__PURE__ */ __name$2(({ elements, rects, availableWidth, availableHeight }) => {
+					apply: /* @__PURE__ */ __name$4(({ elements, rects, availableWidth, availableHeight }) => {
 						const { width: anchorWidth, height: anchorHeight } = rects.reference;
 						const contentStyle = elements.floating.style;
 						contentStyle.setProperty("--radix-popper-available-width", `${availableWidth}px`);
@@ -15585,11 +16152,11 @@ var init_dist$3 = __esmMin((() => {
 		const arrowX = middlewareData.arrow?.x;
 		const arrowY = middlewareData.arrow?.y;
 		const cannotCenterArrow = middlewareData.arrow?.centerOffset !== 0;
-		const [contentZIndex, setContentZIndex] = import_react$12.useState();
+		const [contentZIndex, setContentZIndex] = import_react$14.useState();
 		useLayoutEffect2(() => {
 			if (content) setContentZIndex(window.getComputedStyle(content).zIndex);
 		}, [content]);
-		return /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)("div", {
 			ref: refs.setFloating,
 			"data-radix-popper-content-wrapper": "",
 			style: {
@@ -15604,7 +16171,7 @@ var init_dist$3 = __esmMin((() => {
 				}
 			},
 			dir: props.dir,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(PopperContentProvider, {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(PopperContentProvider, {
 				scope: __scopePopper,
 				placedSide,
 				placedAlign,
@@ -15612,7 +16179,7 @@ var init_dist$3 = __esmMin((() => {
 				arrowX,
 				arrowY,
 				shouldHideArrow: cannotCenterArrow,
-				children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(Primitive.div, {
+				children: /* @__PURE__ */ (0, import_jsx_runtime$15.jsx)(Primitive.div, {
 					"data-side": placedSide,
 					"data-align": placedAlign,
 					...contentProps,
@@ -15625,8 +16192,8 @@ var init_dist$3 = __esmMin((() => {
 			})
 		});
 	}, "PopperContent"));
-	__name$2(isNotNull, "isNotNull");
-	transformOrigin = /* @__PURE__ */ __name$2((options) => ({
+	__name$4(isNotNull, "isNotNull");
+	transformOrigin = /* @__PURE__ */ __name$4((options) => ({
 		name: "transformOrigin",
 		options,
 		fn(data) {
@@ -15663,19 +16230,43 @@ var init_dist$3 = __esmMin((() => {
 			} };
 		}
 	}), "transformOrigin");
-	__name$2(getSideAndAlignFromPlacement, "getSideAndAlignFromPlacement");
+	__name$4(getSideAndAlignFromPlacement, "getSideAndAlignFromPlacement");
 	Root2 = Popper;
 	Anchor = PopperAnchor;
 	Content = PopperContent;
 }));
+// node_modules/@radix-ui/react-use-previous/dist/index.mjs
+function usePrevious(value) {
+	const ref = import_react$13.useRef({
+		value,
+		previous: value
+	});
+	return import_react$13.useMemo(() => {
+		if (ref.current.value !== value) {
+			ref.current.previous = ref.current.value;
+			ref.current.value = value;
+		}
+		return ref.current.previous;
+	}, [value]);
+}
+var import_react$13, __defProp$3, __name$3;
+var init_dist$4 = __esmMin((() => {
+	import_react$13 = /* @__PURE__ */ __toESM(require_react(), 1);
+	__defProp$3 = Object.defineProperty;
+	__name$3 = (target, value) => __defProp$3(target, "name", {
+		value,
+		configurable: true
+	});
+	__name$3(usePrevious, "usePrevious");
+}));
 // node_modules/@radix-ui/react-visually-hidden/dist/index.mjs
-var import_react$11, import_jsx_runtime$13, __defProp$1, __name$1, VISUALLY_HIDDEN_STYLES, VisuallyHidden, Root;
-var init_dist$2 = __esmMin((() => {
-	import_react$11 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$12();
-	import_jsx_runtime$13 = require_jsx_runtime();
-	__defProp$1 = Object.defineProperty;
-	__name$1 = (target, value) => __defProp$1(target, "name", {
+var import_react$12, import_jsx_runtime$14, __defProp$2, __name$2, VISUALLY_HIDDEN_STYLES, VisuallyHidden, Root;
+var init_dist$3 = __esmMin((() => {
+	import_react$12 = /* @__PURE__ */ __toESM(require_react(), 1);
+	init_dist$17();
+	import_jsx_runtime$14 = require_jsx_runtime();
+	__defProp$2 = Object.defineProperty;
+	__name$2 = (target, value) => __defProp$2(target, "name", {
 		value,
 		configurable: true
 	});
@@ -15691,8 +16282,8 @@ var init_dist$2 = __esmMin((() => {
 		whiteSpace: "nowrap",
 		wordWrap: "normal"
 	});
-	VisuallyHidden = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function VisuallyHidden2(props, forwardedRef) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.span, {
+	VisuallyHidden = /* @__PURE__ */ import_react$12.forwardRef(/* @__PURE__ */ __name$2(function VisuallyHidden2(props, forwardedRef) {
+		return /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(Primitive.span, {
 			...props,
 			ref: forwardedRef,
 			style: {
@@ -15702,6 +16293,882 @@ var init_dist$2 = __esmMin((() => {
 		});
 	}, "VisuallyHidden"));
 	Root = VisuallyHidden;
+}));
+// node_modules/@radix-ui/react-select/dist/index.mjs
+function SelectProvider(props) {
+	const { __scopeSelect, children, open: openProp, defaultOpen, onOpenChange, value: valueProp, defaultValue, onValueChange, dir, name, autoComplete, disabled, required, form, internal_do_not_use_render } = props;
+	const popperScope = usePopperScope$1(__scopeSelect);
+	const [trigger, setTrigger] = import_react$11.useState(null);
+	const [valueNode, setValueNode] = import_react$11.useState(null);
+	const [valueNodeHasChildren, setValueNodeHasChildren] = import_react$11.useState(false);
+	const direction = useDirection(dir);
+	const [open, setOpen] = useControllableState({
+		prop: openProp,
+		defaultProp: defaultOpen ?? false,
+		onChange: onOpenChange,
+		caller: SELECT_NAME
+	});
+	const [value, setValue] = useControllableState({
+		prop: valueProp,
+		defaultProp: defaultValue,
+		onChange: onValueChange,
+		caller: SELECT_NAME
+	});
+	const triggerPointerDownPosRef = import_react$11.useRef(null);
+	const initialValueRef = import_react$11.useRef(value);
+	import_react$11.useEffect(() => {
+		const associatedForm = form ? trigger?.ownerDocument.getElementById(form) : trigger?.form;
+		if (associatedForm instanceof HTMLFormElement) {
+			const reset = /* @__PURE__ */ __name$1(() => setValue(initialValueRef.current), "reset");
+			associatedForm.addEventListener("reset", reset);
+			return () => associatedForm.removeEventListener("reset", reset);
+		}
+	}, [
+		form,
+		trigger,
+		setValue
+	]);
+	const isFormControl = trigger ? !!form || !!trigger.closest("form") : true;
+	const [nativeOptionsSet, setNativeOptionsSet] = import_react$11.useState(/* @__PURE__ */ new Set());
+	const contentId = useId$3();
+	const nativeSelectKey = Array.from(nativeOptionsSet).map((option) => option.props.value).join(";");
+	const handleNativeOptionAdd = import_react$11.useCallback((option) => {
+		setNativeOptionsSet((prev) => new Set(prev).add(option));
+	}, []);
+	const handleNativeOptionRemove = import_react$11.useCallback((option) => {
+		setNativeOptionsSet((prev) => {
+			const optionsSet = new Set(prev);
+			optionsSet.delete(option);
+			return optionsSet;
+		});
+	}, []);
+	const context = {
+		required,
+		trigger,
+		onTriggerChange: setTrigger,
+		valueNode,
+		onValueNodeChange: setValueNode,
+		valueNodeHasChildren,
+		onValueNodeHasChildrenChange: setValueNodeHasChildren,
+		contentId,
+		value,
+		onValueChange: setValue,
+		open,
+		onOpenChange: setOpen,
+		dir: direction,
+		triggerPointerDownPosRef,
+		disabled,
+		name,
+		autoComplete,
+		form,
+		nativeOptions: nativeOptionsSet,
+		nativeSelectKey,
+		isFormControl
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Root2, {
+		...popperScope,
+		children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectProviderImpl, {
+			scope: __scopeSelect,
+			...context,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Collection.Provider, {
+				scope: __scopeSelect,
+				children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectNativeOptionsProvider, {
+					scope: __scopeSelect,
+					onNativeOptionAdd: handleNativeOptionAdd,
+					onNativeOptionRemove: handleNativeOptionRemove,
+					children: isFunction$1(internal_do_not_use_render) ? internal_do_not_use_render(context) : children
+				})
+			})
+		})
+	});
+}
+function isFunction$1(value) {
+	return typeof value === "function";
+}
+function shouldShowPlaceholder(value) {
+	return value === "" || value === void 0;
+}
+function useTypeaheadSearch(onSearchChange) {
+	const handleSearchChange = useCallbackRef$1(onSearchChange);
+	const searchRef = import_react$11.useRef("");
+	const timerRef = import_react$11.useRef(0);
+	const handleTypeaheadSearch = import_react$11.useCallback((key) => {
+		const search = searchRef.current + key;
+		handleSearchChange(search);
+		(/* @__PURE__ */ __name$1((function updateSearch(value) {
+			searchRef.current = value;
+			window.clearTimeout(timerRef.current);
+			if (value !== "") timerRef.current = window.setTimeout(() => updateSearch(""), 1e3);
+		}), "updateSearch"))(search);
+	}, [handleSearchChange]);
+	const resetTypeahead = import_react$11.useCallback(() => {
+		searchRef.current = "";
+		window.clearTimeout(timerRef.current);
+	}, []);
+	import_react$11.useEffect(() => {
+		return () => window.clearTimeout(timerRef.current);
+	}, []);
+	return [
+		searchRef,
+		handleTypeaheadSearch,
+		resetTypeahead
+	];
+}
+function findNextItem(items, search, currentItem) {
+	const normalizedSearch = search.length > 1 && Array.from(search).every((char) => char === search[0]) ? search[0] : search;
+	const currentItemIndex = currentItem ? items.indexOf(currentItem) : -1;
+	let wrappedItems = wrapArray(items, Math.max(currentItemIndex, 0));
+	if (normalizedSearch.length === 1) wrappedItems = wrappedItems.filter((v) => v !== currentItem);
+	const nextItem = wrappedItems.find((item) => item.textValue.toLowerCase().startsWith(normalizedSearch.toLowerCase()));
+	return nextItem !== currentItem ? nextItem : void 0;
+}
+function wrapArray(array, startIndex) {
+	return array.map((_, index) => array[(startIndex + index) % array.length]);
+}
+var import_react$11, import_react_dom$3, import_jsx_runtime$13, __defProp$1, __name$1, OPEN_KEYS, SELECTION_KEYS, SELECT_NAME, Collection, useCollection, createCollectionScope, createSelectContext, createSelectScope, usePopperScope$1, SelectProviderImpl, useSelectContext, SelectNativeOptionsProvider, useSelectNativeOptionsContext, Select$1, TRIGGER_NAME$1, SelectTrigger, VALUE_NAME, SelectValue, SelectIcon, PortalProvider$1, usePortalContext$1, SelectPortal, CONTENT_NAME$1, SelectContent, SelectContentFragment, CONTENT_MARGIN, SelectContentProvider, useSelectContentContext, Slot, SelectContentImpl, SelectItemAlignedPosition, SelectPopperPosition, SelectViewportProvider, useSelectViewportContext, VIEWPORT_NAME, SelectViewport, SelectGroupContextProvider, useSelectGroupContext, ITEM_NAME, SelectItemContextProvider, useSelectItemContext, SelectItem, ITEM_TEXT_NAME, SelectItemText, ITEM_INDICATOR_NAME, SelectItemIndicator, BUBBLE_INPUT_NAME, SelectBubbleInput;
+var init_dist$2 = __esmMin((() => {
+	import_react$11 = /* @__PURE__ */ __toESM(require_react(), 1);
+	import_react_dom$3 = /* @__PURE__ */ __toESM(require_react_dom(), 1);
+	init_dist$9();
+	init_dist$23();
+	init_dist$8();
+	init_dist$25();
+	init_dist$22();
+	init_dist$7();
+	init_dist$15();
+	init_dist$11();
+	init_dist$14();
+	init_dist$20();
+	init_dist$5();
+	init_dist$13();
+	init_dist$12();
+	init_dist$17();
+	init_dist$24();
+	init_dist$16();
+	init_dist$18();
+	init_dist$21();
+	init_dist$4();
+	init_dist$3();
+	init_es2015();
+	init_es2015$1();
+	import_jsx_runtime$13 = require_jsx_runtime();
+	__defProp$1 = Object.defineProperty;
+	__name$1 = (target, value) => __defProp$1(target, "name", {
+		value,
+		configurable: true
+	});
+	OPEN_KEYS = [
+		" ",
+		"Enter",
+		"ArrowUp",
+		"ArrowDown"
+	];
+	SELECTION_KEYS = [" ", "Enter"];
+	SELECT_NAME = "Select";
+	[Collection, useCollection, createCollectionScope] = /* @__PURE__ */ createCollection(SELECT_NAME);
+	[createSelectContext, createSelectScope] = /* @__PURE__ */ createContextScope(SELECT_NAME, [createCollectionScope, createPopperScope]);
+	usePopperScope$1 = createPopperScope();
+	[SelectProviderImpl, useSelectContext] = createSelectContext(SELECT_NAME);
+	[SelectNativeOptionsProvider, useSelectNativeOptionsContext] = createSelectContext(SELECT_NAME);
+	__name$1(SelectProvider, "SelectProvider");
+	Select$1 = /* @__PURE__ */ __name$1((props) => {
+		const { __scopeSelect, children, ...providerProps } = props;
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectProvider, {
+			__scopeSelect,
+			...providerProps,
+			internal_do_not_use_render: ({ isFormControl }) => /* @__PURE__ */ (0, import_jsx_runtime$13.jsxs)(import_jsx_runtime$13.Fragment, { children: [children, isFormControl ? /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectBubbleInput, { __scopeSelect }) : null] })
+		});
+	}, "Select");
+	TRIGGER_NAME$1 = "SelectTrigger";
+	SelectTrigger = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectTrigger2(props, forwardedRef) {
+		const { __scopeSelect, disabled = false, ...triggerProps } = props;
+		const popperScope = usePopperScope$1(__scopeSelect);
+		const context = useSelectContext(TRIGGER_NAME$1, __scopeSelect);
+		const isDisabled = context.disabled || disabled;
+		const composedRefs = useComposedRefs(forwardedRef, context.onTriggerChange);
+		const getItems = useCollection(__scopeSelect);
+		const pointerTypeRef = import_react$11.useRef("touch");
+		const [searchRef, handleTypeaheadSearch, resetTypeahead] = useTypeaheadSearch((search) => {
+			const enabledItems = getItems().filter((item) => !item.disabled);
+			const nextItem = findNextItem(enabledItems, search, enabledItems.find((item) => item.value === context.value));
+			if (nextItem !== void 0) context.onValueChange(nextItem.value);
+		});
+		const handleOpen = /* @__PURE__ */ __name$1((pointerEvent) => {
+			if (!isDisabled) {
+				context.onOpenChange(true);
+				resetTypeahead();
+			}
+			if (pointerEvent) context.triggerPointerDownPosRef.current = {
+				x: Math.round(pointerEvent.pageX),
+				y: Math.round(pointerEvent.pageY)
+			};
+		}, "handleOpen");
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Anchor, {
+			asChild: true,
+			...popperScope,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.button, {
+				type: "button",
+				role: "combobox",
+				"aria-controls": context.open ? context.contentId : void 0,
+				"aria-expanded": context.open,
+				"aria-required": context.required,
+				"aria-autocomplete": "none",
+				dir: context.dir,
+				"data-state": context.open ? "open" : "closed",
+				disabled: isDisabled,
+				"data-disabled": isDisabled ? "" : void 0,
+				"data-placeholder": shouldShowPlaceholder(context.value) ? "" : void 0,
+				...triggerProps,
+				ref: composedRefs,
+				onClick: composeEventHandlers(triggerProps.onClick, (event) => {
+					event.currentTarget.focus();
+					if (pointerTypeRef.current !== "mouse") handleOpen(event);
+				}),
+				onPointerDown: composeEventHandlers(triggerProps.onPointerDown, (event) => {
+					pointerTypeRef.current = event.pointerType;
+					const target = event.target;
+					if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+					if (event.button === 0 && event.ctrlKey === false && event.pointerType === "mouse") {
+						handleOpen(event);
+						event.preventDefault();
+					}
+				}),
+				onKeyDown: composeEventHandlers(triggerProps.onKeyDown, (event) => {
+					const isTypingAhead = searchRef.current !== "";
+					if (!(event.ctrlKey || event.altKey || event.metaKey) && event.key.length === 1) handleTypeaheadSearch(event.key);
+					if (isTypingAhead && event.key === " ") return;
+					if (OPEN_KEYS.includes(event.key)) {
+						handleOpen();
+						event.preventDefault();
+					}
+				})
+			})
+		});
+	}, "SelectTrigger"));
+	VALUE_NAME = "SelectValue";
+	SelectValue = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectValue2(props, forwardedRef) {
+		const { __scopeSelect, className, style, children, placeholder = "", ...valueProps } = props;
+		const context = useSelectContext(VALUE_NAME, __scopeSelect);
+		const { onValueNodeHasChildrenChange } = context;
+		const hasChildren = children !== void 0;
+		const composedRefs = useComposedRefs(forwardedRef, context.onValueNodeChange);
+		useLayoutEffect2(() => {
+			onValueNodeHasChildrenChange(hasChildren);
+		}, [onValueNodeHasChildrenChange, hasChildren]);
+		const showPlaceholder = shouldShowPlaceholder(context.value);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.span, {
+			...valueProps,
+			asChild: showPlaceholder ? false : valueProps.asChild,
+			ref: composedRefs,
+			style: { pointerEvents: "none" },
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(import_react$11.Fragment, { children: showPlaceholder ? placeholder : children }, showPlaceholder ? "placeholder" : "value")
+		});
+	}, "SelectValue"));
+	SelectIcon = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectIcon2(props, forwardedRef) {
+		const { __scopeSelect, children, ...iconProps } = props;
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.span, {
+			"aria-hidden": true,
+			...iconProps,
+			ref: forwardedRef,
+			children: children || "▼"
+		});
+	}, "SelectIcon"));
+	[PortalProvider$1, usePortalContext$1] = createSelectContext("SelectPortal", { forceMount: void 0 });
+	SelectPortal = /* @__PURE__ */ __name$1((props) => {
+		const { __scopeSelect, forceMount, ...portalProps } = props;
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(PortalProvider$1, {
+			scope: props.__scopeSelect,
+			forceMount,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Portal$1, {
+				asChild: true,
+				...portalProps
+			})
+		});
+	}, "SelectPortal");
+	CONTENT_NAME$1 = "SelectContent";
+	SelectContent = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectContent2(props, forwardedRef) {
+		const portalContext = usePortalContext$1(CONTENT_NAME$1, props.__scopeSelect);
+		const { forceMount = portalContext.forceMount, ...contentProps } = props;
+		const context = useSelectContext(CONTENT_NAME$1, props.__scopeSelect);
+		const [fragment, setFragment] = import_react$11.useState();
+		useLayoutEffect2(() => {
+			setFragment(new DocumentFragment());
+		}, []);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Presence, {
+			present: forceMount || context.open,
+			children: ({ present }) => present ? /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectContentImpl, {
+				...contentProps,
+				ref: forwardedRef
+			}) : /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectContentFragment, {
+				...contentProps,
+				fragment
+			})
+		});
+	}, "SelectContent"));
+	SelectContentFragment = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectContentFragment2(props, forwardedRef) {
+		const { __scopeSelect, children, fragment } = props;
+		if (!fragment) return null;
+		return import_react_dom$3.createPortal(/* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectContentProvider, {
+			scope: __scopeSelect,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Collection.Slot, {
+				scope: __scopeSelect,
+				children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)("div", {
+					ref: forwardedRef,
+					children
+				})
+			})
+		}), fragment);
+	}, "SelectContentFragment"));
+	CONTENT_MARGIN = 10;
+	[SelectContentProvider, useSelectContentContext] = createSelectContext(CONTENT_NAME$1);
+	Slot = /* @__PURE__ */ createSlot("SelectContent.RemoveScroll");
+	SelectContentImpl = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectContentImpl2(props, forwardedRef) {
+		const { __scopeSelect } = props;
+		const { position = "item-aligned", onCloseAutoFocus, onEscapeKeyDown, onPointerDownOutside, side, sideOffset, align, alignOffset, arrowPadding, collisionBoundary, collisionPadding, sticky, hideWhenDetached, avoidCollisions, ...contentProps } = props;
+		const context = useSelectContext(CONTENT_NAME$1, __scopeSelect);
+		const [content, setContent] = import_react$11.useState(null);
+		const [viewport, setViewport] = import_react$11.useState(null);
+		const composedRefs = useComposedRefs(forwardedRef, setContent);
+		const [selectedItem, setSelectedItem] = import_react$11.useState(null);
+		const [selectedItemText, setSelectedItemText] = import_react$11.useState(null);
+		const getItems = useCollection(__scopeSelect);
+		const [isPositioned, setIsPositioned] = import_react$11.useState(false);
+		const firstValidItemFoundRef = import_react$11.useRef(false);
+		import_react$11.useEffect(() => {
+			if (content) return hideOthers(content);
+		}, [content]);
+		useFocusGuards();
+		const focusFirst = import_react$11.useCallback((candidates) => {
+			const [firstItem, ...restItems] = getItems().map((item) => item.ref.current);
+			const [lastItem] = restItems.slice(-1);
+			const PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
+			for (const candidate of candidates) {
+				if (candidate === PREVIOUSLY_FOCUSED_ELEMENT) return;
+				candidate?.scrollIntoView({ block: "nearest" });
+				if (candidate === firstItem && viewport) viewport.scrollTop = 0;
+				if (candidate === lastItem && viewport) viewport.scrollTop = viewport.scrollHeight;
+				candidate?.focus();
+				if (document.activeElement !== PREVIOUSLY_FOCUSED_ELEMENT) return;
+			}
+		}, [getItems, viewport]);
+		const focusSelectedItem = import_react$11.useCallback(() => focusFirst([selectedItem, content]), [
+			focusFirst,
+			selectedItem,
+			content
+		]);
+		import_react$11.useEffect(() => {
+			if (isPositioned) focusSelectedItem();
+		}, [isPositioned, focusSelectedItem]);
+		const { onOpenChange, triggerPointerDownPosRef } = context;
+		import_react$11.useEffect(() => {
+			if (content) {
+				let pointerMoveDelta = {
+					x: 0,
+					y: 0
+				};
+				const handlePointerMove = /* @__PURE__ */ __name$1((event) => {
+					pointerMoveDelta = {
+						x: Math.abs(Math.round(event.pageX) - (triggerPointerDownPosRef.current?.x ?? 0)),
+						y: Math.abs(Math.round(event.pageY) - (triggerPointerDownPosRef.current?.y ?? 0))
+					};
+				}, "handlePointerMove");
+				const handlePointerUp = /* @__PURE__ */ __name$1((event) => {
+					if (pointerMoveDelta.x <= 10 && pointerMoveDelta.y <= 10) event.preventDefault();
+					else if (!event.composedPath().includes(content)) onOpenChange(false);
+					document.removeEventListener("pointermove", handlePointerMove);
+					triggerPointerDownPosRef.current = null;
+				}, "handlePointerUp");
+				if (triggerPointerDownPosRef.current !== null) {
+					document.addEventListener("pointermove", handlePointerMove);
+					document.addEventListener("pointerup", handlePointerUp, {
+						capture: true,
+						once: true
+					});
+				}
+				return () => {
+					document.removeEventListener("pointermove", handlePointerMove);
+					document.removeEventListener("pointerup", handlePointerUp, { capture: true });
+				};
+			}
+		}, [
+			content,
+			onOpenChange,
+			triggerPointerDownPosRef
+		]);
+		import_react$11.useEffect(() => {
+			const close = /* @__PURE__ */ __name$1(() => onOpenChange(false), "close");
+			window.addEventListener("blur", close);
+			window.addEventListener("resize", close);
+			return () => {
+				window.removeEventListener("blur", close);
+				window.removeEventListener("resize", close);
+			};
+		}, [onOpenChange]);
+		const [searchRef, handleTypeaheadSearch] = useTypeaheadSearch((search) => {
+			const enabledItems = getItems().filter((item) => !item.disabled);
+			const nextItem = findNextItem(enabledItems, search, enabledItems.find((item) => item.ref.current === document.activeElement));
+			if (nextItem) setTimeout(() => nextItem.ref.current?.focus());
+		});
+		const itemRefCallback = import_react$11.useCallback((node, value, disabled) => {
+			const isFirstValidItem = !firstValidItemFoundRef.current && !disabled;
+			if (context.value !== void 0 && context.value === value || isFirstValidItem) {
+				setSelectedItem(node);
+				if (isFirstValidItem) firstValidItemFoundRef.current = true;
+			}
+		}, [context.value]);
+		const handleItemLeave = import_react$11.useCallback(() => content?.focus(), [content]);
+		const itemTextRefCallback = import_react$11.useCallback((node, value, disabled) => {
+			const isFirstValidItem = !firstValidItemFoundRef.current && !disabled;
+			if (context.value !== void 0 && context.value === value || isFirstValidItem) setSelectedItemText(node);
+		}, [context.value]);
+		const SelectPosition = position === "popper" ? SelectPopperPosition : SelectItemAlignedPosition;
+		const popperContentProps = SelectPosition === SelectPopperPosition ? {
+			side,
+			sideOffset,
+			align,
+			alignOffset,
+			arrowPadding,
+			collisionBoundary,
+			collisionPadding,
+			sticky,
+			hideWhenDetached,
+			avoidCollisions
+		} : {};
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectContentProvider, {
+			scope: __scopeSelect,
+			content,
+			viewport,
+			onViewportChange: setViewport,
+			itemRefCallback,
+			selectedItem,
+			onItemLeave: handleItemLeave,
+			itemTextRefCallback,
+			focusSelectedItem,
+			selectedItemText,
+			position,
+			isPositioned,
+			searchRef,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(ReactRemoveScroll, {
+				as: Slot,
+				allowPinchZoom: true,
+				children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(FocusScope, {
+					asChild: true,
+					trapped: context.open,
+					onMountAutoFocus: (event) => {
+						event.preventDefault();
+					},
+					onUnmountAutoFocus: composeEventHandlers(onCloseAutoFocus, (event) => {
+						context.trigger?.focus({ preventScroll: true });
+						event.preventDefault();
+					}),
+					children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(DismissableLayer, {
+						asChild: true,
+						disableOutsidePointerEvents: true,
+						onEscapeKeyDown,
+						onPointerDownOutside,
+						onFocusOutside: (event) => event.preventDefault(),
+						onDismiss: () => context.onOpenChange(false),
+						children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectPosition, {
+							role: "listbox",
+							id: context.contentId,
+							"data-state": context.open ? "open" : "closed",
+							dir: context.dir,
+							onContextMenu: (event) => event.preventDefault(),
+							...contentProps,
+							...popperContentProps,
+							onPlaced: () => setIsPositioned(true),
+							ref: composedRefs,
+							style: {
+								display: "flex",
+								flexDirection: "column",
+								outline: "none",
+								...contentProps.style
+							},
+							onKeyDown: composeEventHandlers(contentProps.onKeyDown, (event) => {
+								const isModifierKey = event.ctrlKey || event.altKey || event.metaKey;
+								if (event.key === "Tab") event.preventDefault();
+								if (!isModifierKey && event.key.length === 1) handleTypeaheadSearch(event.key);
+								if ([
+									"ArrowUp",
+									"ArrowDown",
+									"Home",
+									"End"
+								].includes(event.key)) {
+									let candidateNodes = getItems().filter((item) => !item.disabled).map((item) => item.ref.current);
+									if (["ArrowUp", "End"].includes(event.key)) candidateNodes = candidateNodes.slice().reverse();
+									if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+										const currentElement = event.target;
+										const currentIndex = candidateNodes.indexOf(currentElement);
+										candidateNodes = candidateNodes.slice(currentIndex + 1);
+									}
+									setTimeout(() => focusFirst(candidateNodes));
+									event.preventDefault();
+								}
+							})
+						})
+					})
+				})
+			})
+		});
+	}, "SelectContentImpl"));
+	SelectItemAlignedPosition = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectItemAlignedPosition2(props, forwardedRef) {
+		const { __scopeSelect, onPlaced, ...popperProps } = props;
+		const context = useSelectContext(CONTENT_NAME$1, __scopeSelect);
+		const contentContext = useSelectContentContext(CONTENT_NAME$1, __scopeSelect);
+		const [contentWrapper, setContentWrapper] = import_react$11.useState(null);
+		const [content, setContent] = import_react$11.useState(null);
+		const composedRefs = useComposedRefs(forwardedRef, setContent);
+		const getItems = useCollection(__scopeSelect);
+		const shouldExpandOnScrollRef = import_react$11.useRef(false);
+		const shouldRepositionRef = import_react$11.useRef(true);
+		const { viewport, selectedItem, selectedItemText, focusSelectedItem } = contentContext;
+		const position = import_react$11.useCallback(() => {
+			if (context.trigger && context.valueNode && contentWrapper && content && viewport && selectedItem && selectedItemText) {
+				const triggerRect = context.trigger.getBoundingClientRect();
+				const contentRect = content.getBoundingClientRect();
+				const valueNodeRect = context.valueNode.getBoundingClientRect();
+				const itemTextRect = selectedItemText.getBoundingClientRect();
+				if (context.dir !== "rtl") {
+					const itemTextOffset = itemTextRect.left - contentRect.left;
+					const left = valueNodeRect.left - itemTextOffset;
+					const leftDelta = triggerRect.left - left;
+					const minContentWidth = triggerRect.width + leftDelta;
+					const contentWidth = Math.max(minContentWidth, contentRect.width);
+					const rightEdge = window.innerWidth - CONTENT_MARGIN;
+					const clampedLeft = clamp$1(left, [CONTENT_MARGIN, Math.max(CONTENT_MARGIN, rightEdge - contentWidth)]);
+					contentWrapper.style.minWidth = minContentWidth + "px";
+					contentWrapper.style.left = clampedLeft + "px";
+				} else {
+					const itemTextOffset = contentRect.right - itemTextRect.right;
+					const right = window.innerWidth - valueNodeRect.right - itemTextOffset;
+					const rightDelta = window.innerWidth - triggerRect.right - right;
+					const minContentWidth = triggerRect.width + rightDelta;
+					const contentWidth = Math.max(minContentWidth, contentRect.width);
+					const leftEdge = window.innerWidth - CONTENT_MARGIN;
+					const clampedRight = clamp$1(right, [CONTENT_MARGIN, Math.max(CONTENT_MARGIN, leftEdge - contentWidth)]);
+					contentWrapper.style.minWidth = minContentWidth + "px";
+					contentWrapper.style.right = clampedRight + "px";
+				}
+				const items = getItems();
+				const availableHeight = window.innerHeight - CONTENT_MARGIN * 2;
+				const itemsHeight = viewport.scrollHeight;
+				const contentStyles = window.getComputedStyle(content);
+				const contentBorderTopWidth = parseInt(contentStyles.borderTopWidth, 10);
+				const contentPaddingTop = parseInt(contentStyles.paddingTop, 10);
+				const contentBorderBottomWidth = parseInt(contentStyles.borderBottomWidth, 10);
+				const contentPaddingBottom = parseInt(contentStyles.paddingBottom, 10);
+				const fullContentHeight = contentBorderTopWidth + contentPaddingTop + itemsHeight + contentPaddingBottom + contentBorderBottomWidth;
+				const minContentHeight = Math.min(selectedItem.offsetHeight * 5, fullContentHeight);
+				const viewportStyles = window.getComputedStyle(viewport);
+				const viewportPaddingTop = parseInt(viewportStyles.paddingTop, 10);
+				const viewportPaddingBottom = parseInt(viewportStyles.paddingBottom, 10);
+				const topEdgeToTriggerMiddle = triggerRect.top + triggerRect.height / 2 - CONTENT_MARGIN;
+				const triggerMiddleToBottomEdge = availableHeight - topEdgeToTriggerMiddle;
+				const selectedItemHalfHeight = selectedItem.offsetHeight / 2;
+				const itemOffsetMiddle = selectedItem.offsetTop + selectedItemHalfHeight;
+				const contentTopToItemMiddle = contentBorderTopWidth + contentPaddingTop + itemOffsetMiddle;
+				const itemMiddleToContentBottom = fullContentHeight - contentTopToItemMiddle;
+				if (contentTopToItemMiddle <= topEdgeToTriggerMiddle) {
+					const isLastItem = items.length > 0 && selectedItem === items[items.length - 1].ref.current;
+					contentWrapper.style.bottom = "0px";
+					const viewportOffsetBottom = content.clientHeight - viewport.offsetTop - viewport.offsetHeight;
+					const height = contentTopToItemMiddle + Math.max(triggerMiddleToBottomEdge, selectedItemHalfHeight + (isLastItem ? viewportPaddingBottom : 0) + viewportOffsetBottom + contentBorderBottomWidth);
+					contentWrapper.style.height = height + "px";
+				} else {
+					const isFirstItem = items.length > 0 && selectedItem === items[0].ref.current;
+					contentWrapper.style.top = "0px";
+					const height = Math.max(topEdgeToTriggerMiddle, contentBorderTopWidth + viewport.offsetTop + (isFirstItem ? viewportPaddingTop : 0) + selectedItemHalfHeight) + itemMiddleToContentBottom;
+					contentWrapper.style.height = height + "px";
+					viewport.scrollTop = contentTopToItemMiddle - topEdgeToTriggerMiddle + viewport.offsetTop;
+				}
+				contentWrapper.style.margin = `${CONTENT_MARGIN}px 0`;
+				contentWrapper.style.minHeight = minContentHeight + "px";
+				contentWrapper.style.maxHeight = availableHeight + "px";
+				onPlaced?.();
+				requestAnimationFrame(() => shouldExpandOnScrollRef.current = true);
+			}
+		}, [
+			getItems,
+			context.trigger,
+			context.valueNode,
+			contentWrapper,
+			content,
+			viewport,
+			selectedItem,
+			selectedItemText,
+			context.dir,
+			onPlaced
+		]);
+		useLayoutEffect2(() => position(), [position]);
+		const [contentZIndex, setContentZIndex] = import_react$11.useState();
+		useLayoutEffect2(() => {
+			if (content) setContentZIndex(window.getComputedStyle(content).zIndex);
+		}, [content]);
+		const handleScrollButtonChange = import_react$11.useCallback((node) => {
+			if (node && shouldRepositionRef.current === true) {
+				position();
+				focusSelectedItem?.();
+				shouldRepositionRef.current = false;
+			}
+		}, [position, focusSelectedItem]);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectViewportProvider, {
+			scope: __scopeSelect,
+			contentWrapper,
+			shouldExpandOnScrollRef,
+			onScrollButtonChange: handleScrollButtonChange,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)("div", {
+				ref: setContentWrapper,
+				style: {
+					display: "flex",
+					flexDirection: "column",
+					position: "fixed",
+					zIndex: contentZIndex
+				},
+				children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.div, {
+					...popperProps,
+					ref: composedRefs,
+					style: {
+						boxSizing: "border-box",
+						maxHeight: "100%",
+						...popperProps.style
+					}
+				})
+			})
+		});
+	}, "SelectItemAlignedPosition"));
+	SelectPopperPosition = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectPopperPosition2(props, forwardedRef) {
+		const { __scopeSelect, align = "start", collisionPadding = CONTENT_MARGIN, ...popperProps } = props;
+		const popperScope = usePopperScope$1(__scopeSelect);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Content, {
+			...popperScope,
+			...popperProps,
+			ref: forwardedRef,
+			align,
+			collisionPadding,
+			style: {
+				boxSizing: "border-box",
+				...popperProps.style,
+				"--radix-select-content-transform-origin": "var(--radix-popper-transform-origin)",
+				"--radix-select-content-available-width": "var(--radix-popper-available-width)",
+				"--radix-select-content-available-height": "var(--radix-popper-available-height)",
+				"--radix-select-trigger-width": "var(--radix-popper-anchor-width)",
+				"--radix-select-trigger-height": "var(--radix-popper-anchor-height)"
+			}
+		});
+	}, "SelectPopperPosition"));
+	[SelectViewportProvider, useSelectViewportContext] = createSelectContext(CONTENT_NAME$1, {});
+	VIEWPORT_NAME = "SelectViewport";
+	SelectViewport = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectViewport2(props, forwardedRef) {
+		const { __scopeSelect, nonce, ...viewportProps } = props;
+		const contentContext = useSelectContentContext(VIEWPORT_NAME, __scopeSelect);
+		const viewportContext = useSelectViewportContext(VIEWPORT_NAME, __scopeSelect);
+		const composedRefs = useComposedRefs(forwardedRef, contentContext.onViewportChange);
+		const prevScrollTopRef = import_react$11.useRef(0);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsxs)(import_jsx_runtime$13.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$13.jsx)("style", {
+			dangerouslySetInnerHTML: { __html: `[data-radix-select-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-select-viewport]::-webkit-scrollbar{display:none}` },
+			nonce
+		}), /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Collection.Slot, {
+			scope: __scopeSelect,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.div, {
+				"data-radix-select-viewport": "",
+				role: "presentation",
+				...viewportProps,
+				ref: composedRefs,
+				style: {
+					position: "relative",
+					flex: 1,
+					overflow: "hidden auto",
+					...viewportProps.style
+				},
+				onScroll: composeEventHandlers(viewportProps.onScroll, (event) => {
+					const viewport = event.currentTarget;
+					const { contentWrapper, shouldExpandOnScrollRef } = viewportContext;
+					if (shouldExpandOnScrollRef?.current && contentWrapper) {
+						const scrolledBy = Math.abs(prevScrollTopRef.current - viewport.scrollTop);
+						if (scrolledBy > 0) {
+							const availableHeight = window.innerHeight - CONTENT_MARGIN * 2;
+							const cssMinHeight = parseFloat(contentWrapper.style.minHeight);
+							const cssHeight = parseFloat(contentWrapper.style.height);
+							const prevHeight = Math.max(cssMinHeight, cssHeight);
+							if (prevHeight < availableHeight) {
+								const nextHeight = prevHeight + scrolledBy;
+								const clampedNextHeight = Math.min(availableHeight, nextHeight);
+								const heightDiff = nextHeight - clampedNextHeight;
+								contentWrapper.style.height = clampedNextHeight + "px";
+								if (contentWrapper.style.bottom === "0px") {
+									viewport.scrollTop = heightDiff > 0 ? heightDiff : 0;
+									contentWrapper.style.justifyContent = "flex-end";
+								}
+							}
+						}
+					}
+					prevScrollTopRef.current = viewport.scrollTop;
+				})
+			})
+		})] });
+	}, "SelectViewport"));
+	[SelectGroupContextProvider, useSelectGroupContext] = createSelectContext("SelectGroup");
+	ITEM_NAME = "SelectItem";
+	[SelectItemContextProvider, useSelectItemContext] = createSelectContext(ITEM_NAME);
+	SelectItem = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectItem2(props, forwardedRef) {
+		const { __scopeSelect, value, disabled = false, textValue: textValueProp, ...itemProps } = props;
+		const context = useSelectContext(ITEM_NAME, __scopeSelect);
+		const contentContext = useSelectContentContext(ITEM_NAME, __scopeSelect);
+		const isSelected = context.value === value;
+		const [textValue, setTextValue] = import_react$11.useState(textValueProp ?? "");
+		const [isFocused, setIsFocused] = import_react$11.useState(false);
+		const composedRefs = useComposedRefs(forwardedRef, useCallbackRef$1((node) => contentContext.itemRefCallback?.(node, value, disabled)));
+		const textId = useId$3();
+		const pointerTypeRef = import_react$11.useRef("touch");
+		const handleSelect = /* @__PURE__ */ __name$1(() => {
+			if (!disabled) {
+				context.onValueChange(value);
+				context.onOpenChange(false);
+			}
+		}, "handleSelect");
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(SelectItemContextProvider, {
+			scope: __scopeSelect,
+			value,
+			disabled,
+			textId,
+			isSelected,
+			onItemTextChange: import_react$11.useCallback((node) => {
+				setTextValue((prevTextValue) => prevTextValue || (node?.textContent ?? "").trim());
+			}, []),
+			children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Collection.ItemSlot, {
+				scope: __scopeSelect,
+				value,
+				disabled,
+				textValue,
+				children: /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.div, {
+					role: "option",
+					"aria-labelledby": textId,
+					"data-highlighted": isFocused ? "" : void 0,
+					"aria-selected": isSelected && isFocused,
+					"data-state": isSelected ? "checked" : "unchecked",
+					"aria-disabled": disabled || void 0,
+					"data-disabled": disabled ? "" : void 0,
+					tabIndex: disabled ? void 0 : -1,
+					...itemProps,
+					ref: composedRefs,
+					onFocus: composeEventHandlers(itemProps.onFocus, () => setIsFocused(true)),
+					onBlur: composeEventHandlers(itemProps.onBlur, () => setIsFocused(false)),
+					onClick: composeEventHandlers(itemProps.onClick, () => {
+						if (pointerTypeRef.current !== "mouse") handleSelect();
+					}),
+					onPointerUp: composeEventHandlers(itemProps.onPointerUp, () => {
+						if (pointerTypeRef.current === "mouse") handleSelect();
+					}),
+					onPointerDown: composeEventHandlers(itemProps.onPointerDown, (event) => {
+						pointerTypeRef.current = event.pointerType;
+					}),
+					onPointerMove: composeEventHandlers(itemProps.onPointerMove, (event) => {
+						pointerTypeRef.current = event.pointerType;
+						if (disabled) contentContext.onItemLeave?.();
+						else if (pointerTypeRef.current === "mouse") event.currentTarget.focus({ preventScroll: true });
+					}),
+					onPointerLeave: composeEventHandlers(itemProps.onPointerLeave, (event) => {
+						if (event.currentTarget === document.activeElement) contentContext.onItemLeave?.();
+					}),
+					onKeyDown: composeEventHandlers(itemProps.onKeyDown, (event) => {
+						if (disabled || event.target !== event.currentTarget) return;
+						if (contentContext.searchRef?.current !== "" && event.key === " ") return;
+						if (SELECTION_KEYS.includes(event.key)) handleSelect();
+						if (event.key === " ") event.preventDefault();
+					})
+				})
+			})
+		});
+	}, "SelectItem"));
+	ITEM_TEXT_NAME = "SelectItemText";
+	SelectItemText = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectItemText2(props, forwardedRef) {
+		const { __scopeSelect, className, style, ...itemTextProps } = props;
+		const context = useSelectContext(ITEM_TEXT_NAME, __scopeSelect);
+		const contentContext = useSelectContentContext(ITEM_TEXT_NAME, __scopeSelect);
+		const itemContext = useSelectItemContext(ITEM_TEXT_NAME, __scopeSelect);
+		const nativeOptionsContext = useSelectNativeOptionsContext(ITEM_TEXT_NAME, __scopeSelect);
+		const [itemTextNode, setItemTextNode] = import_react$11.useState(null);
+		const handleItemTextRefCallback = useCallbackRef$1((node) => contentContext.itemTextRefCallback?.(node, itemContext.value, itemContext.disabled));
+		const composedRefs = useComposedRefs(forwardedRef, setItemTextNode, itemContext.onItemTextChange, handleItemTextRefCallback);
+		const textContent = itemTextNode?.textContent;
+		const nativeOption = import_react$11.useMemo(() => /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)("option", {
+			value: itemContext.value,
+			disabled: itemContext.disabled,
+			children: textContent
+		}, itemContext.value), [
+			itemContext.disabled,
+			itemContext.value,
+			textContent
+		]);
+		const { onNativeOptionAdd, onNativeOptionRemove } = nativeOptionsContext;
+		useLayoutEffect2(() => {
+			onNativeOptionAdd(nativeOption);
+			return () => onNativeOptionRemove(nativeOption);
+		}, [
+			onNativeOptionAdd,
+			onNativeOptionRemove,
+			nativeOption
+		]);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsxs)(import_jsx_runtime$13.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.span, {
+			id: itemContext.textId,
+			...itemTextProps,
+			ref: composedRefs
+		}), itemContext.isSelected && context.valueNode && !context.valueNodeHasChildren && !shouldShowPlaceholder(context.value) ? import_react_dom$3.createPortal(itemTextProps.children, context.valueNode) : null] });
+	}, "SelectItemText"));
+	ITEM_INDICATOR_NAME = "SelectItemIndicator";
+	SelectItemIndicator = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectItemIndicator2(props, forwardedRef) {
+		const { __scopeSelect, ...itemIndicatorProps } = props;
+		return useSelectItemContext(ITEM_INDICATOR_NAME, __scopeSelect).isSelected ? /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Primitive.span, {
+			"aria-hidden": true,
+			...itemIndicatorProps,
+			ref: forwardedRef
+		}) : null;
+	}, "SelectItemIndicator"));
+	BUBBLE_INPUT_NAME = "SelectBubbleInput";
+	SelectBubbleInput = /* @__PURE__ */ import_react$11.forwardRef(/* @__PURE__ */ __name$1(function SelectBubbleInput2({ __scopeSelect, ...props }, forwardedRef) {
+		const context = useSelectContext(BUBBLE_INPUT_NAME, __scopeSelect);
+		const { value, onValueChange, required, disabled, name, autoComplete, form } = context;
+		const { nativeOptions, nativeSelectKey } = context;
+		const ref = import_react$11.useRef(null);
+		const composedRefs = useComposedRefs(forwardedRef, ref);
+		const selectValue = value ?? "";
+		const prevValue = usePrevious(selectValue);
+		const hasEmptyValueOption = Array.from(nativeOptions).some((option) => (option.props.value ?? "") === "");
+		import_react$11.useEffect(() => {
+			const select = ref.current;
+			if (!select) return;
+			const selectProto = window.HTMLSelectElement.prototype;
+			const setValue = Object.getOwnPropertyDescriptor(selectProto, "value").set;
+			if (prevValue !== selectValue && setValue) {
+				const event = new Event("change", { bubbles: true });
+				setValue.call(select, selectValue);
+				select.dispatchEvent(event);
+			}
+		}, [prevValue, selectValue]);
+		return /* @__PURE__ */ (0, import_jsx_runtime$13.jsxs)(Primitive.select, {
+			"aria-hidden": true,
+			required,
+			tabIndex: -1,
+			name,
+			autoComplete,
+			disabled,
+			form,
+			onChange: (event) => onValueChange(event.target.value),
+			...props,
+			style: {
+				...VISUALLY_HIDDEN_STYLES,
+				...props.style
+			},
+			ref: composedRefs,
+			defaultValue: selectValue,
+			children: [shouldShowPlaceholder(value) && !hasEmptyValueOption ? /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)("option", { value: "" }) : null, Array.from(nativeOptions)]
+		}, nativeSelectKey);
+	}, "SelectBubbleInput"));
+	__name$1(isFunction$1, "isFunction");
+	__name$1(shouldShowPlaceholder, "shouldShowPlaceholder");
+	__name$1(useTypeaheadSearch, "useTypeaheadSearch");
+	__name$1(findNextItem, "findNextItem");
+	__name$1(wrapArray, "wrapArray");
 }));
 // node_modules/@radix-ui/react-tooltip/dist/index.mjs
 function getExitSideFromRect(point, rect) {
@@ -15835,19 +17302,19 @@ function getHullPresorted(points) {
 var import_react$10, import_jsx_runtime$12, __defProp, __name, createTooltipContext$1, createTooltipScope, usePopperScope, PROVIDER_NAME, DEFAULT_DELAY_DURATION, TOOLTIP_OPEN, TooltipProviderContextProvider, useTooltipProviderContext, TooltipProvider, TOOLTIP_NAME, TooltipContextProvider, useTooltipContext, Tooltip$1, TRIGGER_NAME, TooltipTrigger, PORTAL_NAME, PortalProvider, usePortalContext, TooltipPortal, CONTENT_NAME, TooltipContent, TooltipContentHoverable, Slottable, TooltipContentImpl, Provider, Root3, Trigger, Portal, Content2;
 var init_dist$1 = __esmMin((() => {
 	import_react$10 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$18();
-	init_dist$20();
-	init_dist$17();
-	init_dist$10();
+	init_dist$23();
+	init_dist$25();
+	init_dist$22();
 	init_dist$15();
-	init_dist$3();
-	init_dist$8();
-	init_dist$7();
-	init_dist$12();
-	init_dist$19();
+	init_dist$20();
+	init_dist$5();
 	init_dist$13();
-	init_dist$16();
-	init_dist$2();
+	init_dist$12();
+	init_dist$17();
+	init_dist$24();
+	init_dist$18();
+	init_dist$21();
+	init_dist$3();
 	import_jsx_runtime$12 = require_jsx_runtime();
 	__defProp = Object.defineProperty;
 	__name = (target, value) => __defProp(target, "name", {
@@ -19855,6 +21322,51 @@ var init_workflows = __esmMin((() => {
 function cn(...values) {
 	return twMerge(clsx(values));
 }
+function Select({ id, value, onValueChange, placeholder, options, disabled, required }) {
+	return /* @__PURE__ */ (0, import_jsx_runtime$11.jsxs)(Select$1, {
+		value,
+		onValueChange,
+		disabled,
+		required,
+		children: [/* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectTrigger, {
+			asChild: true,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsxs)(Button, {
+				id,
+				className: "w-full justify-between bg-background font-normal text-foreground data-[placeholder]:text-muted-foreground",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectValue, { placeholder }), /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectIcon, {
+					asChild: true,
+					children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)("i", {
+						className: "ti ti-chevron-down",
+						"aria-hidden": "true"
+					})
+				})]
+			})
+		}), /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectPortal, { children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectContent, {
+			position: "popper",
+			sideOffset: 4,
+			collisionPadding: 8,
+			className: "z-[60] w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)] rounded-md border border-border bg-background p-1 text-[13px] text-foreground shadow-lg",
+			children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectViewport, {
+				className: "max-h-[min(15rem,var(--radix-select-content-available-height))]",
+				children: options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime$11.jsxs)(SelectItem, {
+					value: option.value,
+					textValue: option.label,
+					className: "flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 outline-none data-[highlighted]:bg-muted",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectItemText, { children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsxs)("span", {
+						className: "inline-flex items-center gap-2",
+						children: [option.icon, option.label]
+					}) }), /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(SelectItemIndicator, {
+						asChild: true,
+						children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)("i", {
+							className: "ti ti-check text-primary",
+							"aria-hidden": "true"
+						})
+					})]
+				}, option.value))
+			})
+		}) })]
+	});
+}
 function Field({ label, help, children }) {
 	const id = import_react$9.useId();
 	return /* @__PURE__ */ (0, import_jsx_runtime$11.jsxs)("div", {
@@ -19988,8 +21500,9 @@ function Dialog({ title, description, children, footer, onClose, restoreFocus, i
 var import_react$9, import_jsx_runtime$11, buttonVariants, Button, Input, NativeSelect;
 var init_ui = __esmMin((() => {
 	import_react$9 = /* @__PURE__ */ __toESM(require_react(), 1);
-	init_dist$19();
-	init_dist$5();
+	init_dist$24();
+	init_dist$10();
+	init_dist$2();
 	init_dist$1();
 	init_dist();
 	init_clsx();
@@ -20016,7 +21529,7 @@ var init_ui = __esmMin((() => {
 		}
 	});
 	Button = import_react$9.forwardRef(({ className, variant, size, asChild, type = "button", ...props }, ref) => {
-		return /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(asChild ? Slot$1 : "button", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)(asChild ? Slot$2 : "button", {
 			ref,
 			type,
 			className: cn(buttonVariants({
@@ -21123,6 +22636,46 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 		return baseModule().catch(handlePreloadError);
 	});
 };
+// crates/gateway-api/admin-ui/src/assets/providers/openai-light.svg?inline
+var openai_light_default;
+var init_openai_light = __esmMin((() => {
+	openai_light_default = "data:image/svg+xml,%3csvg%20width='721'%20height='721'%20viewBox='0%200%20721%20721'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cg%20clip-path='url(%23clip0_1637_2934)'%3e%3cg%20clip-path='url(%23clip1_1637_2934)'%3e%3cpath%20d='M304.246%20294.611V249.028C304.246%20245.189%20305.687%20242.309%20309.044%20240.392L400.692%20187.612C413.167%20180.415%20428.042%20177.058%20443.394%20177.058C500.971%20177.058%20537.44%20221.682%20537.44%20269.182C537.44%20272.54%20537.44%20276.379%20536.959%20280.218L441.954%20224.558C436.197%20221.201%20430.437%20221.201%20424.68%20224.558L304.246%20294.611ZM518.245%20472.145V363.224C518.245%20356.505%20515.364%20351.707%20509.608%20348.349L389.174%20278.296L428.519%20255.743C431.877%20253.826%20434.757%20253.826%20438.115%20255.743L529.762%20308.523C556.154%20323.879%20573.905%20356.505%20573.905%20388.171C573.905%20424.636%20552.315%20458.225%20518.245%20472.141V472.145ZM275.937%20376.182L236.592%20353.152C233.235%20351.235%20231.794%20348.354%20231.794%20344.515V238.956C231.794%20187.617%20271.139%20148.749%20324.4%20148.749C344.555%20148.749%20363.264%20155.468%20379.102%20167.463L284.578%20222.164C278.822%20225.521%20275.942%20230.319%20275.942%20237.039V376.186L275.937%20376.182ZM360.626%20425.122L304.246%20393.455V326.283L360.626%20294.616L417.002%20326.283V393.455L360.626%20425.122ZM396.852%20570.989C376.698%20570.989%20357.989%20564.27%20342.151%20552.276L436.674%20497.574C442.431%20494.217%20445.311%20489.419%20445.311%20482.699V343.552L485.138%20366.582C488.495%20368.499%20489.936%20371.379%20489.936%20375.219V480.778C489.936%20532.117%20450.109%20570.985%20396.852%20570.985V570.989ZM283.134%20463.99L191.486%20411.211C165.094%20395.854%20147.343%20363.229%20147.343%20331.562C147.343%20294.616%20169.415%20261.509%20203.48%20247.593V356.991C203.48%20363.71%20206.361%20368.508%20212.117%20371.866L332.074%20441.437L292.729%20463.99C289.372%20465.907%20286.491%20465.907%20283.134%20463.99ZM277.859%20542.68C223.639%20542.68%20183.813%20501.895%20183.813%20451.514C183.813%20447.675%20184.294%20443.836%20184.771%20439.997L279.295%20494.698C285.051%20498.056%20290.812%20498.056%20296.568%20494.698L417.002%20425.127V470.71C417.002%20474.549%20415.562%20477.429%20412.204%20479.346L320.557%20532.126C308.081%20539.323%20293.206%20542.68%20277.854%20542.68H277.859ZM396.852%20599.776C454.911%20599.776%20503.37%20558.513%20514.41%20503.812C568.149%20489.896%20602.696%20439.515%20602.696%20388.176C602.696%20354.587%20588.303%20321.962%20562.392%20298.45C564.791%20288.373%20566.231%20278.296%20566.231%20268.224C566.231%20199.611%20510.571%20148.267%20446.274%20148.267C433.322%20148.267%20420.846%20150.184%20408.37%20154.505C386.775%20133.392%20357.026%20119.958%20324.4%20119.958C266.342%20119.958%20217.883%20161.22%20206.843%20215.921C153.104%20229.837%20118.557%20280.218%20118.557%20331.557C118.557%20365.146%20132.95%20397.771%20158.861%20421.283C156.462%20431.36%20155.022%20441.437%20155.022%20451.51C155.022%20520.123%20210.682%20571.466%20274.978%20571.466C287.931%20571.466%20300.407%20569.549%20312.883%20565.228C334.473%20586.341%20364.222%20599.776%20396.852%20599.776Z'%20fill='black'/%3e%3c/g%3e%3c/g%3e%3cdefs%3e%3cclipPath%20id='clip0_1637_2934'%3e%3crect%20width='720'%20height='720'%20fill='white'%20transform='translate(0.606934%200.0999756)'/%3e%3c/clipPath%3e%3cclipPath%20id='clip1_1637_2934'%3e%3crect%20width='484.139'%20height='479.818'%20fill='white'%20transform='translate(118.557%20119.958)'/%3e%3c/clipPath%3e%3c/defs%3e%3c/svg%3e";
+}));
+// crates/gateway-api/admin-ui/src/assets/providers/openai-dark.svg?inline
+var openai_dark_default;
+var init_openai_dark = __esmMin((() => {
+	openai_dark_default = "data:image/svg+xml,%3csvg%20width='721'%20height='721'%20viewBox='0%200%20721%20721'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cg%20clip-path='url(%23clip0_1637_2935)'%3e%3cg%20clip-path='url(%23clip1_1637_2935)'%3e%3cpath%20d='M304.246%20295.411V249.828C304.246%20245.989%20305.687%20243.109%20309.044%20241.191L400.692%20188.412C413.167%20181.215%20428.042%20177.858%20443.394%20177.858C500.971%20177.858%20537.44%20222.482%20537.44%20269.982C537.44%20273.34%20537.44%20277.179%20536.959%20281.018L441.954%20225.358C436.197%20222%20430.437%20222%20424.68%20225.358L304.246%20295.411ZM518.245%20472.945V364.024C518.245%20357.304%20515.364%20352.507%20509.608%20349.149L389.174%20279.096L428.519%20256.543C431.877%20254.626%20434.757%20254.626%20438.115%20256.543L529.762%20309.323C556.154%20324.679%20573.905%20357.304%20573.905%20388.971C573.905%20425.436%20552.315%20459.024%20518.245%20472.941V472.945ZM275.937%20376.982L236.592%20353.952C233.235%20352.034%20231.794%20349.154%20231.794%20345.315V239.756C231.794%20188.416%20271.139%20149.548%20324.4%20149.548C344.555%20149.548%20363.264%20156.268%20379.102%20168.262L284.578%20222.964C278.822%20226.321%20275.942%20231.119%20275.942%20237.838V376.986L275.937%20376.982ZM360.626%20425.922L304.246%20394.255V327.083L360.626%20295.416L417.002%20327.083V394.255L360.626%20425.922ZM396.852%20571.789C376.698%20571.789%20357.989%20565.07%20342.151%20553.075L436.674%20498.374C442.431%20495.017%20445.311%20490.219%20445.311%20483.499V344.352L485.138%20367.382C488.495%20369.299%20489.936%20372.179%20489.936%20376.018V481.577C489.936%20532.917%20450.109%20571.785%20396.852%20571.785V571.789ZM283.134%20464.79L191.486%20412.01C165.094%20396.654%20147.343%20364.029%20147.343%20332.362C147.343%20295.416%20169.415%20262.309%20203.48%20248.393V357.791C203.48%20364.51%20206.361%20369.308%20212.117%20372.665L332.074%20442.237L292.729%20464.79C289.372%20466.707%20286.491%20466.707%20283.134%20464.79ZM277.859%20543.48C223.639%20543.48%20183.813%20502.695%20183.813%20452.314C183.813%20448.475%20184.294%20444.636%20184.771%20440.797L279.295%20495.498C285.051%20498.856%20290.812%20498.856%20296.568%20495.498L417.002%20425.927V471.509C417.002%20475.349%20415.562%20478.229%20412.204%20480.146L320.557%20532.926C308.081%20540.122%20293.206%20543.48%20277.854%20543.48H277.859ZM396.852%20600.576C454.911%20600.576%20503.37%20559.313%20514.41%20504.612C568.149%20490.696%20602.696%20440.315%20602.696%20388.976C602.696%20355.387%20588.303%20322.762%20562.392%20299.25C564.791%20289.173%20566.231%20279.096%20566.231%20269.024C566.231%20200.411%20510.571%20149.067%20446.274%20149.067C433.322%20149.067%20420.846%20150.984%20408.37%20155.305C386.775%20134.192%20357.026%20120.758%20324.4%20120.758C266.342%20120.758%20217.883%20162.02%20206.843%20216.721C153.104%20230.637%20118.557%20281.018%20118.557%20332.357C118.557%20365.946%20132.95%20398.571%20158.861%20422.083C156.462%20432.16%20155.022%20442.237%20155.022%20452.309C155.022%20520.922%20210.682%20572.266%20274.978%20572.266C287.931%20572.266%20300.407%20570.349%20312.883%20566.028C334.473%20587.141%20364.222%20600.576%20396.852%20600.576Z'%20fill='white'/%3e%3c/g%3e%3c/g%3e%3cdefs%3e%3cclipPath%20id='clip0_1637_2935'%3e%3crect%20width='720'%20height='720'%20fill='white'%20transform='translate(0.606934%200.899902)'/%3e%3c/clipPath%3e%3cclipPath%20id='clip1_1637_2935'%3e%3crect%20width='484.139'%20height='479.818'%20fill='white'%20transform='translate(118.557%20120.758)'/%3e%3c/clipPath%3e%3c/defs%3e%3c/svg%3e";
+}));
+// crates/gateway-api/admin-ui/src/assets/providers/anthropic-light.svg?inline
+var anthropic_light_default;
+var init_anthropic_light = __esmMin((() => {
+	anthropic_light_default = "data:image/svg+xml,%3csvg%20width='92'%20height='64'%20viewBox='0%200%2092%2064'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cpath%20d='M66.4915%200H52.5029L78.0115%2064H92.0001L66.4915%200Z'%20fill='%23141413'/%3e%3cpath%20d='M26.08%200L0.571472%2064H14.8343L20.0512%2050.56H46.7374L51.9543%2064H66.2172L40.7086%200H26.08ZM24.6647%2038.6743L33.3943%2016.1829L42.1239%2038.6743H24.6647Z'%20fill='%23141413'/%3e%3c/svg%3e";
+}));
+// crates/gateway-api/admin-ui/src/assets/providers/anthropic-dark.svg?inline
+var anthropic_dark_default;
+var init_anthropic_dark = __esmMin((() => {
+	anthropic_dark_default = "data:image/svg+xml,%3csvg%20width='92'%20height='64'%20viewBox='0%200%2092%2064'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cpath%20d='M65.92%200H51.9314L77.44%2064H91.4286L65.92%200Z'%20fill='%23FAF9F5'/%3e%3cpath%20d='M25.5086%200L0%2064H14.2629L19.4798%2050.56H46.166L51.3829%2064H65.6457L40.1371%200H25.5086ZM24.0933%2038.6743L32.8229%2016.1829L41.5525%2038.6743H24.0933Z'%20fill='%23FAF9F5'/%3e%3c/svg%3e";
+}));
+// crates/gateway-api/admin-ui/src/assets/providers/azure-foundry.svg?inline
+var azure_foundry_default;
+var init_azure_foundry = __esmMin((() => {
+	azure_foundry_default = "data:image/svg+xml,%3csvg%20width='48'%20height='48'%20viewBox='0%200%2048%2048'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cpath%20d='M32.8774%2032.05C32.9894%2032.05%2033.1024%2031.75%2033.1024%2031.334V19.732C33.1024%2017.173%2035.0814%2014.453%2037.8574%2013.629C37.6844%2013.066%2035.9224%207.294%2035.4234%205.691C34.8994%204.006%2033.4014%200%2031.5674%200C31.5534%200%2031.5394%200.001%2031.5254%200.004C31.5254%200.004%2031.5244%200.004%2031.5234%200.004C31.3864%200.028%2031.2514%200.162%2031.1194%200.389C30.1614%202.139%2029.7324%209.436%2029.7324%2014.901V21.69C30.5574%2024.601%2032.4694%2031.339%2032.6154%2031.749C32.6154%2031.749%2032.7654%2032.05%2032.8774%2032.05Z'%20fill='url(%23paint0_linear_355_21)'/%3e%3cmask%20id='mask0_355_21'%20style='mask-type:luminance'%20maskUnits='userSpaceOnUse'%20x='29'%20y='12'%20width='9'%20height='19'%3e%3cpath%20d='M37.8398%2013.6297C35.0758%2014.4617%2033.0848%2017.1437%2033.0848%2019.6957V30.7607C32.8788%2030.7997%2032.6858%2030.1667%2032.6858%2030.1667L29.7148%2021.6927V12.8887L37.8398%2013.6297Z'%20fill='white'/%3e%3c/mask%3e%3cg%20mask='url(%23mask0_355_21)'%3e%3cpath%20d='M28.0686%2024.6188C28.0686%2024.6188%2030.0096%2031.4168%2030.4816%2032.6258C30.9536%2033.8348%2031.8836%2034.4948%2031.8836%2034.4948L33.2256%2032.0048L33.5436%2027.3688L36.1936%2018.1038L28.1066%2015.6328L26.9766%2020.8368L27.4916%2023.7848L28.0686%2024.6188Z'%20fill='url(%23paint1_radial_355_21)'/%3e%3c/g%3e%3cpath%20d='M45.0462%2013.3672H39.6262C35.9852%2013.3672%2033.1022%2016.6242%2033.1022%2019.6952V31.2972C33.1022%2031.7132%2032.9902%2032.0132%2032.8772%2032.0132C32.7642%2032.0132%2032.6152%2031.7132%2032.6152%2031.7132C32.6152%2031.7132%2032.8402%2032.3502%2033.1392%2032.3502H39.0782C40.9272%2032.3502%2046.5062%2030.5152%2046.5062%2024.7872V15.0232C46.5062%2013.7792%2045.7952%2013.3682%2045.0462%2013.3682V13.3672Z'%20fill='url(%23paint2_linear_355_21)'/%3e%3cpath%20d='M33.1036%2030.7596V31.3346C33.1036%2031.7506%2032.9916%2032.0506%2032.8786%2032.0506C32.7656%2032.0506%2032.6166%2031.7506%2032.6166%2031.7506C32.4766%2031.3586%2030.7236%2025.1876%2029.8496%2022.0996C29.9326%2022.3426%2032.5836%2030.1096%2032.8786%2030.5516C32.9556%2030.6666%2033.0296%2030.7326%2033.1036%2030.7586V30.7596Z'%20fill='%2347416B'/%3e%3cpath%20d='M4.0113%2048H20.1483C27.1873%2048%2029.7333%2041.897%2029.7333%2036.58V14.902C29.7333%208.649%2030.2953%200%2031.5683%200H21.8903C19.5873%200%2017.6033%202.471%2015.3563%207.451C13.1093%2012.431%202.2853%2043.069%201.8023%2044.518C1.0163%2046.877%201.7273%2048%204.0113%2048Z'%20fill='url(%23paint3_linear_355_21)'/%3e%3cpath%20d='M4.0113%2048H20.1483C27.1873%2048%2029.7333%2041.897%2029.7333%2036.58V14.902C29.7333%208.649%2030.2953%200%2031.5683%200H21.8903C19.5873%200%2017.6033%202.471%2015.3563%207.451C13.1093%2012.431%202.2853%2043.069%201.8023%2044.518C1.0163%2046.877%201.7273%2048%204.0113%2048Z'%20fill='url(%23paint4_linear_355_21)'/%3e%3cpath%20d='M14.7524%2047.5698H4.55444C3.28144%2047.5698%201.44644%2047.1958%202.19544%2045.0608C2.94444%2042.9258%2012.5294%2016.0447%2015.4124%208.66875C16.8364%205.02475%2019.4934%200.46875%2021.3274%200.46875H27.9174'%20stroke='url(%23paint5_linear_355_21)'%20stroke-width='0.786'%20stroke-miterlimit='10'/%3e%3cdefs%3e%3clinearGradient%20id='paint0_linear_355_21'%20x1='33.7944'%20y1='30.039'%20x2='33.7944'%20y2='2.297'%20gradientUnits='userSpaceOnUse'%3e%3cstop%20offset='0.023'%20stop-color='%2309024A'/%3e%3cstop%20offset='0.056'%20stop-color='%231D1997'/%3e%3cstop%20offset='0.104'%20stop-color='%23332EC3'/%3e%3cstop%20offset='0.498'%20stop-color='%23332EC3'/%3e%3cstop%20offset='0.64'%20stop-color='%232723AB'/%3e%3cstop%20offset='0.659'%20stop-color='%231F1C9B'/%3e%3cstop%20offset='0.708'%20stop-color='%230F0D78'/%3e%3cstop%20offset='0.734'%20stop-color='%2309086B'/%3e%3cstop%20offset='0.745'%20stop-color='%23080765'/%3e%3cstop%20offset='0.797'%20stop-color='%23050352'/%3e%3cstop%20offset='0.833'%20stop-color='%2304024B'/%3e%3cstop%20offset='0.836'%20stop-color='%23060453'/%3e%3cstop%20offset='0.851'%20stop-color='%23120F74'/%3e%3cstop%20offset='0.865'%20stop-color='%231B178B'/%3e%3cstop%20offset='0.878'%20stop-color='%23201C9A'/%3e%3cstop%20offset='0.889'%20stop-color='%23221E9F'/%3e%3cstop%20offset='0.905'%20stop-color='%23191281'/%3e%3cstop%20offset='0.927'%20stop-color='%230C0155'/%3e%3cstop%20offset='0.947'%20stop-color='%23080368'/%3e%3cstop%20offset='0.953'%20stop-color='%23070251'/%3e%3cstop%20offset='0.959'%20stop-color='%23070140'/%3e%3cstop%20offset='0.965'%20stop-color='%23070135'/%3e%3cstop%20offset='0.972'%20stop-color='%23070132'/%3e%3cstop%20offset='1'%20stop-color='%2305001F'/%3e%3c/linearGradient%3e%3cradialGradient%20id='paint1_radial_355_21'%20cx='0'%20cy='0'%20r='1'%20gradientUnits='userSpaceOnUse'%20gradientTransform='translate(31.5846%2025.0638)%20scale(7.422)'%3e%3cstop%20stop-color='%238C85E7'/%3e%3cstop%20offset='0.391'%20stop-color='%23857FE7'%20stop-opacity='0.387'/%3e%3cstop%20offset='0.631'%20stop-color='%23827CE7'%20stop-opacity='0'/%3e%3c/radialGradient%3e%3clinearGradient%20id='paint2_linear_355_21'%20x1='39.5612'%20y1='32.1902'%20x2='39.5612'%20y2='13.5772'%20gradientUnits='userSpaceOnUse'%3e%3cstop%20offset='0.002'%20stop-color='%23434362'/%3e%3cstop%20offset='0.006'%20stop-color='%235D5B82'/%3e%3cstop%20offset='0.01'%20stop-color='%237673A2'/%3e%3cstop%20offset='0.015'%20stop-color='%238A86BA'/%3e%3cstop%20offset='0.02'%20stop-color='%239893CC'/%3e%3cstop%20offset='0.025'%20stop-color='%23A09BD6'/%3e%3cstop%20offset='0.032'%20stop-color='%23A39EDA'/%3e%3cstop%20offset='0.066'%20stop-color='%235E56C3'/%3e%3cstop%20offset='0.07'%20stop-color='%23514AAF'/%3e%3cstop%20offset='0.076'%20stop-color='%233E3892'/%3e%3cstop%20offset='0.084'%20stop-color='%232E2979'/%3e%3cstop%20offset='0.093'%20stop-color='%23221E67'/%3e%3cstop%20offset='0.103'%20stop-color='%231A1659'/%3e%3cstop%20offset='0.116'%20stop-color='%23151152'/%3e%3cstop%20offset='0.142'%20stop-color='%23141050'/%3e%3cstop%20offset='0.22'%20stop-color='%2306032B'/%3e%3cstop%20offset='0.239'%20stop-color='%23030022'/%3e%3cstop%20offset='0.28'%20stop-color='%23221D89'/%3e%3cstop%20offset='0.288'%20stop-color='%23251F93'/%3e%3cstop%20offset='0.309'%20stop-color='%232D27AD'/%3e%3cstop%20offset='0.34'%20stop-color='%23231F96'/%3e%3cstop%20offset='0.363'%20stop-color='%231A167F'/%3e%3cstop%20offset='0.392'%20stop-color='%23100E66'/%3e%3cstop%20offset='0.41'%20stop-color='%230D0B5E'/%3e%3cstop%20offset='0.638'%20stop-color='%233530C3'/%3e%3cstop%20offset='0.94'%20stop-color='%234E49D7'/%3e%3cstop%20offset='0.96'%20stop-color='%23504BD7'/%3e%3cstop%20offset='0.97'%20stop-color='%235753D9'/%3e%3cstop%20offset='0.978'%20stop-color='%236460DC'/%3e%3cstop%20offset='0.985'%20stop-color='%237673E1'/%3e%3cstop%20offset='0.991'%20stop-color='%238E8BE7'/%3e%3cstop%20offset='0.997'%20stop-color='%23ABA9EF'/%3e%3cstop%20offset='1'%20stop-color='%23C0BFF5'/%3e%3c/linearGradient%3e%3clinearGradient%20id='paint3_linear_355_21'%20x1='13.9283'%20y1='47.953'%20x2='27.8633'%20y2='0.560999'%20gradientUnits='userSpaceOnUse'%3e%3cstop%20stop-color='%23302EC9'/%3e%3cstop%20offset='0.118'%20stop-color='%23151698'/%3e%3cstop%20offset='0.25'%20stop-color='%230A0B7E'/%3e%3cstop%20offset='0.428'%20stop-color='%23090C7F'/%3e%3cstop%20offset='0.512'%20stop-color='%23141698'/%3e%3cstop%20offset='0.606'%20stop-color='%23282AC4'/%3e%3cstop%20offset='0.772'%20stop-color='%238E8FF4'/%3e%3cstop%20offset='0.852'%20stop-color='%23A7A6F7'/%3e%3cstop%20offset='0.912'%20stop-color='%23CACAFB'/%3e%3cstop%20offset='1'%20stop-color='white'/%3e%3c/linearGradient%3e%3clinearGradient%20id='paint4_linear_355_21'%20x1='16.5303'%20y1='47.88'%20x2='16.5303'%20y2='-0.0139995'%20gradientUnits='userSpaceOnUse'%3e%3cstop%20stop-color='%238D88EB'/%3e%3cstop%20offset='0.009'%20stop-color='%23342DB3'/%3e%3cstop%20offset='0.024'%20stop-color='%231F1B92'%20stop-opacity='0'/%3e%3cstop%20offset='0.722'%20stop-color='%236F6AE6'%20stop-opacity='0'/%3e%3cstop%20offset='0.851'%20stop-color='%23AFABF2'%20stop-opacity='0.8'/%3e%3cstop%20offset='0.883'%20stop-color='%238C88EB'%20stop-opacity='0.918'/%3e%3cstop%20offset='0.912'%20stop-color='%237570E7'/%3e%3cstop%20offset='0.918'%20stop-color='%23817CE9'/%3e%3cstop%20offset='0.929'%20stop-color='%23928DED'/%3e%3cstop%20offset='0.937'%20stop-color='%239894EF'/%3e%3cstop%20offset='0.944'%20stop-color='%237974E1'/%3e%3cstop%20offset='0.951'%20stop-color='%235F58D5'/%3e%3cstop%20offset='0.957'%20stop-color='%234E47CE'/%3e%3cstop%20offset='0.962'%20stop-color='%234942CC'/%3e%3cstop%20offset='0.966'%20stop-color='%234E47CD'/%3e%3cstop%20offset='0.97'%20stop-color='%235C55D3'/%3e%3cstop%20offset='0.975'%20stop-color='%23746EDC'/%3e%3cstop%20offset='0.98'%20stop-color='%238F8AE7'/%3e%3cstop%20offset='0.982'%20stop-color='%23A7A3EB'/%3e%3cstop%20offset='0.985'%20stop-color='%23D3D1F4'/%3e%3cstop%20offset='0.987'%20stop-color='%23E4E3F8'/%3e%3cstop%20offset='0.989'%20stop-color='%23E1DFF6'/%3e%3cstop%20offset='0.99'%20stop-color='%23D7D6F2'/%3e%3cstop%20offset='0.992'%20stop-color='%23C8C6EB'/%3e%3cstop%20offset='0.993'%20stop-color='%23B2AFE2'/%3e%3cstop%20offset='0.994'%20stop-color='%238B86D1'/%3e%3cstop%20offset='0.996'%20stop-color='%236C66AE'/%3e%3cstop%20offset='0.997'%20stop-color='%23716CAF'/%3e%3cstop%20offset='0.998'%20stop-color='%23827EB3'/%3e%3cstop%20offset='0.999'%20stop-color='%239D9BB9'/%3e%3cstop%20offset='1'%20stop-color='%23B9B9C0'/%3e%3c/linearGradient%3e%3clinearGradient%20id='paint5_linear_355_21'%20x1='10.0714'%20y1='21.9358'%20x2='22.5994'%20y2='26.5208'%20gradientUnits='userSpaceOnUse'%3e%3cstop%20offset='0.012'%20stop-color='%238C85E7'%20stop-opacity='0'/%3e%3cstop%20offset='0.024'%20stop-color='%23827CE7'/%3e%3cstop%20offset='0.061'%20stop-color='%238C85E7'%20stop-opacity='0'/%3e%3c/linearGradient%3e%3c/defs%3e%3c/svg%3e";
+}));
+// crates/gateway-api/admin-ui/src/assets/providers/litellm.svg?inline
+var litellm_default;
+var init_litellm = __esmMin((() => {
+	litellm_default = "data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'?%3e%3csvg%20id='Layer_1'%20data-name='Layer%201'%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20372.14%20371.53'%3e%3cdefs%3e%3cstyle%3e%20.cls-1%20{%20fill:%20%230117be;%20}%20/*%20White%20on%20dark%20tabs,%20as%20the%20logo%20guidelines%20ask;%20same%20paths%20as%20the%20official%20white%20file%20*/%20@media%20(prefers-color-scheme:%20dark)%20{%20.cls-1%20{%20fill:%20%23ffffff;%20}%20}%20%3c/style%3e%3c/defs%3e%3cpath%20class='cls-1'%20d='M296.11,254.16c7.79-1.07,7.43-12.43.39-13.28-6.58-.79-14.5.86-21.17-.23l-50.86.37c-7.25,2.25-6.45,12.27,1.1,13.28l70.54-.14Z'/%3e%3cpath%20class='cls-1'%20d='M309.42,196.83c-35.23-15.22-72.84-26.08-109.96-35.87-33.05-8.71-69.92-16.92-103.8-21.32-31.89-4.14-63.43-3.41-95.51-3.23v6.54c36.23-.59,71.45.42,107.34,5.91,48.38,7.41,99.06,19.56,145.78,33.98,27.15,8.38,53.59,18.79,79.2,31.01l.1,67.98c12.46-2,31.2-8.81,39.28-20.3l-.04-24.63c-10.86-17.17-45.21-32.66-62.4-40.09Z'/%3e%3cpath%20class='cls-1'%20d='M14.79,115.72c-.07.12-.14.23-.21.35,23.36.36,46.79,1.59,69.97,4.75,36.98,5.04,75.62,13.61,111.4,24.06,17.99,5.25,35.13,13.22,54.25,12.22,4.13-.22,8.25-1.11,12.36-1.52l-.56-.73c-22.47-16.17-52.91-34.43-91.33-48.5C101.55,81.06,39.38,81.29.08,85.13l.05,31.74c3.47-.28,6.94-.56,10.39-.99,1.4-.02,2.84-.06,4.28-.16Z'/%3e%3cpath%20class='cls-1'%20d='M333.75-.37L37.67.08C16.84.11-.03,17.02,0,37.85l.06,39.13c27.48-4.04,66.25-6.26,112.14,2.78,1.52.3,6.38,1.29,12.73,2.77,54.99,12.83,104.51,41.22,151.11,71.93,22.76,14.99,46.61,30.85,68.19,47.42,8.92,6.85,19.82,15.04,27.57,24.61l-.29-189.2c-.03-20.83-16.94-37.69-37.77-37.66Z'/%3e%3cpath%20class='cls-1'%20d='M92.09,245.59h6.39s0,.03,0,.03l57.07-.09-48.14-66.6c-.53-.87-3.85-2.78-4.61-2.78h-4.75s0,.18,0,.18h-6.06s0-.09,0-.09l-91.76.14.11,69.62,91.76-.14v-.28Z'/%3e%3cpath%20class='cls-1'%20d='M.4,298.26l.05,35.68c.03,20.83,16.94,37.69,37.77,37.66l296.08-.45c20.83-.03,37.69-16.94,37.66-37.77l-.09-59.31c-17.35,19.08-52.22,22.16-75.65,23.75l-295.82.45Z'/%3e%3cpath%20class='cls-1'%20d='M159.06,253.3c-20.19.1-40.38.04-60.58.04v.26s-42.72.07-42.72.07c-.83.12-1.69.18-2.17,0l-53.25.08v9.76s166.32-.25,166.32-.25c-1.47-1.7-5.76-9.61-7.6-9.96Z'/%3e%3c/svg%3e";
+}));
+// docs/assets/brand/logos/mark-small-light.svg?inline
+var mark_small_light_default;
+var init_mark_small_light = __esmMin((() => {
+	mark_small_light_default = "data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%20role='img'%20aria-label='Relayna%20Slim%20Leaf%20small-size'%3e%3ctitle%3eRelayna%20Slim%20Leaf%20small-size%3c/title%3e%3cg%20transform='translate(-0.75%200)'%3e%3cpath%20id='frame'%20fill='%23653D60'%20d='M14.3132%203.0438C14.4418%203.0434%2014.5705%203.0429%2014.703%203.0426C15.134%203.0413%2015.5648%203.0407%2015.9958%203.0401C16.3048%203.0394%2016.6139%203.0386%2016.923%203.0378C17.9381%203.0353%2018.9534%203.0339%2019.9685%203.0325C20.3185%203.0321%2020.6686%203.0316%2021.0186%203.031C22.4753%203.0291%2023.932%203.0273%2025.3887%203.0262C27.4731%203.0246%2029.5575%203.0216%2031.6419%203.0162C33.1091%203.0126%2034.5764%203.0108%2036.0436%203.0103C36.9191%203.0099%2037.7945%203.0088%2038.6698%203.0058C39.4945%203.0029%2040.3191%203.0023%2041.1437%203.0034C41.445%203.0034%2041.7462%203.0027%2042.0475%203.001C44.0255%202.9908%2045.9289%203.0431%2047.7512%203.9027C47.9622%204.0014%2048.1731%204.1002%2048.3904%204.2018C50.7583%205.4035%2052.2342%207.4679%2053.2228%209.8728C53.7623%2011.5911%2053.963%2013.3419%2053.1348%2014.9984C52.6044%2015.7449%2051.9815%2016.1972%2051.2054%2016.6639C50.4132%2017.147%2050.0187%2017.5556%2049.7217%2018.4467C49.7041%2018.8562%2049.6982%2019.2662%2049.6981%2019.6761C49.6978%2019.8015%2049.6975%2019.927%2049.6972%2020.0562C49.6966%2020.4774%2049.6971%2020.8986%2049.6978%2021.3197C49.6975%2021.6214%2049.6971%2021.923%2049.6967%2022.2246C49.6959%2022.8745%2049.6957%2023.5244%2049.696%2024.1743C49.6962%2025.2012%2049.6949%2026.2281%2049.6933%2027.2551C49.6888%2030.1754%2049.6866%2033.0957%2049.686%2036.016C49.6856%2037.6285%2049.6839%2039.2411%2049.6808%2040.8537C49.6789%2041.8753%2049.6786%2042.8968%2049.6797%2043.9184C49.68%2044.553%2049.6786%2045.1876%2049.6769%2045.8222C49.6764%2046.1172%2049.6765%2046.4122%2049.6773%2046.7073C49.6784%2047.1089%2049.6771%2047.5105%2049.6753%2047.9122C49.6752%2048.1373%2049.6751%2048.3624%2049.675%2048.5944C49.6279%2049.1297%2049.6279%2049.1297%2049.2525%2049.5989C49.0649%2049.6927%2049.0649%2049.6927%2048.5019%2049.6927C48.0608%2049.3398%2047.7434%2048.9935%2047.3759%2048.5667C46.8463%2047.9861%2046.3139%2047.4082%2045.7808%2046.8308C44.3084%2045.2362%2044.3084%2045.2362%2043.8748%2044.7372C43.439%2044.2423%2042.9874%2043.763%2042.5366%2043.2817C42.1424%2042.8588%2041.7564%2042.429%2041.3707%2041.9985C41.2802%2041.9014%2041.1898%2041.8043%2041.0965%2041.7041C40.3577%2040.9107%2040.3577%2040.9107%2040.1509%2040.4972C40.0889%2040.4972%2040.027%2040.4972%2039.9632%2040.4972C40.057%2040.2157%2040.057%2040.2157%2040.3722%2040.0365C40.5082%2039.9697%2040.6441%2039.9031%2040.7842%2039.8344C44.0233%2038.1582%2045.7438%2035.1638%2046.9302%2031.8353C47.3479%2030.2389%2047.5034%2028.7269%2047.5049%2027.0792C47.5051%2026.916%2047.5052%2026.753%2047.5054%2026.5848C47.4752%2023.078%2046.3619%2019.7796%2043.9041%2017.2269C42.071%2015.4856%2039.7071%2014.3117%2037.1547%2014.3036C36.9648%2014.3028%2036.7749%2014.302%2036.5791%2014.3012C36.4753%2014.301%2036.4753%2014.301%2035.9495%2014.3C35.7302%2014.2992%2035.511%2014.2985%2035.285%2014.2976C34.5585%2014.2953%2033.8319%2014.2938%2033.1054%2014.2924C32.855%2014.2919%2032.6047%2014.2914%2032.3544%2014.2909C31.3133%2014.2889%2030.2721%2014.2871%2029.2311%2014.2861C27.7397%2014.2845%2026.2484%2014.2814%2024.7572%2014.276C23.7079%2014.2725%2022.6588%2014.2706%2021.6096%2014.2701C20.9831%2014.2697%2020.3566%2014.2684%2019.7302%2014.2656C19.0315%2014.2626%2018.333%2014.2626%2017.6344%2014.2633C17.4269%2014.2618%2017.2196%2014.2603%2017.0059%2014.2587C16.8154%2014.2594%2016.6249%2014.2602%2016.4286%2014.261C16.2636%2014.2607%2016.0984%2014.2604%2015.9283%2014.2601C15.2465%2014.3469%2014.7934%2014.6224%2014.3119%2015.1039C13.7481%2015.8824%2013.7484%2016.5249%2013.7471%2017.4559C13.7465%2017.5937%2013.7459%2017.7316%2013.7453%2017.8736C13.7437%2018.3362%2013.7442%2018.7988%2013.7447%2019.2614C13.744%2019.5927%2013.7432%2019.9242%2013.7422%2020.2555C13.7402%2021.1563%2013.7399%2022.057%2013.7401%2022.9576C13.7401%2023.7091%2013.7393%2024.4607%2013.7385%2025.2123C13.7367%2026.9852%2013.7364%2028.7581%2013.7371%2030.531C13.7377%2032.3607%2013.7356%2034.1904%2013.7321%2036.0203C13.7292%2037.5904%2013.7282%2039.1607%2013.7284%2040.731C13.7287%2041.6691%2013.7282%2042.6073%2013.7259%2043.5454C13.7238%2044.4276%2013.7239%2045.3098%2013.7259%2046.192C13.7262%2046.5159%2013.7257%2046.8397%2013.7244%2047.1636C13.7226%2047.6056%2013.7238%2048.0475%2013.7257%2048.4895C13.7257%2048.7369%2013.7256%2048.9843%2013.7255%2049.2392C13.7992%2050.0463%2014.0026%2050.5681%2014.5757%2051.1412C16.7843%2052.7298%2018.6832%2051.7091%2022.0413%2051.757C22.0413%2042.0651%2022.0413%2032.3732%2022.0413%2022.3876C35.9593%2022.3876%2035.9593%2022.3876%2037.7522%2023.8303C39.0261%2025.1215%2039.5867%2026.5589%2039.6171%2028.3518C39.6002%2030.4345%2038.6962%2031.9118%2037.2655%2033.3425C35.8752%2034.468%2034.3189%2034.6908%2032.5897%2034.6994C32.296%2034.702%2032.0024%2034.7047%2031.7087%2034.7075C31.2467%2034.7113%2030.7846%2034.7148%2030.3226%2034.7172C29.8761%2034.7198%2029.4295%2034.7242%2028.983%2034.7287C28.9142%2034.7289%2028.9142%2034.7289%2028.5662%2034.7296C27.2604%2034.7453%2026.6214%2034.9665%2025.7007%2035.8994C25.1037%2036.7279%2025.0949%2037.4212%2025.1377%2038.4329C25.3457%2039.2065%2025.6559%2039.7019%2026.1699%2040.3095C26.3774%2040.5614%2026.5845%2040.8137%2026.7915%2041.066C26.9056%2041.2042%2027.0196%2041.3423%2027.1372%2041.4846C27.8446%2042.3425%2028.5473%2043.2036%2029.2312%2044.0803C29.5628%2044.5047%2029.902%2044.9199%2030.2516%2045.3295C30.6921%2045.8456%2031.1129%2046.3745%2031.53%2046.9096C32.0183%2047.5312%2032.5199%2048.142%2033.0196%2048.7544C33.6899%2049.5756%2034.3548%2050.4%2035.0076%2051.235C35.2955%2051.5996%2035.588%2051.9601%2035.8815%2052.32C36.4372%2053.0018%2036.9821%2053.6912%2037.5236%2054.3843C38.0478%2055.0538%2038.574%2055.7215%2039.107%2056.384C39.6238%2057.0287%2040.1275%2057.6824%2040.6258%2058.3414C40.8452%2058.6272%2041.0742%2058.9058%2041.3061%2059.1815C41.5583%2059.5451%2041.5583%2059.5451%2041.5583%2060.2019C41.183%2060.7649%2041.183%2060.7649%2040.7138%2060.9525C40.3422%2060.9707%2039.9699%2060.977%2039.5978%2060.9776C39.3623%2060.9784%2039.1267%2060.9792%2038.8839%2060.98C38.6219%2060.9799%2038.3598%2060.9799%2038.0977%2060.9797C37.8224%2060.9803%2037.5471%2060.981%2037.2719%2060.9817C36.5228%2060.9833%2035.7739%2060.9838%2035.0249%2060.9839C34.5566%2060.9841%2034.0883%2060.9844%2033.62%2060.9849C31.9848%2060.9867%2030.3497%2060.9874%2028.7146%2060.9873C27.1929%2060.9872%2025.6712%2060.9891%2024.1494%2060.9921C22.8417%2060.9946%2021.534%2060.9956%2020.2263%2060.9955C19.4459%2060.9954%2018.6655%2060.996%2017.8851%2060.9979C17.1498%2060.9997%2016.4146%2060.9997%2015.6792%2060.9984C15.4106%2060.9982%2015.1418%2060.9986%2014.8732%2060.9998C11.4288%2061.0134%208.7039%2060.2514%206.1837%2057.7622C5.3621%2056.7996%204.736%2055.8156%204.2132%2054.6658C4.1668%2054.5729%204.1668%2054.5729%203.9317%2054.1028C3.8278%2053.7448%203.7307%2053.3849%203.6385%2053.0237C3.5899%2052.835%203.5413%2052.6463%203.4912%2052.4519C3.2812%2051.5819%203.2612%2050.758%203.2618%2049.8684C3.2615%2049.7124%203.2612%2049.5564%203.2609%2049.3956C3.2601%2048.871%203.2599%2048.3463%203.2598%2047.8216C3.2593%2047.4462%203.2589%2047.0708%203.2584%2046.6953C3.2572%2045.6738%203.2565%2044.6522%203.2561%2043.6307C3.2559%2042.9924%203.2555%2042.3542%203.255%2041.716C3.2538%2039.7189%203.2529%2037.722%203.2525%2035.725C3.2521%2033.42%203.2504%2031.1149%203.2477%2028.8099C3.2456%2027.0284%203.2447%2025.2468%203.2446%2023.4652C3.2445%2022.4011%203.2439%2021.3372%203.2423%2020.2731C3.2408%2019.2716%203.2406%2018.2701%203.2413%2017.2685C3.2414%2016.9015%203.241%2016.5346%203.2401%2016.1676C3.2389%2015.6653%203.2394%2015.163%203.2404%2014.6607C3.2396%2014.5166%203.2389%2014.3727%203.2381%2014.2242C3.2525%2011.0522%204.4594%208.3409%206.6529%206.0609C8.8305%204.0392%2011.3598%203.0505%2014.3132%203.0438Z'/%3e%3cpath%20id='leaf'%20transform='translate(1.5%200)'%20fill='%23A87891'%20d='M59.9494%2015.444C60.4185%2015.7255%2060.4185%2015.7255%2060.7%2016.1947C60.7278%2016.6763%2060.7388%2017.1465%2060.737%2017.6282C60.7377%2017.7767%2060.7382%2017.9253%2060.7388%2018.0784C60.7404%2018.5782%2060.7399%2019.0782%2060.7394%2019.5781C60.7401%2019.9356%2060.7409%2020.2932%2060.7419%2020.6507C60.7439%2021.6235%2060.7442%2022.5963%2060.744%2023.5691C60.744%2024.3804%2060.7448%2025.1917%2060.7456%2026.0029C60.7474%2027.9165%2060.7477%2029.83%2060.747%2031.7435C60.7464%2033.7194%2060.7485%2035.6953%2060.752%2037.6711C60.7549%2039.3658%2060.756%2041.0606%2060.7556%2042.7553C60.7554%2043.7682%2060.756%2044.7812%2060.7582%2045.7941C60.7604%2046.7466%2060.7602%2047.699%2060.7582%2048.6514C60.7579%2049.0014%2060.7584%2049.3513%2060.7597%2049.7013C60.7614%2050.1784%2060.7603%2050.6552%2060.7583%2051.1323C60.7595%2051.2714%2060.7607%2051.4106%2060.7619%2051.5538C60.7556%2052.2818%2060.7228%2052.7941%2060.2309%2053.3521C59.7617%2053.5398%2059.7617%2053.5398%2059.1049%2053.5398C58.7545%2053.3397%2058.7545%2053.3397%2058.3777%2053.0589C58.2378%2052.956%2058.0978%2052.853%2057.9536%2052.747C57.8071%2052.637%2057.6606%2052.5271%2057.5098%2052.4138C57.2146%2052.1967%2056.9195%2051.9798%2056.6242%2051.7628C56.4759%2051.6531%2056.3277%2051.5434%2056.1748%2051.4305C55.736%2051.1068%2055.2951%2050.7861%2054.8532%2050.4668C54.7158%2050.3672%2054.5785%2050.2677%2054.4371%2050.1651C54.1784%2049.9806%2053.9173%2049.7993%2053.6534%2049.6219C53.0261%2049.197%2052.6128%2048.9063%2052.349%2048.1914C52.3015%2047.6644%2052.3015%2047.6644%2052.3007%2047.0447C52.2995%2046.8094%2052.2983%2046.5742%2052.2971%2046.3318C52.2977%2046.0716%2052.2983%2045.8114%2052.299%2045.5512C52.2982%2045.2769%2052.2975%2045.0025%2052.2964%2044.7281C52.2944%2043.9833%2052.2947%2043.2385%2052.2955%2042.4936C52.296%2041.872%2052.2953%2041.2503%2052.2946%2040.6286C52.293%2039.1622%2052.2934%2037.6958%2052.2949%2036.2294C52.2965%2034.7161%2052.295%2033.2028%2052.2919%2031.6894C52.2895%2030.3904%2052.2888%2029.0913%2052.2896%2027.7922C52.2901%2027.0162%2052.2899%2026.2403%2052.2879%2025.4644C52.2862%2024.7348%2052.2868%2024.0054%2052.289%2023.2758C52.2895%2023.008%2052.2892%2022.7402%2052.288%2022.4724C52.2865%2022.107%2052.2882%2021.7417%2052.2901%2021.3762C52.2901%2021.1717%2052.2902%2020.9672%2052.2903%2020.7564C52.3529%2020.1945%2052.4726%2019.9197%2052.8182%2019.4788C53.1173%2019.2424%2053.1173%2019.2424%2053.475%2019.0273C54.2436%2018.552%2055.0014%2018.0637%2055.7562%2017.567C55.8736%2017.4905%2055.9909%2017.414%2056.1117%2017.3351C56.6434%2016.9883%2057.1712%2016.6384%2057.6938%2016.2779C57.7746%2016.2226%2057.7746%2016.2226%2058.1842%2015.9425C58.2536%2015.894%2058.2536%2015.894%2058.6046%2015.6482C59.0937%2015.4025%2059.4083%2015.385%2059.9494%2015.444Z'/%3e%3c/g%3e%3c/svg%3e";
+}));
+// docs/assets/brand/logos/mark-small-dark.svg?inline
+var mark_small_dark_default;
+var init_mark_small_dark = __esmMin((() => {
+	mark_small_dark_default = "data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%20role='img'%20aria-label='Relayna%20Slim%20Leaf%20small-size'%3e%3ctitle%3eRelayna%20Slim%20Leaf%20small-size%3c/title%3e%3cg%20transform='translate(-0.75%200)'%3e%3cpath%20id='frame'%20fill='%23E7BEDA'%20d='M14.3132%203.0438C14.4418%203.0434%2014.5705%203.0429%2014.703%203.0426C15.134%203.0413%2015.5648%203.0407%2015.9958%203.0401C16.3048%203.0394%2016.6139%203.0386%2016.923%203.0378C17.9381%203.0353%2018.9534%203.0339%2019.9685%203.0325C20.3185%203.0321%2020.6686%203.0316%2021.0186%203.031C22.4753%203.0291%2023.932%203.0273%2025.3887%203.0262C27.4731%203.0246%2029.5575%203.0216%2031.6419%203.0162C33.1091%203.0126%2034.5764%203.0108%2036.0436%203.0103C36.9191%203.0099%2037.7945%203.0088%2038.6698%203.0058C39.4945%203.0029%2040.3191%203.0023%2041.1437%203.0034C41.445%203.0034%2041.7462%203.0027%2042.0475%203.001C44.0255%202.9908%2045.9289%203.0431%2047.7512%203.9027C47.9622%204.0014%2048.1731%204.1002%2048.3904%204.2018C50.7583%205.4035%2052.2342%207.4679%2053.2228%209.8728C53.7623%2011.5911%2053.963%2013.3419%2053.1348%2014.9984C52.6044%2015.7449%2051.9815%2016.1972%2051.2054%2016.6639C50.4132%2017.147%2050.0187%2017.5556%2049.7217%2018.4467C49.7041%2018.8562%2049.6982%2019.2662%2049.6981%2019.6761C49.6978%2019.8015%2049.6975%2019.927%2049.6972%2020.0562C49.6966%2020.4774%2049.6971%2020.8986%2049.6978%2021.3197C49.6975%2021.6214%2049.6971%2021.923%2049.6967%2022.2246C49.6959%2022.8745%2049.6957%2023.5244%2049.696%2024.1743C49.6962%2025.2012%2049.6949%2026.2281%2049.6933%2027.2551C49.6888%2030.1754%2049.6866%2033.0957%2049.686%2036.016C49.6856%2037.6285%2049.6839%2039.2411%2049.6808%2040.8537C49.6789%2041.8753%2049.6786%2042.8968%2049.6797%2043.9184C49.68%2044.553%2049.6786%2045.1876%2049.6769%2045.8222C49.6764%2046.1172%2049.6765%2046.4122%2049.6773%2046.7073C49.6784%2047.1089%2049.6771%2047.5105%2049.6753%2047.9122C49.6752%2048.1373%2049.6751%2048.3624%2049.675%2048.5944C49.6279%2049.1297%2049.6279%2049.1297%2049.2525%2049.5989C49.0649%2049.6927%2049.0649%2049.6927%2048.5019%2049.6927C48.0608%2049.3398%2047.7434%2048.9935%2047.3759%2048.5667C46.8463%2047.9861%2046.3139%2047.4082%2045.7808%2046.8308C44.3084%2045.2362%2044.3084%2045.2362%2043.8748%2044.7372C43.439%2044.2423%2042.9874%2043.763%2042.5366%2043.2817C42.1424%2042.8588%2041.7564%2042.429%2041.3707%2041.9985C41.2802%2041.9014%2041.1898%2041.8043%2041.0965%2041.7041C40.3577%2040.9107%2040.3577%2040.9107%2040.1509%2040.4972C40.0889%2040.4972%2040.027%2040.4972%2039.9632%2040.4972C40.057%2040.2157%2040.057%2040.2157%2040.3722%2040.0365C40.5082%2039.9697%2040.6441%2039.9031%2040.7842%2039.8344C44.0233%2038.1582%2045.7438%2035.1638%2046.9302%2031.8353C47.3479%2030.2389%2047.5034%2028.7269%2047.5049%2027.0792C47.5051%2026.916%2047.5052%2026.753%2047.5054%2026.5848C47.4752%2023.078%2046.3619%2019.7796%2043.9041%2017.2269C42.071%2015.4856%2039.7071%2014.3117%2037.1547%2014.3036C36.9648%2014.3028%2036.7749%2014.302%2036.5791%2014.3012C36.4753%2014.301%2036.4753%2014.301%2035.9495%2014.3C35.7302%2014.2992%2035.511%2014.2985%2035.285%2014.2976C34.5585%2014.2953%2033.8319%2014.2938%2033.1054%2014.2924C32.855%2014.2919%2032.6047%2014.2914%2032.3544%2014.2909C31.3133%2014.2889%2030.2721%2014.2871%2029.2311%2014.2861C27.7397%2014.2845%2026.2484%2014.2814%2024.7572%2014.276C23.7079%2014.2725%2022.6588%2014.2706%2021.6096%2014.2701C20.9831%2014.2697%2020.3566%2014.2684%2019.7302%2014.2656C19.0315%2014.2626%2018.333%2014.2626%2017.6344%2014.2633C17.4269%2014.2618%2017.2196%2014.2603%2017.0059%2014.2587C16.8154%2014.2594%2016.6249%2014.2602%2016.4286%2014.261C16.2636%2014.2607%2016.0984%2014.2604%2015.9283%2014.2601C15.2465%2014.3469%2014.7934%2014.6224%2014.3119%2015.1039C13.7481%2015.8824%2013.7484%2016.5249%2013.7471%2017.4559C13.7465%2017.5937%2013.7459%2017.7316%2013.7453%2017.8736C13.7437%2018.3362%2013.7442%2018.7988%2013.7447%2019.2614C13.744%2019.5927%2013.7432%2019.9242%2013.7422%2020.2555C13.7402%2021.1563%2013.7399%2022.057%2013.7401%2022.9576C13.7401%2023.7091%2013.7393%2024.4607%2013.7385%2025.2123C13.7367%2026.9852%2013.7364%2028.7581%2013.7371%2030.531C13.7377%2032.3607%2013.7356%2034.1904%2013.7321%2036.0203C13.7292%2037.5904%2013.7282%2039.1607%2013.7284%2040.731C13.7287%2041.6691%2013.7282%2042.6073%2013.7259%2043.5454C13.7238%2044.4276%2013.7239%2045.3098%2013.7259%2046.192C13.7262%2046.5159%2013.7257%2046.8397%2013.7244%2047.1636C13.7226%2047.6056%2013.7238%2048.0475%2013.7257%2048.4895C13.7257%2048.7369%2013.7256%2048.9843%2013.7255%2049.2392C13.7992%2050.0463%2014.0026%2050.5681%2014.5757%2051.1412C16.7843%2052.7298%2018.6832%2051.7091%2022.0413%2051.757C22.0413%2042.0651%2022.0413%2032.3732%2022.0413%2022.3876C35.9593%2022.3876%2035.9593%2022.3876%2037.7522%2023.8303C39.0261%2025.1215%2039.5867%2026.5589%2039.6171%2028.3518C39.6002%2030.4345%2038.6962%2031.9118%2037.2655%2033.3425C35.8752%2034.468%2034.3189%2034.6908%2032.5897%2034.6994C32.296%2034.702%2032.0024%2034.7047%2031.7087%2034.7075C31.2467%2034.7113%2030.7846%2034.7148%2030.3226%2034.7172C29.8761%2034.7198%2029.4295%2034.7242%2028.983%2034.7287C28.9142%2034.7289%2028.9142%2034.7289%2028.5662%2034.7296C27.2604%2034.7453%2026.6214%2034.9665%2025.7007%2035.8994C25.1037%2036.7279%2025.0949%2037.4212%2025.1377%2038.4329C25.3457%2039.2065%2025.6559%2039.7019%2026.1699%2040.3095C26.3774%2040.5614%2026.5845%2040.8137%2026.7915%2041.066C26.9056%2041.2042%2027.0196%2041.3423%2027.1372%2041.4846C27.8446%2042.3425%2028.5473%2043.2036%2029.2312%2044.0803C29.5628%2044.5047%2029.902%2044.9199%2030.2516%2045.3295C30.6921%2045.8456%2031.1129%2046.3745%2031.53%2046.9096C32.0183%2047.5312%2032.5199%2048.142%2033.0196%2048.7544C33.6899%2049.5756%2034.3548%2050.4%2035.0076%2051.235C35.2955%2051.5996%2035.588%2051.9601%2035.8815%2052.32C36.4372%2053.0018%2036.9821%2053.6912%2037.5236%2054.3843C38.0478%2055.0538%2038.574%2055.7215%2039.107%2056.384C39.6238%2057.0287%2040.1275%2057.6824%2040.6258%2058.3414C40.8452%2058.6272%2041.0742%2058.9058%2041.3061%2059.1815C41.5583%2059.5451%2041.5583%2059.5451%2041.5583%2060.2019C41.183%2060.7649%2041.183%2060.7649%2040.7138%2060.9525C40.3422%2060.9707%2039.9699%2060.977%2039.5978%2060.9776C39.3623%2060.9784%2039.1267%2060.9792%2038.8839%2060.98C38.6219%2060.9799%2038.3598%2060.9799%2038.0977%2060.9797C37.8224%2060.9803%2037.5471%2060.981%2037.2719%2060.9817C36.5228%2060.9833%2035.7739%2060.9838%2035.0249%2060.9839C34.5566%2060.9841%2034.0883%2060.9844%2033.62%2060.9849C31.9848%2060.9867%2030.3497%2060.9874%2028.7146%2060.9873C27.1929%2060.9872%2025.6712%2060.9891%2024.1494%2060.9921C22.8417%2060.9946%2021.534%2060.9956%2020.2263%2060.9955C19.4459%2060.9954%2018.6655%2060.996%2017.8851%2060.9979C17.1498%2060.9997%2016.4146%2060.9997%2015.6792%2060.9984C15.4106%2060.9982%2015.1418%2060.9986%2014.8732%2060.9998C11.4288%2061.0134%208.7039%2060.2514%206.1837%2057.7622C5.3621%2056.7996%204.736%2055.8156%204.2132%2054.6658C4.1668%2054.5729%204.1668%2054.5729%203.9317%2054.1028C3.8278%2053.7448%203.7307%2053.3849%203.6385%2053.0237C3.5899%2052.835%203.5413%2052.6463%203.4912%2052.4519C3.2812%2051.5819%203.2612%2050.758%203.2618%2049.8684C3.2615%2049.7124%203.2612%2049.5564%203.2609%2049.3956C3.2601%2048.871%203.2599%2048.3463%203.2598%2047.8216C3.2593%2047.4462%203.2589%2047.0708%203.2584%2046.6953C3.2572%2045.6738%203.2565%2044.6522%203.2561%2043.6307C3.2559%2042.9924%203.2555%2042.3542%203.255%2041.716C3.2538%2039.7189%203.2529%2037.722%203.2525%2035.725C3.2521%2033.42%203.2504%2031.1149%203.2477%2028.8099C3.2456%2027.0284%203.2447%2025.2468%203.2446%2023.4652C3.2445%2022.4011%203.2439%2021.3372%203.2423%2020.2731C3.2408%2019.2716%203.2406%2018.2701%203.2413%2017.2685C3.2414%2016.9015%203.241%2016.5346%203.2401%2016.1676C3.2389%2015.6653%203.2394%2015.163%203.2404%2014.6607C3.2396%2014.5166%203.2389%2014.3727%203.2381%2014.2242C3.2525%2011.0522%204.4594%208.3409%206.6529%206.0609C8.8305%204.0392%2011.3598%203.0505%2014.3132%203.0438Z'/%3e%3cpath%20id='leaf'%20transform='translate(1.5%200)'%20fill='%23A87891'%20d='M59.9494%2015.444C60.4185%2015.7255%2060.4185%2015.7255%2060.7%2016.1947C60.7278%2016.6763%2060.7388%2017.1465%2060.737%2017.6282C60.7377%2017.7767%2060.7382%2017.9253%2060.7388%2018.0784C60.7404%2018.5782%2060.7399%2019.0782%2060.7394%2019.5781C60.7401%2019.9356%2060.7409%2020.2932%2060.7419%2020.6507C60.7439%2021.6235%2060.7442%2022.5963%2060.744%2023.5691C60.744%2024.3804%2060.7448%2025.1917%2060.7456%2026.0029C60.7474%2027.9165%2060.7477%2029.83%2060.747%2031.7435C60.7464%2033.7194%2060.7485%2035.6953%2060.752%2037.6711C60.7549%2039.3658%2060.756%2041.0606%2060.7556%2042.7553C60.7554%2043.7682%2060.756%2044.7812%2060.7582%2045.7941C60.7604%2046.7466%2060.7602%2047.699%2060.7582%2048.6514C60.7579%2049.0014%2060.7584%2049.3513%2060.7597%2049.7013C60.7614%2050.1784%2060.7603%2050.6552%2060.7583%2051.1323C60.7595%2051.2714%2060.7607%2051.4106%2060.7619%2051.5538C60.7556%2052.2818%2060.7228%2052.7941%2060.2309%2053.3521C59.7617%2053.5398%2059.7617%2053.5398%2059.1049%2053.5398C58.7545%2053.3397%2058.7545%2053.3397%2058.3777%2053.0589C58.2378%2052.956%2058.0978%2052.853%2057.9536%2052.747C57.8071%2052.637%2057.6606%2052.5271%2057.5098%2052.4138C57.2146%2052.1967%2056.9195%2051.9798%2056.6242%2051.7628C56.4759%2051.6531%2056.3277%2051.5434%2056.1748%2051.4305C55.736%2051.1068%2055.2951%2050.7861%2054.8532%2050.4668C54.7158%2050.3672%2054.5785%2050.2677%2054.4371%2050.1651C54.1784%2049.9806%2053.9173%2049.7993%2053.6534%2049.6219C53.0261%2049.197%2052.6128%2048.9063%2052.349%2048.1914C52.3015%2047.6644%2052.3015%2047.6644%2052.3007%2047.0447C52.2995%2046.8094%2052.2983%2046.5742%2052.2971%2046.3318C52.2977%2046.0716%2052.2983%2045.8114%2052.299%2045.5512C52.2982%2045.2769%2052.2975%2045.0025%2052.2964%2044.7281C52.2944%2043.9833%2052.2947%2043.2385%2052.2955%2042.4936C52.296%2041.872%2052.2953%2041.2503%2052.2946%2040.6286C52.293%2039.1622%2052.2934%2037.6958%2052.2949%2036.2294C52.2965%2034.7161%2052.295%2033.2028%2052.2919%2031.6894C52.2895%2030.3904%2052.2888%2029.0913%2052.2896%2027.7922C52.2901%2027.0162%2052.2899%2026.2403%2052.2879%2025.4644C52.2862%2024.7348%2052.2868%2024.0054%2052.289%2023.2758C52.2895%2023.008%2052.2892%2022.7402%2052.288%2022.4724C52.2865%2022.107%2052.2882%2021.7417%2052.2901%2021.3762C52.2901%2021.1717%2052.2902%2020.9672%2052.2903%2020.7564C52.3529%2020.1945%2052.4726%2019.9197%2052.8182%2019.4788C53.1173%2019.2424%2053.1173%2019.2424%2053.475%2019.0273C54.2436%2018.552%2055.0014%2018.0637%2055.7562%2017.567C55.8736%2017.4905%2055.9909%2017.414%2056.1117%2017.3351C56.6434%2016.9883%2057.1712%2016.6384%2057.6938%2016.2779C57.7746%2016.2226%2057.7746%2016.2226%2058.1842%2015.9425C58.2536%2015.894%2058.2536%2015.894%2058.6046%2015.6482C59.0937%2015.4025%2059.4083%2015.385%2059.9494%2015.444Z'/%3e%3c/g%3e%3c/svg%3e";
+}));
 // crates/gateway-api/admin-ui/src/react/foundry-editor.tsx
 function FoundryIdentityFields({ identity, credentialConfigured = false }) {
 	const [method, setMethod] = (0, import_react$7.useState)(identity?.method || "workload_identity");
@@ -21417,14 +22970,19 @@ var init_foundry_editor = __esmMin((() => {
 	import_jsx_runtime$9 = require_jsx_runtime();
 }));
 // crates/gateway-api/admin-ui/src/react/provider-create.tsx
-function ProviderCreate({ onSave, onClose, restoreFocus }) {
-	const [provider, setProvider] = (0, import_react$6.useState)("litellm");
+function providerName(provider) {
+	return Object.hasOwn(providerCatalog, provider) ? providerCatalog[provider].label : provider;
+}
+function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }) {
+	const [provider, setProvider] = (0, import_react$6.useState)("");
 	const [headerMode, setHeaderMode] = (0, import_react$6.useState)("authorization_bearer");
 	const [busy, setBusy] = (0, import_react$6.useState)(false);
 	const [error, setError] = (0, import_react$6.useState)("");
 	const foundry = provider === "azure-foundry";
+	const native = nativeProviders[provider];
 	const submit = async (event) => {
 		event.preventDefault();
+		if (!provider) return;
 		const data = new FormData(event.currentTarget);
 		const value = (name) => String(data.get(name) || "").trim();
 		const body = {
@@ -21444,9 +23002,11 @@ function ProviderCreate({ onSave, onClose, restoreFocus }) {
 		} else {
 			const secret = String(data.get("credential") || "");
 			if (secret) body.credential = secret;
-			body.credential_header_mode = headerMode;
-			body.credential_header_name = headerMode === "custom_header" ? value("credential_header_name") : null;
-			body.credential_header_value_format = headerMode === "custom_header" ? value("credential_header_value_format") : "raw";
+			if (!native) {
+				body.credential_header_mode = headerMode;
+				body.credential_header_name = headerMode === "custom_header" ? value("credential_header_name") : null;
+				body.credential_header_value_format = headerMode === "custom_header" ? value("credential_header_value_format") : "raw";
+			}
 		}
 		setBusy(true);
 		setError("");
@@ -21461,8 +23021,8 @@ function ProviderCreate({ onSave, onClose, restoreFocus }) {
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Dialog, {
 		layout: "drawer",
-		title: "Create provider",
-		description: "Choose a provider and configure its upstream connection.",
+		title: "Add provider",
+		description: "Choose the upstream you want Gateway to use.",
 		restoreFocus,
 		onClose: () => {
 			if (!busy) onClose();
@@ -21475,119 +23035,148 @@ function ProviderCreate({ onSave, onClose, restoreFocus }) {
 					disabled: busy,
 					className: "grid min-w-0 gap-4",
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
-							className: "editor-section-heading",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("i", {
-								className: "ti ti-server-2",
-								"aria-hidden": "true"
-							}), "Upstream connection"]
-						}),
 						/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
 							label: "Provider",
-							children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(NativeSelect, {
+							children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Select, {
 								value: provider,
-								onChange: (event) => {
-									setProvider(event.target.value);
+								options: providerOptions,
+								placeholder: "Select a provider",
+								disabled: busy,
+								required: true,
+								onValueChange: (value) => {
+									setProvider(value);
+									setHeaderMode("authorization_bearer");
 									setError("");
-								},
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-										value: "litellm",
-										children: "LiteLLM"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-										value: "internal-service",
-										children: "Internal service"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-										value: "azure-foundry",
-										children: "Azure Foundry"
-									})
-								]
+								}
 							})
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
-							label: "Name",
-							children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
-								name: "name",
-								required: true,
-								placeholder: foundry ? "Production Foundry" : "Production gateway"
-							})
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
-							label: foundry ? "Project endpoint" : "Endpoint",
-							help: foundry ? "Copy the project endpoint from Foundry: https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Use the project URL, not an agent or deployment URL." : "The upstream base URL reachable from the gateway.",
-							children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
-								name: "base_url",
-								required: true,
-								type: "url",
-								placeholder: foundry ? "https://account.services.ai.azure.com/api/projects/project" : "http://litellm:4000"
-							})
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("label", {
-							className: "flex items-center gap-2 text-xs text-muted-foreground",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("input", {
-								name: "enabled",
-								type: "checkbox",
-								defaultChecked: true
-							}), "Enabled"]
-						}),
-						foundry ? /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(FoundryIdentityFields, {}) : /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
+						provider && /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
 							className: "grid gap-4",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
 									className: "editor-section-heading",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("i", {
-										className: "ti ti-key",
+										className: "ti ti-server-2",
 										"aria-hidden": "true"
-									}), "Credential routing"]
+									}), "Upstream connection"]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
-									label: "Default credential (optional)",
-									help: "Write-only upstream credential. Leave blank if this provider does not require a shared credential.",
+									label: "Name",
+									children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
+										name: "name",
+										required: true
+									})
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
+									label: foundry ? "Project endpoint" : "Endpoint",
+									help: foundry ? "Copy the project endpoint from Foundry: https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Use the project URL, not an agent or deployment URL." : native ? "Enter the upstream origin. Gateway adds the route path." : "The upstream base URL reachable from the gateway.",
+									children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
+										name: "base_url",
+										required: true,
+										type: "url",
+										defaultValue: native?.endpoint,
+										placeholder: foundry ? "https://account.services.ai.azure.com/api/projects/project" : "https://upstream.example.com"
+									})
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("label", {
+									className: "flex items-center gap-2 text-xs text-muted-foreground",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("input", {
+										name: "enabled",
+										type: "checkbox",
+										defaultChecked: true
+									}), "Enabled"]
+								}),
+								foundry ? /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(FoundryIdentityFields, {}) : native ? /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(import_jsx_runtime$8.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
+									className: "editor-section-heading",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("i", {
+										className: "ti ti-key",
+										"aria-hidden": "true"
+									}), "Authentication"]
+								}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
+									label: "API key",
+									help: native.authentication,
 									children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
 										name: "credential",
 										type: "password",
-										autoComplete: "new-password"
+										autoComplete: "new-password",
+										required: true
 									})
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
-									label: "Credential mode",
-									children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(NativeSelect, {
-										value: headerMode,
-										onChange: (event) => setHeaderMode(event.target.value),
-										children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-											value: "authorization_bearer",
-											children: "Authorization bearer"
-										}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-											value: "custom_header",
-											children: "Custom header"
-										})]
-									})
-								}),
-								headerMode === "custom_header" && /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(import_jsx_runtime$8.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
-									label: "Custom header",
-									children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
-										name: "credential_header_name",
-										required: true,
-										placeholder: "x-litellm-api-key"
-									})
-								}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
-									label: "Header value",
-									help: "Use raw for headers like x-litellm-api-key: credential. Use bearer when the upstream expects Bearer before the credential.",
-									children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(NativeSelect, {
-										name: "credential_header_value_format",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-											value: "raw",
-											children: "Raw credential"
-										}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
-											value: "bearer",
-											children: "Bearer credential"
-										})]
-									})
-								})] })
+								})] }) : /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(import_jsx_runtime$8.Fragment, { children: [
+									/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
+										className: "editor-section-heading",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("i", {
+											className: "ti ti-key",
+											"aria-hidden": "true"
+										}), "Credential routing"]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
+										label: "Default credential (optional)",
+										help: "Write-only upstream credential. Leave blank if this provider does not require a shared credential.",
+										children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
+											name: "credential",
+											type: "password",
+											autoComplete: "new-password"
+										})
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
+										label: "Credential mode",
+										children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(NativeSelect, {
+											value: headerMode,
+											onChange: (event) => setHeaderMode(event.target.value),
+											children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
+												value: "authorization_bearer",
+												children: "Authorization bearer"
+											}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
+												value: "custom_header",
+												children: "Custom header"
+											})]
+										})
+									}),
+									headerMode === "custom_header" && /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(import_jsx_runtime$8.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
+										label: "Custom header",
+										children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Input, {
+											name: "credential_header_name",
+											required: true,
+											placeholder: "x-api-key"
+										})
+									}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Field, {
+										label: "Header value",
+										help: "Choose Bearer credential if the upstream expects the value to start with Bearer.",
+										children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)(NativeSelect, {
+											name: "credential_header_value_format",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
+												value: "raw",
+												children: "Raw credential"
+											}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("option", {
+												value: "bearer",
+												children: "Bearer credential"
+											})]
+										})
+									})] })
+								] })
 							]
-						}, provider)
+						}, provider),
+						provider === "litellm" && onOpenLiteLlmSettings && /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("section", {
+							"aria-label": "Existing LiteLLM routing",
+							className: "grid gap-2 text-sm text-muted-foreground",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("h3", {
+									className: "editor-section-heading",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("i", {
+										className: "ti ti-route",
+										"aria-hidden": "true"
+									}), "Existing LiteLLM routing"]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("p", { children: "Manage Gateway-wide passthrough and credential mappings for a saved or deployment-configured LiteLLM upstream." }),
+								/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Button, {
+									onClick: () => {
+										onClose();
+										onOpenLiteLlmSettings();
+									},
+									children: "Open LiteLLM routing"
+								}) })
+							]
+						})
 					]
 				}),
 				error && /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("p", {
@@ -21597,11 +23186,11 @@ function ProviderCreate({ onSave, onClose, restoreFocus }) {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("div", {
 					className: "editor-form-actions",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Button, {
+					children: [provider && /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Button, {
 						type: "submit",
 						variant: "default",
 						disabled: busy,
-						children: busy ? "Creating…" : "Create provider"
+						children: busy ? "Saving…" : "Save provider"
 					}), /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)(Button, {
 						disabled: busy,
 						onClick: onClose,
@@ -21627,13 +23216,73 @@ function mountProviderCreate(props) {
 	}));
 	return close;
 }
-var import_react$6, import_client$7, import_jsx_runtime$8;
+var import_react$6, import_client$7, import_jsx_runtime$8, providerCatalog, providerOptions, nativeProviders;
 var init_provider_create = __esmMin((() => {
 	import_react$6 = /* @__PURE__ */ __toESM(require_react(), 1);
 	import_client$7 = require_client();
+	init_openai_light();
+	init_openai_dark();
+	init_anthropic_light();
+	init_anthropic_dark();
+	init_azure_foundry();
+	init_litellm();
+	init_mark_small_light();
+	init_mark_small_dark();
 	init_ui();
 	init_foundry_editor();
 	import_jsx_runtime$8 = require_jsx_runtime();
+	providerCatalog = {
+		"openai-compatible": {
+			label: "OpenAI",
+			light: openai_light_default,
+			dark: openai_dark_default
+		},
+		anthropic: {
+			label: "Anthropic",
+			light: anthropic_light_default,
+			dark: anthropic_dark_default
+		},
+		"azure-foundry": {
+			label: "Azure Foundry",
+			light: azure_foundry_default
+		},
+		litellm: {
+			label: "LiteLLM",
+			light: litellm_default
+		},
+		"internal-service": {
+			label: "Internal service",
+			light: mark_small_light_default,
+			dark: mark_small_dark_default
+		}
+	};
+	providerOptions = Object.entries(providerCatalog).map(([value, { label, light, dark }]) => ({
+		value,
+		label,
+		icon: /* @__PURE__ */ (0, import_jsx_runtime$8.jsxs)("span", {
+			className: "provider-mark",
+			"aria-hidden": "true",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("img", {
+				src: light,
+				alt: "",
+				className: dark ? "provider-mark-light" : void 0
+			}), dark && /* @__PURE__ */ (0, import_jsx_runtime$8.jsx)("img", {
+				src: dark,
+				alt: "",
+				className: "provider-mark-dark"
+			})]
+		})
+	}));
+	nativeProviders = {
+		"openai-compatible": {
+			endpoint: "https://api.openai.com",
+			authentication: "Gateway sends the key as an Authorization bearer."
+		},
+		anthropic: {
+			endpoint: "https://api.anthropic.com",
+			authentication: "Gateway sends the key in the x-api-key header."
+		}
+	};
 }));
 // crates/gateway-api/admin-ui/src/react/foundry-check.tsx
 function FoundryCheck({ name, onCheck, onClose, restoreFocus }) {
@@ -21757,7 +23406,7 @@ var init_foundry_check = __esmMin((() => {
 // crates/gateway-api/admin-ui/src/react/route-configuration.tsx
 function mountRouteConfiguration(form, openDrawer) {
 	const route = form.closest("tr")?.querySelector("code")?.textContent || form.dataset.routeId || form.dataset.serviceName || "Route";
-	const mode = form.querySelector("[name=\"mode\"]")?.selectedOptions[0]?.textContent;
+	const mode = form.dataset.nativeUpstream === "true" ? "Native upstream" : form.querySelector("[name=\"mode\"]")?.selectedOptions[0]?.textContent;
 	const placeholder = document.createElement("div");
 	placeholder.hidden = true;
 	const host = document.createElement("div");
@@ -24924,62 +26573,6 @@ function projectCatalogInsights(projects, services) {
 		caption: "Projects in the current scope. Service links govern project-owned keys; they do not measure traffic."
 	};
 }
-function providerCatalogInsights(providers, mappings, passthrough) {
-	const configuredMappings = (scope) => {
-		const scoped = mappings.filter((mapping) => mapping.scope === scope);
-		return scoped.some((mapping) => typeof mapping.enabled !== "boolean" || mapping.enabled && typeof mapping.credential_configured !== "boolean") ? null : scoped.filter((mapping) => mapping.enabled && mapping.credential_configured).length;
-	};
-	const classified = providers.map((provider) => ({
-		enabled: provider.enabled,
-		credential: catalogCredentialState(provider).configured
-	}));
-	return {
-		items: [
-			{
-				label: "Key credential mappings",
-				value: configuredMappings("key"),
-				icon: "key",
-				detail: "Enabled mappings with a stored credential"
-			},
-			{
-				label: "Project credential mappings",
-				value: configuredMappings("project"),
-				icon: "folder",
-				detail: "Enabled mappings with a stored credential"
-			},
-			{
-				label: "Wildcard ingress",
-				value: passthrough?.enabled === true ? "Enabled" : passthrough?.enabled === false ? "Disabled" : null,
-				icon: "arrows-split",
-				tone: passthrough?.enabled === true ? "warn" : "neutral",
-				detail: passthrough?.enabled === true ? passthrough.authentication_mode === "litellm_bearer" ? "Caller LiteLLM key · allowlists still apply" : "Gateway authentication · allowlists still apply" : "Fallback forwarding configuration"
-			}
-		],
-		distribution: providers.length ? [
-			{
-				label: "Enabled · auth configured",
-				value: classified.filter((row) => row.enabled === true && row.credential === true).length,
-				tone: "good"
-			},
-			{
-				label: "Enabled · credential missing",
-				value: classified.filter((row) => row.enabled === true && row.credential === false).length,
-				tone: "bad"
-			},
-			{
-				label: "Disabled",
-				value: classified.filter((row) => row.enabled === false).length,
-				tone: "bad"
-			},
-			{
-				label: "Configuration unknown",
-				value: classified.filter((row) => typeof row.enabled !== "boolean" || row.enabled === true && row.credential === null).length,
-				tone: "neutral"
-			}
-		] : [],
-		caption: "Saved provider setup. Azure identity configuration and stored credentials do not confirm a working connection."
-	};
-}
 function serviceCatalogInsights(services, projects) {
 	const linkedNames = new Set(projects.flatMap((project) => Array.isArray(project.service_names) ? project.service_names : []));
 	const transport = services.map(catalogServiceTransport);
@@ -25040,8 +26633,30 @@ function serviceCatalogInsights(services, projects) {
 		caption: "Saved registration sync state, independent of upstream health and enabled state."
 	};
 }
-function routeCatalogInsights(openaiRoutes, anthropicRoutes, services, identities) {
-	const canonical = [...openaiRoutes, ...anthropicRoutes];
+function groupProviderRoutes({ openai_routes, anthropic_routes, upstreams }, identities) {
+	const canonicalPaths = new Set([...openai_routes, ...anthropic_routes].map((row) => row.route));
+	const aliases = identities.filter((row) => !canonicalPaths.has(row.route));
+	const providerAliases = /* @__PURE__ */ new Set(["/providers/openai/*", "/litellm/*"]);
+	return {
+		groups: [
+			"openai-compatible",
+			"anthropic",
+			"litellm"
+		].map((provider) => ({
+			provider,
+			openai: openai_routes.filter((row) => upstreams[row.route] === provider),
+			anthropic: anthropic_routes.filter((row) => upstreams[row.route] === provider),
+			aliases: aliases.filter((row) => upstreams[row.route] === provider)
+		})).filter((group) => group.openai.length || group.anthropic.length || group.aliases.length),
+		additionalIdentities: aliases.filter((row) => !providerAliases.has(row.route))
+	};
+}
+function routeCatalogInsights(groups, services, identities) {
+	const canonical = groups.flatMap((group) => [...group.openai, ...group.anthropic].map((row) => group.provider === "litellm" ? row : {
+		...row,
+		mode: "managed_by_gateway",
+		inherits_wildcard: false
+	}));
 	const transport = services.map(catalogServiceTransport);
 	return {
 		items: [
@@ -25091,7 +26706,7 @@ function routeCatalogInsights(openaiRoutes, anthropicRoutes, services, identitie
 				tone: "neutral"
 			}
 		] : [],
-		caption: "Canonical OpenAI-compatible and Anthropic route settings. Aliases share their canonical policy.",
+		caption: "Forwarding modes for routes with a configured upstream.",
 		steps: [
 			{
 				label: "Control plane",
@@ -25102,15 +26717,15 @@ function routeCatalogInsights(openaiRoutes, anthropicRoutes, services, identitie
 				icon: "apps",
 				value: services.length
 			},
-			{
+			...canonical.length ? [{
 				label: "Canonical APIs",
 				icon: "route",
 				value: canonical.length
-			},
-			{
-				label: "LiteLLM fallback",
+			}] : [],
+			...groups.some((group) => group.provider === "litellm") ? [{
+				label: "LiteLLM wildcard if allowed",
 				icon: "arrows-split"
-			}
+			}] : []
 		]
 	};
 }
@@ -39267,7 +40882,7 @@ var init_view_meta = __esmMin((() => {
 		providers: {
 			title: "Providers",
 			domain: "Discover",
-			summary: "Review provider connections and authentication coverage."
+			summary: "Manage upstream connections for your gateway."
 		},
 		services: {
 			title: "Services",
@@ -39277,7 +40892,7 @@ var init_view_meta = __esmMin((() => {
 		routes: {
 			title: "Routes",
 			domain: "Discover",
-			summary: "Understand route families, forwarding modes, and service exposure."
+			summary: "Manage registered service routes and routes backed by a provider."
 		},
 		projects: {
 			title: "Projects",
@@ -40988,83 +42603,123 @@ async function openFoundryEditor(kind, record, trigger) {
 }
 async function providers() {
 	const renderId = ++renderGeneration;
-	const loaded = await Promise.all([
-		api("/admin-ui/admin/providers"),
-		api("/admin-ui/admin/providers/litellm-credentials"),
-		api("/admin-ui/admin/providers/litellm-passthrough"),
-		api("/admin-ui/admin/keys"),
-		api("/admin-ui/admin/projects")
-	]);
+	const rows = await api("/admin-ui/admin/providers");
 	if (renderId !== renderGeneration) return;
-	[state.providers, state.litellmCredentialMappings, state.litellmPassthroughSettings, state.keys, state.projects] = loaded;
-	if (renderId !== renderGeneration) return;
-	const insights = providerCatalogInsights(state.providers, state.litellmCredentialMappings, state.litellmPassthroughSettings);
-	content.innerHTML = `
-    <section class="page-insights" aria-label="Provider authentication coverage">
-      <div class="page-insights-grid">
-        ${insightStrip(insights.items, { label: "Credential routing" })}
-        ${distributionBars("Provider setup", insights.distribution, {
-		caption: insights.caption,
-		empty: "No provider connections registered."
-	})}
+	state.providers = rows;
+	content.innerHTML = panel("Provider connections", rows.length ? providerTable(rows) : emptyState("No saved providers. Choose Add provider to connect an upstream."), rows.length ? `${rows.length} total` : "");
+	content.querySelectorAll("[data-provider-settings]").forEach((button) => {
+		button.addEventListener("click", handleAsync(() => {
+			const row = state.providers.find((item) => item.id === button.dataset.providerSettings);
+			if (row) return openProviderSettings(row, button);
+		}));
+	});
+	organizeView("providers");
+	const actions = document.querySelector("#page-actions");
+	const routesButton = document.createElement("button");
+	routesButton.type = "button";
+	routesButton.textContent = "Open Routes";
+	routesButton.addEventListener("click", () => navigateToView("routes"));
+	const addButton = document.createElement("button");
+	addButton.type = "button";
+	addButton.className = "primary";
+	addButton.textContent = "Add provider";
+	addButton.addEventListener("click", () => mountProviderCreate({
+		restoreFocus: addButton,
+		onSave: createProvider,
+		onOpenLiteLlmSettings: () => openLiteLlmSettings(addButton)
+	}));
+	actions.append(routesButton, addButton);
+}
+function openProviderSettings(row, trigger) {
+	const body = document.createElement("div");
+	const foundry = row.provider === "azure-foundry";
+	const litellm = row.provider === "litellm";
+	const inference = litellm || isNativeProvider(row.provider);
+	body.innerHTML = `
+    <section class="panel">
+      <div class="panel-heading"><h3>Connection</h3><span class="subtle">${esc(providerName(row.provider))}</span></div>
+      ${foundry ? `<p><code>${esc(row.base_url)}</code></p><div class="actions">
+        <button type="button" data-foundry-provider>Configure Azure identity</button>
+        <button type="button" data-foundry-check>Verify connection</button>
+      </div>` : providerAuthSettingsForm(row)}
+    </section>
+    <section class="panel">
+      <div class="panel-heading"><h3>Routing</h3></div>
+      <p class="field-hint">${litellm ? "Manage Gateway-wide LiteLLM passthrough and credential mappings, or edit canonical route settings." : inference ? "Review the inference routes for this upstream." : "Configure routes for this upstream through registered services."}</p>
+      <div class="actions">
+        ${litellm ? "<button type=\"button\" data-open-litellm-settings>Open LiteLLM routing</button>" : ""}
+        <button type="button" data-open-provider-routes>${inference ? "Open Routes" : "Open Services"}</button>
       </div>
     </section>
     <section class="panel">
-      <div class="panel-heading"><h3>Provider configuration</h3><span class="subtle">${state.providers.length} total</span></div>
-      ${providerTable(state.providers)}
-    </section>
-    <section class="panel">
-      <div class="panel-heading"><h3>LiteLLM credential mappings</h3><span class="subtle">${state.litellmCredentialMappings.length} total</span></div>
-      ${litellmCredentialMappingTable(state.litellmCredentialMappings)}
-      <details class="catalog-disclosure"><summary><i class="ti ti-key" aria-hidden="true"></i> Create or replace a credential mapping</summary>
-      <form id="litellm-credential-form" class="form-grid">
-        <label>Scope<select name="scope" data-litellm-mapping-scope>${option("key", "key")}${option("project", "")}</select></label>
-        <label>Key<select name="key_target_id" data-litellm-key-target>${keyOptions()}</select></label>
-        <label>Project<select name="project_target_id" data-litellm-project-target>${projectOptions()}</select></label>
-        <label>LiteLLM virtual key<input name="credential" type="password" autocomplete="new-password" required></label>
-        <label class="check"><input name="enabled" type="checkbox" checked> Enabled</label>
-        <div class="form-actions"><button class="primary">Save mapping</button></div>
-      </form>
-      </details>
-    </section>
-    <section class="panel">
-      <div class="panel-heading"><h3>LiteLLM passthrough</h3><span class="subtle">single ingress mode</span></div>
-      <details class="catalog-disclosure"><summary><i class="ti ti-arrows-split" aria-hidden="true"></i> Configure wildcard ingress</summary>${litellmPassthroughForm(state.litellmPassthroughSettings)}</details>
-    </section>
-  `;
-	document.querySelectorAll("[data-foundry-provider]").forEach((button) => button.addEventListener("click", handleAsync(() => openFoundryEditor("provider", state.providers.find((p) => p.id === button.dataset.foundryProvider), button))));
-	document.querySelectorAll("[data-foundry-check]").forEach((button) => button.addEventListener("click", () => {
-		const provider = state.providers.find((p) => p.id === button.dataset.foundryCheck);
+      <div class="panel-heading"><h3>Connection status</h3></div>
+      <div class="actions">
+        <button type="button" data-provider-action="${row.enabled ? "disable" : "enable"}" data-provider-id="${attr(row.id)}" aria-label="${row.enabled ? "Disable" : "Enable"} provider ${attr(row.name)}">${row.enabled ? "Disable" : "Enable"}</button>
+        <button type="button" class="danger" data-provider-action="delete" data-provider-id="${attr(row.id)}" aria-label="Delete provider ${attr(row.name)}">Delete</button>
+      </div>
+    </section>`;
+	const close = showContentDrawer(row.name, body, void 0, trigger);
+	body.querySelector("[data-foundry-provider]")?.addEventListener("click", handleAsync(() => {
+		close();
+		return openFoundryEditor("provider", row, trigger);
+	}));
+	body.querySelector("[data-foundry-check]")?.addEventListener("click", () => {
+		close();
 		mountFoundryCheck({
-			name: provider.name,
-			restoreFocus: button,
-			onCheck: () => api(`/admin-ui/admin/providers/${provider.id}/verify-connection`, { method: "POST" })
+			name: row.name,
+			restoreFocus: trigger,
+			onCheck: () => api(`/admin-ui/admin/providers/${encodeURIComponent(row.id)}/verify-connection`, { method: "POST" })
 		});
-	}));
-	document.querySelector("#litellm-credential-form").addEventListener("submit", handleAsync(saveLiteLlmCredentialMapping));
-	document.querySelector("#litellm-passthrough-form").addEventListener("submit", handleAsync(saveLiteLlmPassthroughSettings));
-	document.querySelector("[data-litellm-mapping-scope]").addEventListener("change", updateLiteLlmMappingTargetVisibility);
-	updateLiteLlmMappingTargetVisibility();
-	document.querySelectorAll("[data-provider-action]").forEach((button) => {
-		button.addEventListener("click", handleAsync(providerAction));
 	});
-	document.querySelectorAll("[data-provider-config-form]").forEach((form) => {
-		form.addEventListener("submit", handleAsync(updateProviderAuthSettings));
+	body.querySelector("[data-open-provider-routes]").addEventListener("click", () => navigateToView(inference ? "routes" : "services"));
+	body.querySelector("[data-open-litellm-settings]")?.addEventListener("click", async () => {
+		if (hasDirtyForms() && !await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits.")) return;
+		await openLiteLlmSettings(trigger);
 	});
-	document.querySelectorAll("[data-litellm-mapping-action]").forEach((button) => {
-		button.addEventListener("click", handleAsync(liteLlmCredentialMappingAction));
-	});
-	organizeView("providers");
-	content.prepend(content.querySelector(".page-insights"));
-	const createButton = document.createElement("button");
-	createButton.type = "button";
-	createButton.className = "primary";
-	createButton.textContent = "Create provider";
-	createButton.addEventListener("click", () => mountProviderCreate({
-		restoreFocus: createButton,
-		onSave: createProvider
-	}));
-	document.querySelector("#page-actions").appendChild(createButton);
+	body.querySelector("[data-provider-config-form]")?.addEventListener("submit", handleAsync(updateProviderAuthSettings));
+	body.querySelectorAll("[data-provider-action]").forEach((button) => button.addEventListener("click", handleAsync(providerAction)));
+}
+async function openLiteLlmSettings(trigger) {
+	const body = document.createElement("div");
+	body.innerHTML = "<p role=\"status\">Loading LiteLLM routing…</p>";
+	const controller = new AbortController();
+	showContentDrawer("LiteLLM routing", body, () => controller.abort(), trigger);
+	try {
+		const [settings, mappings, keys, projects] = await Promise.all([
+			"/admin-ui/admin/providers/litellm-passthrough",
+			"/admin-ui/admin/providers/litellm-credentials",
+			"/admin-ui/admin/keys",
+			"/admin-ui/admin/projects"
+		].map((path) => api(path, { signal: controller.signal })));
+		if (controller.signal.aborted) return;
+		state.keys = keys;
+		state.projects = projects;
+		body.innerHTML = `
+      <p class="field-hint">These settings apply Gateway-wide to traffic routed through LiteLLM.</p>
+      <details class="catalog-disclosure" open>
+        <summary><i class="ti ti-arrows-split" aria-hidden="true"></i> Wildcard passthrough</summary>
+        ${litellmPassthroughForm(settings)}
+      </details>
+      <details class="catalog-disclosure">
+        <summary><i class="ti ti-key" aria-hidden="true"></i> Credential mappings</summary>
+        ${litellmCredentialMappingTable(mappings)}
+        <form id="litellm-credential-form" class="form-grid">
+          <label>Scope<select name="scope" data-litellm-mapping-scope>${option("key", "key")}${option("project", "")}</select></label>
+          <label>Key<select name="key_target_id" data-litellm-key-target>${keyOptions()}</select></label>
+          <label>Project<select name="project_target_id" data-litellm-project-target>${projectOptions()}</select></label>
+          <label>LiteLLM virtual key<input name="credential" type="password" autocomplete="new-password" required></label>
+          <label class="check"><input name="enabled" type="checkbox" checked> Enabled</label>
+          <div class="form-actions"><button class="primary">Save mapping</button></div>
+        </form>
+      </details>`;
+		body.querySelector("#litellm-credential-form").addEventListener("submit", handleAsync(saveLiteLlmCredentialMapping));
+		body.querySelector("#litellm-passthrough-form").addEventListener("submit", handleAsync(saveLiteLlmPassthroughSettings));
+		body.querySelector("[data-litellm-mapping-scope]").addEventListener("change", updateLiteLlmMappingTargetVisibility);
+		updateLiteLlmMappingTargetVisibility();
+		body.querySelectorAll("[data-litellm-mapping-action]").forEach((button) => button.addEventListener("click", handleAsync(liteLlmCredentialMappingAction)));
+	} catch (error) {
+		if (!controller.signal.aborted) body.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+	}
 }
 function litellmPassthroughForm(settings) {
 	const current = settings || {};
@@ -41103,42 +42758,43 @@ function litellmPassthroughForm(settings) {
 }
 function providerTable(rows) {
 	return table([
+		"Connection",
 		"Provider",
 		"Endpoint",
 		"State",
 		"Credential",
-		"Authentication",
-		"Updated",
 		"Actions"
-	], rows.map((row) => [
-		`<strong><i class="ti ti-cloud" aria-hidden="true"></i> ${esc(row.name)}</strong><div class="subtle">${esc(row.provider)}</div>`,
-		`<code>${esc(row.base_url)}</code>`,
-		badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
-		badge(catalogCredentialState(row).label, catalogCredentialState(row).tone),
-		row.provider === "litellm" ? `<details class="catalog-disclosure"><summary><i class="ti ti-shield-lock" aria-hidden="true"></i> Credential settings</summary>${providerAuthSettingsForm(row)}</details>` : providerAuthSettingsForm(row),
-		time(row.updated_at),
-		`<div class="actions">
-        <button data-provider-action="${row.enabled ? "disable" : "enable"}" data-provider-id="${attr(row.id)}" aria-label="${row.enabled ? "Disable" : "Enable"} provider ${attr(row.name)}">${row.enabled ? "Disable" : "Enable"}</button>
-        <button class="danger" data-provider-action="delete" data-provider-id="${attr(row.id)}" aria-label="Delete provider ${attr(row.name)}">Delete</button>
-      </div>`
-	]));
+	], rows.map((row) => {
+		const credential = catalogCredentialState(row);
+		return [
+			`<strong><i class="ti ti-cloud" aria-hidden="true"></i> ${esc(row.name)}</strong>`,
+			esc(providerName(row.provider)),
+			`<code>${esc(row.base_url)}</code>`,
+			badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
+			badge(credential.label, credential.tone),
+			`<button type="button" data-provider-settings="${attr(row.id)}" aria-label="Configure ${attr(row.name)}">Configure</button>`
+		];
+	}));
+}
+function isNativeProvider(provider) {
+	return provider === "openai-compatible" || provider === "anthropic";
 }
 function providerAuthSettingsForm(row) {
-	if (row.provider === "azure-foundry") return `<div class="actions"><button type="button" data-foundry-provider="${attr(row.id)}">Configure Azure identity</button><button type="button" data-foundry-check="${attr(row.id)}">Verify connection</button></div>`;
-	if (row.provider !== "litellm") return "<span class=\"subtle\">not applicable</span>";
-	return `<form class="inline-form" data-provider-config-form data-provider-id="${attr(row.id)}" aria-label="Authentication settings for provider ${attr(row.name)}">
-    <label>Credential mode<select name="credential_header_mode">
-      ${option("authorization_bearer", row.credential_header_mode || "authorization_bearer")}
-      ${option("custom_header", row.credential_header_mode || "")}
+	const native = isNativeProvider(row.provider);
+	return `<form class="form-grid" data-provider-config-form data-provider-id="${attr(row.id)}" aria-label="Connection settings for ${attr(row.name)}">
+    <label>Name<input name="name" value="${attr(row.name)}" required></label>
+    <label>Endpoint<input name="base_url" type="url" value="${attr(row.base_url)}" required></label>
+    ${native ? `<p class="field-hint wide-field">${row.provider === "anthropic" ? "Gateway sends the API key in the x-api-key header." : "Gateway sends the API key as an Authorization bearer."}</p>` : `<label>Credential mode<select name="credential_header_mode">
+      ${option("authorization_bearer", row.credential_header_mode || "authorization_bearer", "Authorization bearer")}
+      ${option("custom_header", row.credential_header_mode || "", "Custom header")}
     </select></label>
-    <label>Custom header<input name="credential_header_name" placeholder="x-litellm-api-key" value="${attr(row.credential_header_name || "")}"></label>
+    <label>Custom header<input name="credential_header_name" placeholder="x-api-key" value="${attr(row.credential_header_name || "")}"></label>
     <label>Header value<select name="credential_header_value_format">
-      ${option("raw", row.credential_header_value_format || "raw")}
-      ${option("bearer", row.credential_header_value_format || "")}
-    </select></label>
-    <label>Replace credential<input name="credential" type="password" autocomplete="new-password" placeholder="Leave blank to keep current credential"></label>
-    <button type="submit" aria-label="Update authentication for provider ${attr(row.name)}">Update</button>
-    <span class="subtle">x-litellm-key usually needs bearer.</span>
+      ${option("raw", row.credential_header_value_format || "raw", "Raw credential")}
+      ${option("bearer", row.credential_header_value_format || "", "Bearer credential")}
+    </select></label>`}
+    <label>${native ? "Replace API key" : "Replace credential"}<input name="credential" type="password" autocomplete="new-password" placeholder="Leave blank to keep current credential"></label>
+    <div class="form-actions"><button type="submit" class="primary">Save connection</button></div>
   </form>`;
 }
 function litellmCredentialMappingTable(rows) {
@@ -41176,17 +42832,21 @@ async function updateProviderAuthSettings(event) {
 	const form = new FormData(formElement);
 	const credentialHeaderMode = form.get("credential_header_mode");
 	const body = {
-		credential_header_mode: credentialHeaderMode,
-		credential_header_name: credentialHeaderMode === "custom_header" ? nullableString(form.get("credential_header_name")) : null,
-		credential_header_value_format: form.get("credential_header_value_format")
+		name: form.get("name"),
+		base_url: form.get("base_url")
 	};
+	if (credentialHeaderMode) {
+		body.credential_header_mode = credentialHeaderMode;
+		body.credential_header_name = credentialHeaderMode === "custom_header" ? nullableString(form.get("credential_header_name")) : null;
+		body.credential_header_value_format = form.get("credential_header_value_format");
+	}
 	const credential = blankToUndefined(form.get("credential"));
 	if (credential) body.credential = credential;
 	await api(`/admin-ui/admin/providers/${providerId}`, {
 		method: "PATCH",
 		body: JSON.stringify(body)
 	});
-	setNotice("Provider auth settings updated.", "success");
+	setNotice("Provider connection updated.", "success");
 	await providers();
 }
 async function providerAction(event) {
@@ -41256,60 +42916,32 @@ function updateLiteLlmMappingTargetVisibility() {
 }
 async function routes() {
 	const renderId = ++renderGeneration;
-	const loaded = await Promise.all([
-		api("/admin-ui/admin/openai-routes"),
-		api("/admin-ui/admin/anthropic-routes"),
+	const [inventory, services, identities] = await Promise.all([
+		api("/admin-ui/admin/provider-routes"),
 		api("/admin-ui/admin/services"),
 		api("/admin-ui/admin/route-identities")
 	]);
 	if (renderId !== renderGeneration) return;
-	[state.openaiRoutes, state.anthropicRoutes, state.services, state.routeIdentities] = loaded;
-	if (renderId !== renderGeneration) return;
-	const insights = routeCatalogInsights(state.openaiRoutes, state.anthropicRoutes, state.services, state.routeIdentities);
+	state.services = services;
+	state.routeIdentities = identities;
+	const { groups, additionalIdentities } = groupProviderRoutes(inventory, identities);
+	const litellmConfigured = inventory.upstreams["/litellm/*"] === "litellm";
+	const insights = routeCatalogInsights(groups, services, identities.filter((row) => inventory.upstreams[row.route] || additionalIdentities.includes(row)));
 	content.innerHTML = `
     <section class="page-insights" aria-label="Route configuration and precedence">
       <div class="page-insights-grid">
         ${insightStrip(insights.items, { label: "Routing configuration" })}
-        ${distributionBars("Canonical forwarding modes", insights.distribution, {
-		caption: insights.caption,
-		empty: "No canonical route settings loaded."
-	})}
+        ${insights.distribution.length ? distributionBars("Forwarding modes", insights.distribution, { caption: insights.caption }) : ""}
       </div>
-      ${flowSummary("Route precedence", insights.steps, "Control-plane routes are reserved. LiteLLM fallback applies only when configured and allowed.")}
+      ${flowSummary("Route precedence", insights.steps, "Requests are matched in this order.")}
     </section>
-    <section class="panel"><div class="panel-heading"><h3>Additional endpoint identity</h3></div>
-      <p class="field-hint">Per-endpoint requirements. Registered services use their own saved identity settings.</p>
-      ${table([
-		"Route",
-		"Protocol",
-		"Identity",
-		"Actions"
-	], state.routeIdentities.filter((row) => ![...state.openaiRoutes, ...state.anthropicRoutes].some((item) => item.route === row.route)).map((row) => [
-		`<code>${esc(row.route)}</code>`,
-		row.access?.websocket ? "<span class=\"badge\">HTTP + WS</span><div class=\"subtle\">Caller-owned LiteLLM keys only</div>" : "<span class=\"badge\">HTTP</span>",
-		endpointIdentityBadge(row.access),
-		routeIdentityButton(row.route)
-	]))}
-    </section>
-    <section class="panel">
-      <div class="panel-heading">
-        <h3>${routeFamilyLogo("openai")} OpenAI-compatible and rerank routes</h3>
-        <span class="subtle">${state.openaiRoutes.length} total</span>
-      </div>
-      ${providerRouteTable(state.openaiRoutes, "openai")}
-    </section>
-    <section class="panel">
-      <div class="panel-heading">
-        <h3>${routeFamilyLogo("anthropic")} Anthropic Claude routes</h3>
-        <span class="subtle">${state.anthropicRoutes.length} total</span>
-      </div>
-      ${providerRouteTable(state.anthropicRoutes, "anthropic")}
-    </section>
-    <section class="panel">
-      <div class="panel-heading"><h3>Registered service routes</h3><span class="subtle">${state.services.length} total</span></div>
-      ${serviceRouteTable(state.services)}
-    </section>
+    ${panel("Registered service routes", serviceRouteTable(services), `${services.length} total`)}
+    ${groups.length ? groups.map((group) => providerRoutePanel(group, litellmConfigured)).join("") : panel("Provider routes", `
+      ${emptyState("Connect a provider to configure its inference routes.")}
+      <div class="actions"><button type="button" data-open-route-providers>Open Providers</button></div>`)}
+    ${additionalIdentities.length ? panel("Additional endpoint identity", `<p class="field-hint">Per-endpoint requirements. Registered services use their own saved identity settings.</p>${routeIdentityTable(additionalIdentities)}`) : ""}
   `;
+	content.querySelector("[data-open-route-providers]")?.addEventListener("click", () => navigateToView("providers"));
 	document.querySelectorAll("[data-openai-route-action]").forEach((button) => {
 		button.addEventListener("click", handleAsync(openaiRouteAction));
 	});
@@ -41329,14 +42961,32 @@ async function routes() {
 	organizeView("routes");
 	content.prepend(content.querySelector(".page-insights"));
 }
-function routeFamilyLogo(family) {
-	const label = family === "anthropic" ? "A" : "OA";
-	const title = family === "anthropic" ? "Anthropic" : "OpenAI";
-	return `<span class="route-logo ${family}" title="${title}" aria-label="${title}">${label}</span>`;
+function providerRoutePanel(group, litellmConfigured) {
+	const { provider, openai, anthropic, aliases } = group;
+	const shared = openai.length && anthropic.length;
+	return panel(`${providerName(provider)} routes`, `
+    ${openai.length ? `${shared ? "<h4>OpenAI-compatible and rerank</h4>" : ""}${providerRouteTable(openai, "openai", provider, litellmConfigured)}` : ""}
+    ${anthropic.length ? `${shared ? "<h4>Anthropic-compatible</h4>" : ""}${providerRouteTable(anthropic, "anthropic", provider)}` : ""}
+    ${aliases.length ? `<h4>Additional endpoints</h4>${routeIdentityTable(aliases)}` : ""}
+  `, `${openai.length + anthropic.length + aliases.length} total`);
 }
-function providerRouteTable(rows, family) {
+function routeIdentityTable(rows) {
+	return table([
+		"Route",
+		"Protocol",
+		"Identity",
+		"Actions"
+	], rows.map((row) => [
+		`<code>${esc(row.route)}</code>`,
+		row.access?.websocket ? "<span class=\"badge\">HTTP + WS</span>" : "<span class=\"badge\">HTTP</span>",
+		endpointIdentityBadge(row.access),
+		routeIdentityButton(row.route)
+	]));
+}
+function providerRouteTable(rows, family, provider = "litellm", litellmConfigured = false) {
 	const actionAttr = family === "anthropic" ? "data-anthropic-route-action" : "data-openai-route-action";
 	const modeForm = family === "anthropic" ? anthropicRouteModeForm : openaiRouteModeForm;
+	const native = provider !== "litellm";
 	return table([
 		"Route",
 		"Protocol",
@@ -41345,30 +42995,33 @@ function providerRouteTable(rows, family) {
 		"Configuration",
 		"Updated",
 		"Actions"
-	], rows.map((row) => [
-		`<strong><i class="ti ti-route" aria-hidden="true"></i> ${esc(row.route_id)}</strong><div class="subtle"><code>${esc(row.route)}</code></div>`,
-		row.route === "/v1/responses" && row.mode === "direct_litellm_passthrough" && state.routeIdentities.some((setting) => setting.route === row.route && setting.access?.websocket) ? "<span class=\"badge\">HTTP + WS</span><div class=\"subtle\">Caller-owned LiteLLM keys only</div>" : "<span class=\"badge\">HTTP</span>",
-		routeIdentityControl(row.route),
-		row.inherits_wildcard ? badge("Uses wildcard settings") : badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
-		modeForm(row),
-		time(row.updated_at),
-		`<div class="actions">
-        <button ${actionAttr}="${row.enabled ? "disable" : "enable"}" data-route-id="${attr(row.route_id)}"${row.inherits_wildcard ? " data-inherits-wildcard" : ""} aria-label="${row.enabled ? "Disable" : "Enable"} route ${attr(row.route)}">${row.enabled ? "Disable" : "Enable"}</button>
-      </div>`
-	]));
+	], rows.map((row) => {
+		const liteLlmSocket = row.route === "/v1/responses" && (!native || litellmConfigured);
+		return [
+			`<strong><i class="ti ti-route" aria-hidden="true"></i> ${esc(row.route_id)}</strong><div class="subtle"><code>${esc(row.route)}</code></div>`,
+			liteLlmSocket && row.mode === "direct_litellm_passthrough" && state.routeIdentities.some((setting) => setting.route === row.route && setting.access?.websocket) ? "<span class=\"badge\">HTTP + WS</span><div class=\"subtle\">WebSocket uses caller-owned LiteLLM keys</div>" : "<span class=\"badge\">HTTP</span>",
+			routeIdentityControl(row.route),
+			row.inherits_wildcard && provider === "litellm" ? badge("Uses wildcard settings") : badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
+			modeForm(row, native, liteLlmSocket),
+			time(row.updated_at),
+			`<div class="actions">
+          <button ${actionAttr}="${row.enabled ? "disable" : "enable"}" data-route-id="${attr(row.route_id)}"${row.inherits_wildcard ? " data-inherits-wildcard" : ""} aria-label="${row.enabled ? "Disable" : "Enable"} route ${attr(row.route)}">${row.enabled ? "Disable" : "Enable"}</button>
+        </div>`
+		];
+	}));
 }
-function openaiRouteModeForm(row) {
-	return routeConfigForm(row, "data-openai-route-mode-form");
+function openaiRouteModeForm(row, native, liteLlmSocket) {
+	return routeConfigForm(row, "data-openai-route-mode-form", native, liteLlmSocket);
 }
-function anthropicRouteModeForm(row) {
-	return routeConfigForm(row, "data-anthropic-route-mode-form");
+function anthropicRouteModeForm(row, native) {
+	return routeConfigForm(row, "data-anthropic-route-mode-form", native);
 }
-function routeConfigForm(row, dataAttrName) {
-	return `<form class="inline-form route-config-form" ${dataAttrName} data-route-id="${attr(row.route_id)}">
-    <label class="route-config-field">Mode<select name="mode">
+function routeConfigForm(row, dataAttrName, native = false, liteLlmSocket = false) {
+	return `<form class="inline-form route-config-form" ${dataAttrName} data-route-id="${attr(row.route_id)}"${native ? " data-native-upstream=\"true\"" : ""}>
+    ${native && !liteLlmSocket ? "" : `<label class="route-config-field">${native ? "LiteLLM WebSocket mode" : "Mode"}<select name="mode">
       ${row.route_id === "audio-transcriptions" ? "" : option("managed_by_gateway", row.mode || "managed_by_gateway")}
       ${option("direct_litellm_passthrough", row.mode || "")}
-    </select></label>
+    </select></label>`}
     <label class="route-config-field">Timeout ms<input name="timeout_ms" type="number" min="1" max="600000" value="${attr(row.timeout_ms ?? 12e4)}" title="Timeout ms"></label>
     <label class="route-config-field">Max request bytes<input name="max_request_body_bytes" type="number" min="1" max="104857600" value="${attr(row.max_request_body_bytes ?? 1048576)}" title="Max request bytes"></label>
     <label class="route-config-field">Max response bytes<input name="max_response_body_bytes" type="number" min="1" max="104857600" value="${attr(row.max_response_body_bytes ?? 1048576)}" title="Max response bytes"></label>
@@ -45636,13 +47289,13 @@ function organizeView(view) {
 		projects: "Projects",
 		keys: "Virtual keys",
 		services: "Registered services",
-		providers: "Provider configuration",
+		providers: "Provider connections",
 		managedIdentities: "Service bindings"
 	};
 	const inventory = inventoryTitles[view] && [...content.querySelectorAll(".panel")].find((panel) => panel.querySelector("h3")?.textContent === inventoryTitles[view]);
 	if (inventory) {
 		content.prepend(inventory);
-		addInventorySearch(inventory);
+		if (view !== "providers" || inventory.querySelector("tbody")) addInventorySearch(inventory);
 	}
 	if (view === "keys" || view === "projects") {
 		const rows = view === "keys" ? state.keys : state.projects;
@@ -45661,18 +47314,6 @@ function organizeView(view) {
 		for (const title of ["Inherited policy layers", "Policy simulator"]) {
 			const panel = [...content.querySelectorAll(".panel")].find((item) => item.querySelector("h3")?.textContent === title);
 			if (panel) disclosePanel(panel, title);
-		}
-	}
-	if (view === "providers") {
-		for (const form of content.querySelectorAll("[data-provider-config-form]")) {
-			const disclosure = form.closest("details");
-			addFormDrawerAction(form, `Credential settings · ${form.closest("tr")?.querySelector("td strong")?.textContent || "Provider"}`, "Configure credentials", disclosure.parentElement);
-			disclosure.hidden = true;
-		}
-		for (const [id, title] of [["litellm-credential-form", "Create or replace credential mapping"], ["litellm-passthrough-form", "Configure wildcard ingress"]]) {
-			const form = content.querySelector(`#${id}`), disclosure = form.closest("details");
-			addFormDrawerAction(form, title, title, disclosure.parentElement);
-			disclosure.hidden = true;
 		}
 	}
 	if (view === "usage") {
@@ -45902,10 +47543,6 @@ var init_main = __esmMin((() => {
 		keys: [],
 		projects: [],
 		providers: [],
-		litellmCredentialMappings: [],
-		litellmPassthroughSettings: null,
-		openaiRoutes: [],
-		anthropicRoutes: [],
 		services: [],
 		guardrails: [],
 		guardrailExecutions: [],

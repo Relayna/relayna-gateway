@@ -17,9 +17,9 @@ export function mountRouteConfiguration(
     form.dataset.routeId ||
     form.dataset.serviceName ||
     "Route";
-  const mode =
-    form.querySelector<HTMLSelectElement>('[name="mode"]')?.selectedOptions[0]
-      ?.textContent;
+  const mode = form.dataset.nativeUpstream === "true"
+    ? "Native upstream"
+    : form.querySelector<HTMLSelectElement>('[name="mode"]')?.selectedOptions[0]?.textContent;
   const placeholder = document.createElement("div");
   placeholder.hidden = true;
   const host = document.createElement("div");

@@ -125,7 +125,7 @@ require an assigned Relayna key even with direct LiteLLM forwarding. See the
 [illustrated profile setup guide](operations/authentication-profiles.md) and
 [replica synchronization](entra-id-auth.md#saved-settings-and-multiple-replicas).
 
-Azure Foundry is available through **Providers → Create provider → Azure Foundry**.
+Azure Foundry is available through **Providers → Add provider → Azure Foundry**.
 Connections support workload, managed and client-secret identities, read-only
 connection verification, registered agents and project Responses passthrough.
 See the [illustrated Foundry guide](azure-foundry.md), including API and streaming
@@ -450,7 +450,7 @@ direct passthrough traffic such as Codex `/v1/responses`, while virtual-key and
 policy-layer request/response byte limits can remain stricter for individual
 keys.
 
-Wildcard LiteLLM passthrough is configured from Providers. It is disabled by
+Configure wildcard LiteLLM passthrough from a LiteLLM connection in Providers. It is disabled by
 default. When enabled, the safe default allowlist is `/v1/*` for `GET` and
 `POST`, which covers LiteLLM-compatible API endpoints such as `/v1/models`
 without opening Relayna service/control routes. Gateway preserves the original

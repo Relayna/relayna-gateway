@@ -9,9 +9,9 @@ use axum::{
 use gateway_api::app;
 use gateway_core::{
     admin::KeyPolicyPatch, AdminKeyCreate, AdminKeyOwnerType, AdminKeyStore, AdminOpenAiRouteStore,
-    AdminPolicyLayerStore, AdminPolicyLayerUpsert, AdminProjectStore, AdminServiceStore,
-    GuardrailPolicy, OpenAiRouteMode, PolicyLayerKind, ProjectCreateRequest, ServiceCreateRequest,
-    VirtualKeyMaterial,
+    AdminPolicyLayerStore, AdminPolicyLayerUpsert, AdminProjectStore, AdminProviderConfigStore,
+    AdminServiceStore, GuardrailPolicy, OpenAiRouteMode, PolicyLayerKind, ProjectCreateRequest,
+    ServiceCreateRequest, VirtualKeyMaterial,
 };
 use gateway_proxy::{
     BodyWaitPolicy, PingoraLiteLlmConfig, PingoraUpstreamConfig, RelaynaPingoraProxy,
@@ -2181,10 +2181,10 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
             .env_remove("GATEWAY_PREFER_DIRECT_OPENAI")
             .env("GATEWAY_BIND_ADDR", &proxy)
             .env("GATEWAY_CONTROL_BIND_ADDR", &control)
-            .env("DIRECT_OPENAI_BASE_URL", &upstream)
-            .env("DIRECT_OPENAI_SERVICE_KEY", "native-openai")
-            .env("DIRECT_ANTHROPIC_BASE_URL", &upstream)
-            .env("DIRECT_ANTHROPIC_SERVICE_KEY", "native-anthropic")
+            .env_remove("DIRECT_OPENAI_BASE_URL")
+            .env_remove("DIRECT_OPENAI_SERVICE_KEY")
+            .env_remove("DIRECT_ANTHROPIC_BASE_URL")
+            .env_remove("DIRECT_ANTHROPIC_SERVICE_KEY")
             .env("ENTRA_AUTH_ENABLED", "false")
             .env("APIGEE_TRUSTED_HEADER_ENABLED", "false")
             .stdout(Stdio::null())
@@ -2199,6 +2199,44 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
     wait_for_proxy_listener(&proxy).await;
     let proxy = format!("http://{proxy}");
     let key = &keys[0].raw_key;
+    let mut connections = Vec::new();
+    for (kind, credential) in [
+        ("openai-compatible", "native-openai"),
+        ("anthropic", "native-anthropic"),
+    ] {
+        let connection = store
+            .create_provider_config(
+                serde_json::from_value(json!({
+                    "provider": kind,
+                    "name": format!("native-{}", Uuid::new_v4()),
+                    "base_url": upstream,
+                    "credential": credential,
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(connection.credential_configured);
+        assert!(!serde_json::to_string(&connection)
+            .unwrap()
+            .contains(credential));
+        let duplicate = store
+            .create_provider_config(
+                serde_json::from_value(json!({
+                    "provider": kind,
+                    "name": format!("native-duplicate-{}", Uuid::new_v4()),
+                    "base_url": upstream,
+                    "credential": credential,
+                }))
+                .unwrap(),
+            )
+            .await;
+        assert_eq!(
+            duplicate,
+            Err(gateway_core::GatewayError::DuplicateProviderConfig)
+        );
+        connections.push(connection.id);
+    }
     for (path, provider) in [
         ("/chat/completions", "openai"),
         ("/v1/messages", "anthropic"),
@@ -2213,6 +2251,22 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         assert_eq!(response.json::<Value>().await.unwrap()["native"], provider);
+    }
+    store
+        .set_provider_config_enabled(connections[0], false)
+        .await
+        .unwrap();
+    let disabled = send_json(
+        &client,
+        &proxy,
+        "/v1/chat/completions",
+        Some(key),
+        json!({"model": "test-model", "messages": []}),
+    )
+    .await;
+    assert!(!disabled.status().is_success());
+    for connection in connections {
+        assert!(store.delete_provider_config(connection).await.unwrap());
     }
     let submit = format!("/v1/tasks?service={service}");
     for (id, expected) in [

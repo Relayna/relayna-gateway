@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 const source = readFileSync(new URL("../crates/gateway-api/admin-ui/src/catalog-visuals.ts", import.meta.url), "utf8");
 const {
   accessaRunPath, catalogCredentialState, catalogServiceTransport, projectCatalogInsights,
-  providerCatalogInsights, serviceCatalogInsights, routeCatalogInsights,
+  serviceCatalogInsights, routeCatalogInsights, groupProviderRoutes,
 } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const main = readFileSync(new URL("../crates/gateway-api/admin-ui/src/main.ts", import.meta.url), "utf8");
 function sourceFunction(name) {
@@ -68,29 +68,10 @@ const values = visual => visual.distribution.map(item => item.value);
 }
 
 {
-  const providers = [
-    { enabled: true, credential_configured: true },
-    { enabled: true, credential_configured: false },
-    { enabled: false, credential_configured: true },
-    { provider: "azure-foundry", enabled: true, credential_configured: false, foundry: { method: "workload_identity" } },
-    { enabled: true },
-    { credential_configured: true },
-  ];
-  const mappings = [
-    { scope: "key", enabled: true, credential_configured: true },
-    { scope: "key", enabled: false, credential_configured: true },
-    { scope: "project", enabled: true, credential_configured: true },
-    { scope: "project", enabled: true, credential_configured: false },
-  ];
-  const visual = providerCatalogInsights(providers, mappings, { enabled: true, authentication_mode: "litellm_bearer" });
-  assert.deepEqual(values(visual), [2, 1, 1, 2], "provider states form disjoint configuration categories");
-  assert.equal(values(visual).reduce((sum, value) => sum + value, 0), providers.length);
-  assert.deepEqual(visual.items.map(item => item.value), [1, 1, "Enabled"]);
-  assert.match(visual.items[2].detail, /Caller LiteLLM key/);
-  assert.equal(providerCatalogInsights([], [], null).items[2].value, null);
-  assert.equal(providerCatalogInsights([], [{ scope: "key", enabled: true }], null).items[0].value, null, "missing credential flags cannot imply zero configured mappings");
+  assert.equal(catalogCredentialState({ credential_configured: true }).configured, true);
+  assert.equal(catalogCredentialState({ credential_configured: false }).configured, false);
   assert.equal(catalogCredentialState({ provider: "azure-foundry", foundry: {} }).configured, null, "unknown Azure identity methods cannot appear configured");
-  assert.equal(catalogCredentialState(providers[3]).tone, "neutral", "saved managed identity is not a verified connection");
+  assert.equal(catalogCredentialState({ provider: "azure-foundry", credential_configured: false, foundry: { method: "workload_identity" } }).tone, "neutral", "saved Azure identity is not a verified connection");
 }
 
 {
@@ -102,12 +83,32 @@ const values = visual => visual.distribution.map(item => item.value);
     { enabled: true, mode: "future-mode" },
     {},
   ];
-  const visual = routeCatalogInsights(routes.slice(0, 3), routes.slice(3), [], [{ route: "/litellm/*", access: { websocket: {} } }]);
+  const visual = routeCatalogInsights([{ provider: "litellm", openai: routes.slice(0, 3), anthropic: routes.slice(3) }], [], [{ route: "/litellm/*", access: { websocket: {} } }]);
   assert.deepEqual(values(visual), [1, 1, 1, 1, 2]);
   assert.equal(values(visual).reduce((sum, value) => sum + value, 0), routes.length);
   assert.equal(visual.items[2].value, 1);
-  assert.deepEqual(visual.steps.map(step => step.label), ["Control plane", "Registered services", "Canonical APIs", "LiteLLM fallback"]);
-  assert.match(visual.caption, /Aliases share/);
+  assert.deepEqual(visual.steps.map(step => step.label), ["Control plane", "Registered services", "Canonical APIs", "LiteLLM wildcard if allowed"]);
+  const nativeVisual = routeCatalogInsights([{ provider: "anthropic", openai: [], anthropic: [routes[1]] }], [], []);
+  assert.deepEqual(values(nativeVisual), [1, 0, 0, 0, 0]);
+}
+
+{
+  const chat = { route: "/v1/chat/completions" };
+  const messages = { route: "/v1/messages" };
+  const alias = { route: "/litellm/*" };
+  const serviceIdentity = { route: "/services/*" };
+  const saved = { openai_routes: [chat], anthropic_routes: [messages] };
+  const identities = [chat, messages, alias, serviceIdentity];
+  assert.deepEqual(groupProviderRoutes({ ...saved, upstreams: {} }, identities), {
+    groups: [], additionalIdentities: [serviceIdentity],
+  });
+  const { groups } = groupProviderRoutes({
+    ...saved, upstreams: { [chat.route]: "litellm", [messages.route]: "anthropic", [alias.route]: "litellm" },
+  }, identities);
+  assert.deepEqual(groups, [
+    { provider: "anthropic", openai: [], anthropic: [messages], aliases: [] },
+    { provider: "litellm", openai: [chat], anthropic: [], aliases: [alias] },
+  ]);
 }
 
 // Exercise table rendering around real forms and action attributes. The
@@ -119,7 +120,7 @@ const values = visual => visual.distribution.map(item => item.value);
   const deps = {
     esc, attr: esc, badge, table, time: () => "Recorded timestamp", catalogCredentialState,
     projectServiceForm: row => `<form data-project-services-form data-project-id="${esc(row.id)}"><input name="service_names"><button>Save services</button></form>`,
-    providerAuthSettingsForm: row => `<form data-provider-config-form data-provider-id="${esc(row.id)}"><input name="credential" type="password"><button>Update</button></form>`,
+    providerName: provider => provider === "litellm" ? "LiteLLM" : provider,
     mappingTargetName: row => row.target_id,
   };
   const render = name => new Function(...Object.keys(deps), `${sourceFunction(name)}\nreturn ${name};`)(...Object.values(deps));
@@ -133,11 +134,10 @@ const values = visual => visual.distribution.map(item => item.value);
   assert.equal(document.querySelectorAll("img").length, 0);
   assert.ok(document.querySelector(".table-wrap"));
   document.body.innerHTML = render("providerTable")([{ id: "provider-id", name: hostile, provider: "litellm", enabled: true, credential_configured: true }]);
-  assert.equal(document.querySelectorAll("th").length, 7);
-  assert.equal(document.querySelectorAll("details form[data-provider-config-form]").length, 1);
-  assert.equal(document.querySelector('[name="credential"]').getAttribute("value"), null);
-  assert.equal(document.querySelector('[data-provider-action="disable"]').dataset.providerId, "provider-id");
-  assert.equal(document.querySelector('[data-provider-action="delete"]').dataset.providerId, "provider-id");
+  assert.equal(document.querySelectorAll("th").length, 6);
+  assert.equal(document.querySelectorAll("form").length, 0);
+  assert.equal(document.querySelectorAll("[data-provider-action]").length, 0);
+  assert.equal(document.querySelector("[data-provider-settings]").dataset.providerSettings, "provider-id");
   assert.equal(document.querySelectorAll("img").length, 0);
   document.body.innerHTML = render("litellmCredentialMappingTable")([{ id: "mapping-id", scope: "project", target_id: "project-id", target_label: hostile, enabled: true, credential_configured: true }]);
   assert.equal(document.querySelectorAll("th").length, 6);
@@ -160,6 +160,14 @@ const values = visual => visual.distribution.map(item => item.value);
   assert.equal(audioForm.elements.timeout_ms.value, "240000");
   assert.equal(audioForm.elements.max_request_body_bytes.value, "8388608");
   assert.equal(document.querySelector('form[data-route-id="responses"]').elements.mode.options.length, 2);
+  document.body.innerHTML = render("providerRouteTable")([audio], "openai", "openai-compatible");
+  const nativeForm = document.querySelector("form");
+  assert.equal(nativeForm.dataset.nativeUpstream, "true");
+  assert.equal(nativeForm.elements.namedItem("mode"), null);
+  assert.equal(nativeForm.elements.timeout_ms.value, "240000");
+  assert.doesNotMatch(document.body.textContent, /Uses wildcard settings/);
+  document.body.innerHTML = render("providerRouteTable")([responses], "openai", "openai-compatible", true);
+  assert.match(document.querySelector("form").textContent, /LiteLLM WebSocket mode/);
   dom.window.close();
 }
 

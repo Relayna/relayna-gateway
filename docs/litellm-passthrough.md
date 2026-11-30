@@ -10,7 +10,7 @@ This page covers the `0.1.48` behavior. Governed forwarding validates complete r
 
 ## Caller-key APIs with the dashboard disabled (0.1.40)
 
-In **Providers → LiteLLM passthrough**, select **Caller LiteLLM key**, disable UI exposure, and explicitly expose the admin API paths you need.
+In **Providers → Add provider → LiteLLM → Open LiteLLM routing**, select **Caller LiteLLM key**, disable UI exposure, and explicitly expose the admin API paths you need.
 Applications send their existing `Authorization: Bearer <LiteLLM key>`; no Relayna
 virtual key is required. LiteLLM alone decides whether that key may call the API.
 Gateway never substitutes a mapped key, provider credential or service key, and
@@ -355,7 +355,7 @@ This section documents every LiteLLM passthrough option in one flow.
 
 ### 1) Wildcard passthrough option set
 
-In **Providers → LiteLLM passthrough**, set these foundational fields first:
+In **Providers → Add provider → LiteLLM → Open LiteLLM routing**, set these foundational fields first:
 
 - `Enable wildcard passthrough`: turns on fallback routing once service routes and
   canonical OpenAI routes are not matched.

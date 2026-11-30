@@ -262,11 +262,12 @@ services manually.
 
 ### 4. Create the provider configuration
 
-Open Providers and create the upstream provider entry. For a LiteLLM-backed
-installation, choose `litellm`, set the LiteLLM base URL, enter the write-only
-service credential, and keep the provider enabled.
-
-![Provider creation form](assets/screenshots/admin-first-time-setup/04-provider-create.png)
+Open **Providers → Add provider** and select your upstream. The page lists saved
+connections. The add drawer shows the selected provider's setup. For
+**OpenAI** or **Anthropic**, enter an upstream origin and a write-only
+API key. Gateway adds the API route path and manages the provider's authentication
+header. The connection's **Configure** drawer links to **Routes**. For LiteLLM,
+enter the upstream base URL and write-only service credential for your installation.
 
 What to check: after saving, the provider row should show `enabled` and
 `configured`. The portal should never show the credential value again.
@@ -274,13 +275,11 @@ What to check: after saving, the provider row should show `enabled` and
 #### LiteLLM custom header and virtual-key mapping
 
 LiteLLM provider rows also control how Gateway authenticates to LiteLLM.
-Open **Configure credentials** in the provider row to edit these settings. Leave
+Choose **Configure** on a LiteLLM row to edit its connection settings. Leave
 `Credential mode` as `authorization_bearer` when LiteLLM expects
 `Authorization: Bearer <key>`. Choose `custom_header` when production LiteLLM
 or an API gateway in front of LiteLLM expects a different header, such as
 `x-litellm-api-key`.
-
-![LiteLLM provider header and key mapping controls](assets/screenshots/litellm-credential-mapping/01-provider-header-and-key-mapping.png)
 
 When `custom_header` is selected, enter the header name in `Custom header` and
 choose how Gateway formats the header value. Use `raw` for headers such as
@@ -292,8 +291,8 @@ reject sensitive or conflicting names such as `host`, `content-length`,
 `authorization`, Relayna key headers, Apigee proof headers, and proxy auth
 headers.
 
-Use `LiteLLM credential mappings` when different Relayna keys or projects
-should use different LiteLLM virtual keys:
+Choose **Open LiteLLM routing → Credential mappings** when different Relayna
+keys or projects should use different LiteLLM virtual keys:
 
 1. Choose `key` scope to map one Relayna virtual key to one LiteLLM virtual
    key, or choose `project` scope to map all Relayna keys in a project to one
@@ -314,9 +313,11 @@ secret values after save.
 
 #### LiteLLM wildcard passthrough settings
 
-The same Providers view includes the `LiteLLM passthrough` panel. Use this
-panel when Relayna Gateway should be the public ingress in front of LiteLLM for
-LiteLLM-compatible endpoints beyond the canonical generation routes.
+In **Providers**, choose **Configure** on a LiteLLM connection and then
+**Open LiteLLM routing → Wildcard passthrough**. For deployment-configured
+LiteLLM, use **Add provider → LiteLLM → Open LiteLLM routing**. These settings
+apply Gateway-wide to traffic routed through LiteLLM, including compatible
+endpoints beyond the canonical generation routes.
 
 Fields:
 
@@ -467,10 +468,12 @@ Studio imports, preview changes before importing or syncing.
 
 ### 6. Confirm exposed routes
 
-Open Routes. Confirm the OpenAI-compatible and rerank routes, Anthropic Claude
-routes, and registered service routes that clients will call.
-
-![Routes confirmation view](assets/screenshots/admin-first-time-setup/06-routes-confirmation.png)
+Open **Routes** to review registered service routes and inference routes grouped
+by their configured upstream provider. On a fresh Gateway, **Provider routes**
+prompts you to open **Providers**. Saved inference route settings become
+visible here when Gateway can select a native or LiteLLM upstream for them.
+Route enablement controls whether requests are accepted, while the provider
+group identifies where eligible requests are forwarded.
 
 What to check: `/v1/chat/completions`, `/v1/responses`, and the canonical
 `/v1/rerank` setting should be enabled when clients need OpenAI-compatible or

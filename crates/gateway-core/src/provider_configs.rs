@@ -1,7 +1,7 @@
 use crate::{GatewayError, GatewayResult, Provider};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use http::header::HeaderName;
+use http::{header::HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -10,9 +10,18 @@ use uuid::Uuid;
 pub enum ProviderConfigKind {
     #[serde(rename = "litellm")]
     LiteLlm,
+    #[serde(rename = "openai-compatible")]
+    OpenAiCompatible,
+    Anthropic,
     #[serde(rename = "internal-service")]
     InternalService,
     AzureFoundry,
+}
+
+impl ProviderConfigKind {
+    pub fn is_native(self) -> bool {
+        matches!(self, Self::OpenAiCompatible | Self::Anthropic)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +263,12 @@ pub trait ProviderConfigLookup: Send + Sync {
         Ok(None)
     }
     async fn active_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>>;
+    async fn active_native_config(
+        &self,
+        _provider: Provider,
+    ) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        Ok(None)
+    }
     async fn litellm_credential_mapping_for_context(
         &self,
         key_id: Uuid,
@@ -275,6 +290,13 @@ where
 
     async fn active_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
         (**self).active_litellm_config().await
+    }
+
+    async fn active_native_config(
+        &self,
+        provider: Provider,
+    ) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        (**self).active_native_config(provider).await
     }
 
     async fn litellm_credential_mapping_for_context(
@@ -304,6 +326,11 @@ impl ProviderConfigCreateRequest {
         validate_name(&self.name)?;
         validate_base_url(&self.base_url)?;
         validate_optional_secret(self.credential.as_deref())?;
+        self.provider.validate_native_connection(
+            &self.base_url,
+            self.credential.as_deref(),
+            self.credential_header_mode,
+        )?;
         validate_header_settings(
             self.credential_header_mode,
             self.credential_header_name.as_deref(),
@@ -352,6 +379,8 @@ impl ProviderConfigResponse {
 pub fn provider_config_kind_str(provider: ProviderConfigKind) -> &'static str {
     match provider {
         ProviderConfigKind::LiteLlm => "litellm",
+        ProviderConfigKind::OpenAiCompatible => "openai-compatible",
+        ProviderConfigKind::Anthropic => "anthropic",
         ProviderConfigKind::InternalService => "internal-service",
         ProviderConfigKind::AzureFoundry => "azure-foundry",
     }
@@ -360,9 +389,40 @@ pub fn provider_config_kind_str(provider: ProviderConfigKind) -> &'static str {
 pub fn parse_provider_config_kind(value: &str) -> GatewayResult<ProviderConfigKind> {
     match value {
         "litellm" => Ok(ProviderConfigKind::LiteLlm),
+        "openai-compatible" => Ok(ProviderConfigKind::OpenAiCompatible),
+        "anthropic" => Ok(ProviderConfigKind::Anthropic),
         "internal-service" => Ok(ProviderConfigKind::InternalService),
         "azure-foundry" => Ok(ProviderConfigKind::AzureFoundry),
         _ => Err(GatewayError::InvalidProviderConfigPayload),
+    }
+}
+
+impl ProviderConfigKind {
+    pub fn validate_native_connection(
+        self,
+        base_url: &str,
+        credential: Option<&str>,
+        mode: CredentialHeaderMode,
+    ) -> GatewayResult<()> {
+        if !self.is_native() {
+            return Ok(());
+        }
+        let url = url::Url::parse(base_url.trim())
+            .map_err(|_| GatewayError::InvalidProviderConfigPayload)?;
+        if mode != CredentialHeaderMode::AuthorizationBearer
+            || !matches!(url.scheme(), "http" | "https")
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.path() != "/"
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !credential
+                .is_some_and(|key| !key.trim().is_empty() && HeaderValue::try_from(key).is_ok())
+        {
+            return Err(GatewayError::InvalidProviderConfigPayload);
+        }
+        Ok(())
     }
 }
 
@@ -494,6 +554,43 @@ pub fn validate_foundry_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_provider_connections_require_an_origin_and_api_key() {
+        for provider in [
+            ProviderConfigKind::OpenAiCompatible,
+            ProviderConfigKind::Anthropic,
+        ] {
+            let stored_kind = provider_config_kind_str(provider);
+            assert_eq!(parse_provider_config_kind(stored_kind).unwrap(), provider);
+            let wire_kind = serde_json::json!(stored_kind);
+            assert_eq!(serde_json::to_value(provider).unwrap(), wire_kind);
+            assert_eq!(
+                serde_json::from_value::<ProviderConfigKind>(wire_kind).unwrap(),
+                provider
+            );
+            let mode = CredentialHeaderMode::AuthorizationBearer;
+            assert!(provider
+                .validate_native_connection("https://example.test", Some("fixture-key"), mode)
+                .is_ok());
+            assert!(provider
+                .validate_native_connection("https://example.test/v1", Some("fixture-key"), mode)
+                .is_err());
+            assert!(provider
+                .validate_native_connection("https://example.test", None, mode)
+                .is_err());
+            assert!(provider
+                .validate_native_connection("https://example.test", Some("invalid\nvalue"), mode)
+                .is_err());
+            assert!(provider
+                .validate_native_connection(
+                    "https://example.test",
+                    Some("fixture-key"),
+                    CredentialHeaderMode::CustomHeader
+                )
+                .is_err());
+        }
+    }
 
     #[test]
     fn foundry_provider_rejects_mixed_identity_and_custom_authentication() {

@@ -323,6 +323,14 @@ function adminResponse(data, path, query) {
     projects: data.projects, services: data.services, keys: data.keys, providers: data.providers,
     "providers/litellm-credentials": data.mappings, "providers/litellm-passthrough": data.passthrough,
     "openai-routes": data.openaiRoutes, "anthropic-routes": data.anthropicRoutes,
+    "provider-routes": {
+      openai_routes: data.openaiRoutes, anthropic_routes: data.anthropicRoutes,
+      upstreams: Object.fromEntries([
+        ...data.openaiRoutes.map(row => [row.route, "litellm"]),
+        ...data.anthropicRoutes.map(row => [row.route, "anthropic"]),
+        ["/litellm/*", "litellm"],
+      ]),
+    },
     "route-identities": data.routeIdentities, "policy-layers": data.policyLayers, members: data.members,
     "managed-identities": data.managedIdentities, "managed-identity-projects": data.managedIdentityProjects,
     "studio/connection": data.studioConnection, "auth/front-door": data.authSettings,

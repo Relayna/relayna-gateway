@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import * as SelectPrimitive from "@radix-ui/react-select";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx, type ClassValue } from "clsx";
@@ -70,6 +71,44 @@ export const NativeSelect = React.forwardRef<
   />
 ));
 NativeSelect.displayName = "NativeSelect";
+
+export function Select({ id, value, onValueChange, placeholder, options, disabled, required }: {
+  id?: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  placeholder: string;
+  options: readonly { value: string; label: string; icon: React.ReactNode }[];
+  disabled?: boolean;
+  required?: boolean;
+}) {
+  return (
+    <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled} required={required}>
+      <SelectPrimitive.Trigger asChild>
+        <Button id={id} className="w-full justify-between bg-background font-normal text-foreground data-[placeholder]:text-muted-foreground">
+          <SelectPrimitive.Value placeholder={placeholder} />
+          <SelectPrimitive.Icon asChild><i className="ti ti-chevron-down" aria-hidden="true" /></SelectPrimitive.Icon>
+        </Button>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content position="popper" sideOffset={4} collisionPadding={8}
+          className="z-[60] w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)] rounded-md border border-border bg-background p-1 text-[13px] text-foreground shadow-lg">
+          <SelectPrimitive.Viewport className="max-h-[min(15rem,var(--radix-select-content-available-height))]">
+            {options.map(option => (
+              <SelectPrimitive.Item key={option.value} value={option.value} textValue={option.label}
+                className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 outline-none data-[highlighted]:bg-muted">
+                <SelectPrimitive.ItemText>
+                  <span className="inline-flex items-center gap-2">{option.icon}{option.label}</span>
+                </SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator asChild><i className="ti ti-check text-primary" aria-hidden="true" /></SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}
+
 export function Field({
   label,
   help,

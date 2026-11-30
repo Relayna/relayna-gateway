@@ -362,15 +362,25 @@ test("admin portal uses structured project and provider controls", () => {
   assert.match(js, /name="allowed_providers" type="checkbox"/);
 });
 
-test("providers view configures LiteLLM credential headers and mappings without rendering secrets", () => {
+test("provider inventory loads only connections and makes LiteLLM settings opt-in", () => {
+  const inventory = sourceFunction("providers");
+  const settings = sourceFunction("openProviderSettings");
+  const routing = sourceFunction("openLiteLlmSettings");
+  assert.match(inventory, /await api\("\/admin-ui\/admin\/providers"\)/);
+  assert.doesNotMatch(inventory, /litellm-(credentials|passthrough)|litellmPassthroughForm|litellmCredentialMappingTable/);
+  assert.doesNotMatch(sourceFunction("providerTable"), /<form|litellm/);
+  assert.match(settings, /const litellm = row.provider === "litellm"/);
+  assert.match(routing, /\/admin-ui\/admin\/providers\/litellm-passthrough/);
+  assert.match(routing, /\/admin-ui\/admin\/providers\/litellm-credentials/);
+});
+
+test("provider drawers configure LiteLLM credential headers and mappings without rendering secrets", () => {
   assert.match(js, /credential_header_mode/);
   assert.match(js, /credential_header_value_format/);
   assert.match(js, /authorization_bearer/);
   assert.match(js, /custom_header/);
   assert.match(js, /bearer/);
-  assert.match(js, /x-litellm-api-key/);
-  assert.match(js, /Use raw for headers like x-litellm-api-key/);
-  assert.match(js, /x-litellm-key usually needs bearer/);
+  assert.match(js, /Choose Bearer credential if the upstream expects the value to start with Bearer/);
   assert.match(js, /async function updateProviderAuthSettings\(event\)/);
   assert.match(js, /async function saveLiteLlmCredentialMapping\(event\)/);
   assert.match(js, /async function liteLlmCredentialMappingAction\(event\)/);
@@ -390,13 +400,12 @@ test("providers view configures LiteLLM credential headers and mappings without 
 test("routes view exposes canonical provider route modes", () => {
   assert.match(js, /managed_by_gateway/);
   assert.match(js, /direct_litellm_passthrough/);
-  assert.match(js, /OpenAI-compatible and rerank routes/);
+  assert.match(sourceFunction("routes"), /\/admin-ui\/admin\/provider-routes/);
+  assert.match(sourceFunction("routes"), /providerRoutePanel\(group, litellmConfigured\)/);
   assert.match(sourceJs, /mountRouteConfiguration/);
-  assert.match(js, /Anthropic Claude routes/);
-  assert.match(css, /\.route-logo\.openai/);
-  assert.match(css, /\.route-logo\.anthropic/);
   assert.match(js, /class="inline-form route-config-form"/);
-  assert.match(js, /Mode<select name="mode"/);
+  assert.match(js, /LiteLLM WebSocket mode/);
+  assert.match(js, /<select name="mode"/);
   assert.match(js, /Timeout ms<input name="timeout_ms"/);
   assert.match(js, /Max request bytes<input name="max_request_body_bytes"/);
   assert.match(js, /Max response bytes<input name="max_response_body_bytes"/);
@@ -1230,12 +1239,12 @@ test("service presets produce supported access contracts and preserve operator-o
 });
 
 test("Foundry verification uses the protected admin API namespace", () => {
-  assert.match(sourceJs, /api\(`\/admin-ui\/admin\/providers\/\$\{provider\.id\}\/verify-connection`, \{ method: "POST" \}\)/);
-  assert.match(sourceJs, /data-foundry-check=/);
+  assert.match(sourceJs, /api\(`\/admin-ui\/admin\/providers\/\$\{encodeURIComponent\(row\.id\)\}\/verify-connection`, \{ method: "POST" \}\)/);
+  assert.match(sourceFunction("openProviderSettings"), /data-foundry-check/);
 });
 
 test("provider creation has one shared entry point for every provider", () => {
-  assert.match(sourceJs, /mountProviderCreate\(\{ restoreFocus: createButton, onSave: createProvider \}\)/);
+  assert.match(sourceFunction("providers"), /mountProviderCreate\(\{\s*restoreFocus: addButton,\s*onSave: createProvider,/);
   assert.doesNotMatch(sourceJs, /Add Azure Foundry|id="provider-form"/);
 });
 
