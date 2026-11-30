@@ -54,29 +54,6 @@ export function projectCatalogInsights(projects, services) {
   };
 }
 
-export function providerCatalogInsights(providers, mappings, passthrough) {
-  const configuredMappings = scope => {
-    const scoped = mappings.filter(mapping => mapping.scope === scope);
-    return scoped.some(mapping => typeof mapping.enabled !== "boolean" || (mapping.enabled && typeof mapping.credential_configured !== "boolean"))
-      ? null : scoped.filter(mapping => mapping.enabled && mapping.credential_configured).length;
-  };
-  const classified = providers.map(provider => ({ enabled: provider.enabled, credential: catalogCredentialState(provider).configured }));
-  return {
-    items: [
-      { label: "Key credential mappings", value: configuredMappings("key"), icon: "key", detail: "Enabled mappings with a stored credential" },
-      { label: "Project credential mappings", value: configuredMappings("project"), icon: "folder", detail: "Enabled mappings with a stored credential" },
-      { label: "Wildcard ingress", value: passthrough?.enabled === true ? "Enabled" : passthrough?.enabled === false ? "Disabled" : null, icon: "arrows-split", tone: passthrough?.enabled === true ? "warn" : "neutral", detail: passthrough?.enabled === true ? (passthrough.authentication_mode === "litellm_bearer" ? "Caller LiteLLM key · allowlists still apply" : "Gateway authentication · allowlists still apply") : "Fallback forwarding configuration" },
-    ],
-    distribution: providers.length ? [
-      { label: "Enabled · auth configured", value: classified.filter(row => row.enabled === true && row.credential === true).length, tone: "good" },
-      { label: "Enabled · credential missing", value: classified.filter(row => row.enabled === true && row.credential === false).length, tone: "bad" },
-      { label: "Disabled", value: classified.filter(row => row.enabled === false).length, tone: "bad" },
-      { label: "Configuration unknown", value: classified.filter(row => typeof row.enabled !== "boolean" || (row.enabled === true && row.credential === null)).length, tone: "neutral" },
-    ] : [],
-    caption: "Saved provider setup. Azure identity configuration and stored credentials do not confirm a working connection.",
-  };
-}
-
 export function serviceCatalogInsights(services, projects) {
   const linkedNames = new Set(projects.flatMap(project => Array.isArray(project.service_names) ? project.service_names : []));
   const transport = services.map(catalogServiceTransport);
@@ -98,8 +75,23 @@ export function serviceCatalogInsights(services, projects) {
   };
 }
 
-export function routeCatalogInsights(openaiRoutes, anthropicRoutes, services, identities) {
-  const canonical = [...openaiRoutes, ...anthropicRoutes];
+export function groupProviderRoutes({ openai_routes, anthropic_routes, upstreams }, identities) {
+  const canonicalPaths = new Set([...openai_routes, ...anthropic_routes].map(row => row.route));
+  const aliases = identities.filter(row => !canonicalPaths.has(row.route));
+  const providerAliases = new Set(["/providers/openai/*", "/litellm/*"]);
+  const groups = ["openai-compatible", "anthropic", "litellm"].map(provider => ({
+    provider,
+    openai: openai_routes.filter(row => upstreams[row.route] === provider),
+    anthropic: anthropic_routes.filter(row => upstreams[row.route] === provider),
+    aliases: aliases.filter(row => upstreams[row.route] === provider),
+  })).filter(group => group.openai.length || group.anthropic.length || group.aliases.length);
+  return { groups, additionalIdentities: aliases.filter(row => !providerAliases.has(row.route)) };
+}
+
+export function routeCatalogInsights(groups, services, identities) {
+  const canonical = groups.flatMap(group => [...group.openai, ...group.anthropic].map(row =>
+    group.provider === "litellm" ? row : { ...row, mode: "managed_by_gateway", inherits_wildcard: false },
+  ));
   const transport = services.map(catalogServiceTransport);
   return {
     items: [
@@ -114,12 +106,12 @@ export function routeCatalogInsights(openaiRoutes, anthropicRoutes, services, id
       { label: "Uses wildcard settings", value: canonical.filter(route => route.inherits_wildcard === true).length, tone: "neutral" },
       { label: "Configuration unknown", value: canonical.filter(route => typeof route.enabled !== "boolean" || (route.enabled === true && !["managed_by_gateway", "direct_litellm_passthrough"].includes(route.mode))).length, tone: "neutral" },
     ] : [],
-    caption: "Canonical OpenAI-compatible and Anthropic route settings. Aliases share their canonical policy.",
+    caption: "Forwarding modes for routes with a configured upstream.",
     steps: [
       { label: "Control plane", icon: "lock" },
       { label: "Registered services", icon: "apps", value: services.length },
-      { label: "Canonical APIs", icon: "route", value: canonical.length },
-      { label: "LiteLLM fallback", icon: "arrows-split" },
+      ...(canonical.length ? [{ label: "Canonical APIs", icon: "route", value: canonical.length }] : []),
+      ...(groups.some(group => group.provider === "litellm") ? [{ label: "LiteLLM wildcard if allowed", icon: "arrows-split" }] : []),
     ],
   };
 }

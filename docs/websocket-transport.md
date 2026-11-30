@@ -55,7 +55,7 @@ retain their normal policy and billing behavior.
 
 For `/v1/realtime` and other wildcard LiteLLM WebSocket endpoints:
 
-1. In **Providers → LiteLLM passthrough**, enable forwarding, choose **Caller
+1. In **Providers → Add provider → LiteLLM → Open LiteLLM routing**, enable forwarding, choose **Caller
    LiteLLM key** (`litellm_bearer`), allow `GET` and the required endpoint paths.
 2. In **Discover → Routes**, edit identity for `/litellm/*`, expand **WebSocket
    transport**, and enable it. Preserve the existing identity contract: mandatory

@@ -1,22 +1,61 @@
+/// <reference types="vite/client" />
+
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Dialog, Field, Input, NativeSelect } from "../components/ui";
+import openAiLight from "../assets/providers/openai-light.svg?inline";
+import openAiDark from "../assets/providers/openai-dark.svg?inline";
+import anthropicLight from "../assets/providers/anthropic-light.svg?inline";
+import anthropicDark from "../assets/providers/anthropic-dark.svg?inline";
+import foundryIcon from "../assets/providers/azure-foundry.svg?inline";
+import liteLlmIcon from "../assets/providers/litellm.svg?inline";
+import relaynaLight from "../../../../../docs/assets/brand/logos/mark-small-light.svg?inline";
+import relaynaDark from "../../../../../docs/assets/brand/logos/mark-small-dark.svg?inline";
+import { Button, Dialog, Field, Input, NativeSelect, Select } from "../components/ui";
 import { FoundryIdentityFields } from "./foundry-editor";
 
 type Props = {
   onSave: (body: Record<string, unknown>) => Promise<void>;
   onClose: () => void;
+  onOpenLiteLlmSettings?: () => void;
   restoreFocus?: HTMLElement | null;
 };
 
-export function ProviderCreate({ onSave, onClose, restoreFocus }: Props) {
-  const [provider, setProvider] = useState("litellm");
+const providerCatalog: Record<string, { label: string; light: string; dark?: string }> = {
+  "openai-compatible": { label: "OpenAI", light: openAiLight, dark: openAiDark },
+  anthropic: { label: "Anthropic", light: anthropicLight, dark: anthropicDark },
+  "azure-foundry": { label: "Azure Foundry", light: foundryIcon },
+  litellm: { label: "LiteLLM", light: liteLlmIcon },
+  "internal-service": { label: "Internal service", light: relaynaLight, dark: relaynaDark },
+};
+
+export function providerName(provider: string) {
+  return Object.hasOwn(providerCatalog, provider) ? providerCatalog[provider].label : provider;
+}
+
+const providerOptions = Object.entries(providerCatalog).map(([value, { label, light, dark }]) => ({
+  value,
+  label,
+  icon: <span className="provider-mark" aria-hidden="true">
+    <img src={light} alt="" className={dark ? "provider-mark-light" : undefined} />
+    {dark && <img src={dark} alt="" className="provider-mark-dark" />}
+  </span>,
+}));
+
+const nativeProviders = {
+  "openai-compatible": { endpoint: "https://api.openai.com", authentication: "Gateway sends the key as an Authorization bearer." },
+  anthropic: { endpoint: "https://api.anthropic.com", authentication: "Gateway sends the key in the x-api-key header." },
+};
+
+export function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }: Props) {
+  const [provider, setProvider] = useState("");
   const [headerMode, setHeaderMode] = useState("authorization_bearer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const foundry = provider === "azure-foundry";
+  const native = nativeProviders[provider as keyof typeof nativeProviders];
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!provider) return;
     const data = new FormData(event.currentTarget);
     const value = (name: string) => String(data.get(name) || "").trim();
     const body: Record<string, unknown> = { provider, name: value("name"), base_url: value("base_url"), enabled: data.has("enabled") };
@@ -27,38 +66,52 @@ export function ProviderCreate({ onSave, onClose, restoreFocus }: Props) {
     } else {
       const secret = String(data.get("credential") || "");
       if (secret) body.credential = secret;
-      body.credential_header_mode = headerMode;
-      body.credential_header_name = headerMode === "custom_header" ? value("credential_header_name") : null;
-      body.credential_header_value_format = headerMode === "custom_header" ? value("credential_header_value_format") : "raw";
+      if (!native) {
+        body.credential_header_mode = headerMode;
+        body.credential_header_name = headerMode === "custom_header" ? value("credential_header_name") : null;
+        body.credential_header_value_format = headerMode === "custom_header" ? value("credential_header_value_format") : "raw";
+      }
     }
     setBusy(true); setError("");
     try { await onSave(body); setBusy(false); onClose(); }
     catch (error) { setError(String(error instanceof Error ? error.message : error)); setBusy(false); }
   };
-  return <Dialog layout="drawer" title="Create provider" description="Choose a provider and configure its upstream connection." restoreFocus={restoreFocus} onClose={() => { if (!busy) onClose(); }}>
+  return <Dialog layout="drawer" title="Add provider" description="Choose the upstream you want Gateway to use." restoreFocus={restoreFocus} onClose={() => { if (!busy) onClose(); }}>
     <form onSubmit={submit} className="grid gap-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
-        <div className="editor-section-heading"><i className="ti ti-server-2" aria-hidden="true" />Upstream connection</div>
-        <Field label="Provider"><NativeSelect value={provider} onChange={event => { setProvider(event.target.value); setError(""); }}>
-          <option value="litellm">LiteLLM</option><option value="internal-service">Internal service</option><option value="azure-foundry">Azure Foundry</option>
-        </NativeSelect></Field>
-        <Field label="Name"><Input name="name" required placeholder={foundry ? "Production Foundry" : "Production gateway"} /></Field>
-        <Field label={foundry ? "Project endpoint" : "Endpoint"} help={foundry ? "Copy the project endpoint from Foundry: https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Use the project URL, not an agent or deployment URL." : "The upstream base URL reachable from the gateway."}>
-          <Input name="base_url" required type="url" placeholder={foundry ? "https://account.services.ai.azure.com/api/projects/project" : "http://litellm:4000"} />
-        </Field>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input name="enabled" type="checkbox" defaultChecked />Enabled</label>
-        {foundry ? <FoundryIdentityFields /> : <div key={provider} className="grid gap-4">
-          <div className="editor-section-heading"><i className="ti ti-key" aria-hidden="true" />Credential routing</div>
-          <Field label="Default credential (optional)" help="Write-only upstream credential. Leave blank if this provider does not require a shared credential."><Input name="credential" type="password" autoComplete="new-password" /></Field>
-          <Field label="Credential mode"><NativeSelect value={headerMode} onChange={event => setHeaderMode(event.target.value)}><option value="authorization_bearer">Authorization bearer</option><option value="custom_header">Custom header</option></NativeSelect></Field>
-          {headerMode === "custom_header" && <>
-            <Field label="Custom header"><Input name="credential_header_name" required placeholder="x-litellm-api-key" /></Field>
-            <Field label="Header value" help="Use raw for headers like x-litellm-api-key: credential. Use bearer when the upstream expects Bearer before the credential."><NativeSelect name="credential_header_value_format"><option value="raw">Raw credential</option><option value="bearer">Bearer credential</option></NativeSelect></Field>
+        <Field label="Provider"><Select value={provider} options={providerOptions} placeholder="Select a provider" disabled={busy} required
+          onValueChange={value => { setProvider(value); setHeaderMode("authorization_bearer"); setError(""); }} /></Field>
+        {provider && <div key={provider} className="grid gap-4">
+          <div className="editor-section-heading"><i className="ti ti-server-2" aria-hidden="true" />Upstream connection</div>
+          <Field label="Name"><Input name="name" required /></Field>
+          <Field label={foundry ? "Project endpoint" : "Endpoint"} help={foundry ? "Copy the project endpoint from Foundry: https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Use the project URL, not an agent or deployment URL." : native ? "Enter the upstream origin. Gateway adds the route path." : "The upstream base URL reachable from the gateway."}>
+            <Input name="base_url" required type="url" defaultValue={native?.endpoint} placeholder={foundry ? "https://account.services.ai.azure.com/api/projects/project" : "https://upstream.example.com"} />
+          </Field>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input name="enabled" type="checkbox" defaultChecked />Enabled</label>
+          {foundry ? <FoundryIdentityFields /> : native ? <>
+            <div className="editor-section-heading"><i className="ti ti-key" aria-hidden="true" />Authentication</div>
+            <Field label="API key" help={native.authentication}><Input name="credential" type="password" autoComplete="new-password" required /></Field>
+          </> : <>
+            <div className="editor-section-heading"><i className="ti ti-key" aria-hidden="true" />Credential routing</div>
+            <Field label="Default credential (optional)" help="Write-only upstream credential. Leave blank if this provider does not require a shared credential."><Input name="credential" type="password" autoComplete="new-password" /></Field>
+            <Field label="Credential mode"><NativeSelect value={headerMode} onChange={event => setHeaderMode(event.target.value)}><option value="authorization_bearer">Authorization bearer</option><option value="custom_header">Custom header</option></NativeSelect></Field>
+            {headerMode === "custom_header" && <>
+              <Field label="Custom header"><Input name="credential_header_name" required placeholder="x-api-key" /></Field>
+              <Field label="Header value" help="Choose Bearer credential if the upstream expects the value to start with Bearer."><NativeSelect name="credential_header_value_format"><option value="raw">Raw credential</option><option value="bearer">Bearer credential</option></NativeSelect></Field>
+            </>}
           </>}
         </div>}
+        {provider === "litellm" && onOpenLiteLlmSettings && <section aria-label="Existing LiteLLM routing" className="grid gap-2 text-sm text-muted-foreground">
+          <h3 className="editor-section-heading"><i className="ti ti-route" aria-hidden="true" />Existing LiteLLM routing</h3>
+          <p>Manage Gateway-wide passthrough and credential mappings for a saved or deployment-configured LiteLLM upstream.</p>
+          <div><Button onClick={() => { onClose(); onOpenLiteLlmSettings(); }}>Open LiteLLM routing</Button></div>
+        </section>}
       </fieldset>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      <div className="editor-form-actions"><Button type="submit" variant="default" disabled={busy}>{busy ? "Creating…" : "Create provider"}</Button><Button disabled={busy} onClick={onClose}>Cancel</Button></div>
+      <div className="editor-form-actions">
+        {provider && <Button type="submit" variant="default" disabled={busy}>{busy ? "Saving…" : "Save provider"}</Button>}
+        <Button disabled={busy} onClick={onClose}>Cancel</Button>
+      </div>
     </form>
   </Dialog>;
 }

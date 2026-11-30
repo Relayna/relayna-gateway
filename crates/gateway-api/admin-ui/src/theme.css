@@ -548,6 +548,25 @@ td small {
   color: var(--primary-foreground);
   border-color: var(--primary);
 }
+.provider-mark {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+}
+.provider-mark img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+.provider-mark .provider-mark-dark,
+:root[data-theme="dark"] .provider-mark .provider-mark-light {
+  display: none;
+}
+:root[data-theme="dark"] .provider-mark .provider-mark-dark {
+  display: block;
+}
 .login-brand-panel {
   background: var(--rg-color-bg);
   color: var(--foreground);

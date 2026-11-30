@@ -246,8 +246,10 @@ credential mode to `custom_header` and set the header name, for example
 `x-litellm-api-key`. Gateway then sends only that custom header upstream. It
 does not also send `Authorization` for LiteLLM in custom-header mode.
 
-LiteLLM credential mappings are write-only. Add them from the same Providers
-view:
+In Providers, choose **Configure** on a LiteLLM connection, then choose
+**Open LiteLLM routing → Credential mappings**. For deployment-configured
+LiteLLM, use **Add provider → LiteLLM → Open LiteLLM routing**. Mappings are
+write-only:
 
 1. Choose `key` scope to bind one LiteLLM virtual key to one Relayna virtual
    key, or choose `project` scope to bind one LiteLLM virtual key to every

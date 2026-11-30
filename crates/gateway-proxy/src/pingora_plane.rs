@@ -92,6 +92,57 @@ pub struct PingoraLiteLlmConfig {
     auth_runtime: Option<SharedGatewayAuthRuntime>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct InferenceUpstreams {
+    pub direct_openai: bool,
+    pub litellm: bool,
+    direct_anthropic: bool,
+    prefer_direct_openai: bool,
+}
+
+impl InferenceUpstreams {
+    pub fn with_saved_native(mut self, openai: bool, anthropic: bool) -> Self {
+        self.direct_openai |= openai;
+        self.prefer_direct_openai |= openai;
+        self.direct_anthropic |= anthropic;
+        self
+    }
+
+    fn compatible_native_provider(route: Route) -> Option<Provider> {
+        if gateway_core::is_anthropic_route(route) {
+            Some(Provider::Anthropic)
+        } else if matches!(
+            route,
+            Route::ChatCompletions
+                | Route::Responses
+                | Route::LiteLlmEmbeddings
+                | Route::LiteLlmAudioTranscriptions
+                | Route::DirectOpenAi
+        ) {
+            Some(Provider::OpenAiCompatible)
+        } else {
+            None
+        }
+    }
+
+    pub fn native_provider_for(self, route: Route) -> Option<Provider> {
+        match Self::compatible_native_provider(route)? {
+            provider @ Provider::Anthropic if self.direct_anthropic => Some(provider),
+            provider @ Provider::OpenAiCompatible
+                if route == Route::DirectOpenAi && self.direct_openai =>
+            {
+                Some(provider)
+            }
+            provider @ Provider::OpenAiCompatible
+                if route != Route::DirectOpenAi && self.prefer_direct_openai =>
+            {
+                Some(provider)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PingoraUpstreamConfig {
     pub host: String,
@@ -105,6 +156,15 @@ pub struct PingoraUpstreamConfig {
 }
 
 impl PingoraLiteLlmConfig {
+    pub fn inference_upstreams(&self) -> InferenceUpstreams {
+        InferenceUpstreams {
+            direct_openai: self.direct_openai.is_some(),
+            direct_anthropic: self.direct_anthropic.is_some(),
+            litellm: self.litellm.is_some(),
+            prefer_direct_openai: self.prefer_direct_openai,
+        }
+    }
+
     pub fn from_base_url(
         base_url: impl AsRef<str>,
         service_key: impl Into<String>,
@@ -146,13 +206,7 @@ impl PingoraLiteLlmConfig {
     }
 
     pub fn with_direct_anthropic(mut self, url: &str, key: &str) -> GatewayResult<Self> {
-        self.direct_anthropic = Some(
-            PingoraUpstreamConfig::from_base_url(url, key)?.with_credential_header(
-                CredentialHeaderMode::CustomHeader,
-                Some("x-api-key".to_owned()),
-                CredentialHeaderValueFormat::Raw,
-            )?,
-        );
+        self.direct_anthropic = Some(PingoraUpstreamConfig::for_anthropic(url, key)?);
         Ok(self)
     }
 
@@ -276,6 +330,14 @@ impl PingoraUpstreamConfig {
             credential_header_name: None,
             credential_header_value_format: CredentialHeaderValueFormat::Raw,
         })
+    }
+
+    fn for_anthropic(base_url: &str, service_key: &str) -> GatewayResult<Self> {
+        Self::from_base_url(base_url, service_key)?.with_credential_header(
+            CredentialHeaderMode::CustomHeader,
+            Some("x-api-key".to_owned()),
+            CredentialHeaderValueFormat::Raw,
+        )
     }
 
     fn with_credential_header(
@@ -571,6 +633,7 @@ pub struct PingoraContext {
         gateway_core::foundry::FoundryRuntimeConfig,
     )>,
     service_upstream: Option<PingoraUpstreamConfig>,
+    native_upstream: Option<PingoraUpstreamConfig>,
     service_route_pattern: Option<String>,
     service_version: Option<String>,
     http_method: Option<String>,
@@ -674,6 +737,7 @@ where
             upstream_timeout: false,
             foundry: None,
             service_upstream: None,
+            native_upstream: None,
             service_route_pattern: None,
             service_version: None,
             http_method: None,
@@ -881,8 +945,21 @@ where
                 &req.method
             };
             let mut resolved = Route::resolve_match(route_method, req.uri.path());
+            if let Some(matched) = resolved.as_mut().ok().filter(|_| !upgrade) {
+                match self.select_native_provider(ctx, matched.route).await {
+                    Ok(Some(provider)) => {
+                        matched.provider = provider;
+                        matched.backend = gateway_core::BackendType::DirectProvider;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        respond_error(session, error, ctx).await?;
+                        return Ok(true);
+                    }
+                }
+            }
             if !self.config.prefer_direct_openai
-                && matches!(&resolved, Ok(matched) if matched.route == Route::LiteLlmAudioTranscriptions)
+                && matches!(&resolved, Ok(matched) if matched.route == Route::LiteLlmAudioTranscriptions && matched.provider == Provider::LiteLlm)
             {
                 match self.store.audio_transcriptions_inherits_wildcard().await {
                     Ok(true) => resolved = Err(GatewayError::UnsupportedRoute),
@@ -963,29 +1040,6 @@ where
                         return Ok(true);
                     }
                 }
-            }
-        }
-        if !upgrade && gateway_core::is_litellm_canonical_route(matched.route) {
-            let native = if self.config.direct_anthropic.is_some()
-                && gateway_core::is_anthropic_route(matched.route)
-            {
-                Some(Provider::Anthropic)
-            } else if self.config.prefer_direct_openai
-                && matches!(
-                    matched.route,
-                    Route::ChatCompletions
-                        | Route::Responses
-                        | Route::LiteLlmEmbeddings
-                        | Route::LiteLlmAudioTranscriptions
-                )
-            {
-                Some(Provider::OpenAiCompatible)
-            } else {
-                None
-            };
-            if let Some(provider) = native {
-                matched.provider = provider;
-                matched.backend = gateway_core::BackendType::DirectProvider;
             }
         }
         if matched.provider == Provider::LiteLlm
@@ -3520,8 +3574,14 @@ where
                 .litellm_upstream
                 .as_ref()
                 .or(self.config.litellm.as_ref()),
-            Provider::Anthropic => self.config.direct_anthropic.as_ref(),
-            Provider::OpenAiCompatible => self.config.direct_openai.as_ref(),
+            Provider::Anthropic => ctx
+                .native_upstream
+                .as_ref()
+                .or(self.config.direct_anthropic.as_ref()),
+            Provider::OpenAiCompatible => ctx
+                .native_upstream
+                .as_ref()
+                .or(self.config.direct_openai.as_ref()),
             Provider::InternalService => ctx.service_upstream.as_ref(),
         }
     }
@@ -3539,7 +3599,7 @@ where
         {
             return false;
         }
-        if self.config.direct_openai.is_none() {
+        if self.config.direct_openai.is_none() && ctx.native_upstream.is_none() {
             return false;
         }
         ctx.fallback_count = 1;
@@ -3657,6 +3717,29 @@ impl<S, R> RelaynaPingoraProxy<S, R>
 where
     S: ProviderConfigLookup,
 {
+    async fn select_native_provider(
+        &self,
+        ctx: &mut PingoraContext,
+        route: Route,
+    ) -> GatewayResult<Option<Provider>> {
+        let Some(provider) = InferenceUpstreams::compatible_native_provider(route) else {
+            return Ok(None);
+        };
+        if let Some(saved) = self.store.active_native_config(provider).await? {
+            let key = saved
+                .credential
+                .as_deref()
+                .ok_or(GatewayError::InvalidConfiguration)?;
+            let upstream = match provider {
+                Provider::Anthropic => PingoraUpstreamConfig::for_anthropic(&saved.base_url, key)?,
+                _ => PingoraUpstreamConfig::from_base_url(&saved.base_url, key)?,
+            };
+            ctx.native_upstream = Some(upstream);
+            return Ok(Some(provider));
+        }
+        Ok(self.config.inference_upstreams().native_provider_for(route))
+    }
+
     async fn configure_litellm_upstream(
         &self,
         ctx: &mut PingoraContext,
@@ -5478,6 +5561,7 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         terminal_status_code: None,
         upstream_timeout: false,
         service_upstream: None,
+        native_upstream: None,
         service_route_pattern: None,
         service_version: None,
         http_method: None,

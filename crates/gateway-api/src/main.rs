@@ -166,7 +166,8 @@ fn main() -> anyhow::Result<()> {
         portal_oidc,
         owner_entra_verifier,
         admission,
-    );
+    )
+    .layer(axum::Extension(proxy_config.inference_upstreams()));
     let control_bind_addr = config.gateway_control_bind_addr;
     let reconciler_store = store.clone();
     let reconciler_redis = redis_control.clone();

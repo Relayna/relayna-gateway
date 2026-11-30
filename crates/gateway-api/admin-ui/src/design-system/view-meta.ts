@@ -48,7 +48,7 @@ export const viewMeta: Record<ViewId, ViewMeta> = {
   providers: {
     title: "Providers",
     domain: "Discover",
-    summary: "Review provider connections and authentication coverage.",
+    summary: "Manage upstream connections for your gateway.",
   },
   services: {
     title: "Services",
@@ -58,7 +58,7 @@ export const viewMeta: Record<ViewId, ViewMeta> = {
   routes: {
     title: "Routes",
     domain: "Discover",
-    summary: "Understand route families, forwarding modes, and service exposure.",
+    summary: "Manage registered service routes and routes backed by a provider.",
   },
   projects: {
     title: "Projects",
