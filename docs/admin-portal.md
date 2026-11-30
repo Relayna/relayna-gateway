@@ -1304,10 +1304,44 @@ The additive `GET /admin-ui/admin/keys/{key_id}/litellm-spend` endpoint requires
 Gateway key. Its `status` is `available`, `not_mapped` or `unavailable`;
 `spend_usd` and `fetched_at` are null unless a read succeeds.
 
+### Customer usage
+
+In **Usage & cost**, select a project or virtual key and apply the filters.
+**Customer usage** opens with Relayna Gateway as its source. Choose the UTC
+date range, then browse 50 customers at a time or look up an exact ID. CSV
+export streams the matching customer totals across all pages. It includes the
+source, project, key when selected, and the reporting dates.
+
+Send `x-customer-id` with a Gateway virtual key to tag a request. Use a stable
+opaque ID of 1–128 ASCII characters. It must start with a letter or digit and
+may also contain periods, underscores, colons, and hyphens. Gateway rejects
+malformed or duplicate IDs after key authentication and strips the header
+before forwarding. Credential prefixes are reserved. If a deployment already
+uses `x-customer-id` as its virtual-key header, that header is used for
+authentication only. A trusted application should derive the ID from its own
+authenticated customer and overwrite any end-user-supplied value. The tag is
+reporting metadata. It grants no access and does not alter budget enforcement.
+
+Gateway groups tagged requests within their recorded project or an individual
+key. The report shows recorded tokens, recorded USD cost, and how many requests
+contributed to that cost. Missing measurements display a dash and export as an
+empty field. Existing usage rows have no customer ID. Other usage filters such
+as provider, model, and status do not constrain this customer report.
+
+The native endpoints are `GET /admin-ui/admin/usage/customers` (`usage:read`)
+and `GET /admin-ui/admin/usage/customers/export.csv` (`usage:export`). Both
+require `project_id` or `key_id` and inclusive `start_date` and `end_date` in
+UTC, up to 366 days. The optional `customer_id` filters either endpoint to one
+ID. Browsing can send the previous response's `next_after` as `after`. Export
+applies the filters to all customers in scope.
+
 ### LiteLLM cost per customer
 
-In **Usage & cost**, select a virtual key to browse **LiteLLM customer costs**
-for its mapped credential. This supports Gateway-managed requests, 50-customer
+Select a virtual key with an enabled LiteLLM credential mapping to make the
+**LiteLLM** source available when a LiteLLM connection is configured. This source
+continues to use `x-litellm-customer-id` and reports activity for the mapped
+credential. A LiteLLM read failure is shown on the LiteLLM report. It supports
+Gateway-managed requests, 50-customer
 pages (100 maximum), exact-ID lookup, and streaming export of all currently
 registered customers with matching activity.
 

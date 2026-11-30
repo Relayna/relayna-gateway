@@ -1450,3 +1450,43 @@ describe("LiteLLM customer costs", () => {
     host.remove();
   });
 });
+
+import { CustomerUsage } from "../crates/gateway-api/admin-ui/src/react/customer-usage";
+
+describe("Gateway customer usage sources", () => {
+  const props = () => ({ projectId: "project-1", keyId: null as string | null, from: "2026-06-02T00:00:00Z", to: "2026-06-02T12:00:00Z", onExport: vi.fn().mockResolvedValue(undefined), onCopyExport: vi.fn().mockResolvedValue(undefined), onShowLiteLlmSpend: vi.fn() });
+
+  it("loads and exports native customer usage without LiteLLM", async () => {
+    const p = props();
+    const user = userEvent.setup();
+    const api = vi.fn().mockResolvedValue({customers:[{customer_id:"tenant-a",requests:2,total_tokens:7,recorded_cost_usd:null,requests_with_cost:0}],next_after:"tenant-a"});
+    render(<CustomerUsage {...p} api={api} />);
+    expect(screen.queryByLabelText("Customer usage source")).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", {name:"Load customer usage"}));
+    expect(await screen.findByRole("rowheader", {name:"tenant-a"})).toBeTruthy();
+    expect(screen.getByText("—")).toBeTruthy();
+    expect(api.mock.lastCall?.[0]).toContain("project_id=project-1");
+    await user.click(screen.getByRole("button", {name:"Next customer page"}));
+    expect(api.mock.lastCall?.[0]).toContain("after=tenant-a");
+    await user.type(screen.getByLabelText("Customer ID (exact)"), "tenant-a");
+    await user.click(screen.getByRole("button", {name:"Export Gateway customers (CSV)"}));
+    expect(p.onExport.mock.lastCall?.[0]).toContain("/usage/customers/export.csv?");
+    expect(p.onExport.mock.lastCall?.[0]).toContain("customer_id=tenant-a");
+    expect(p.onExport.mock.lastCall?.[0]).not.toContain("after=");
+  });
+
+  it("offers LiteLLM only when available and keeps failures on that source", async () => {
+    const user = userEvent.setup();
+    const api = vi.fn().mockResolvedValueOnce({litellm:true}).mockResolvedValueOnce({status:"unavailable"});
+    render(<CustomerUsage {...props()} keyId="key-1" api={api} />);
+    const source = await screen.findByLabelText("Customer usage source");
+    expect((source as HTMLSelectElement).value).toBe("gateway");
+    await user.selectOptions(source, "litellm");
+    await user.click(screen.getByRole("button", {name:"Load customer costs"}));
+    expect(await screen.findByText(/Customer costs unavailable/)).toBeTruthy();
+    expect(api.mock.lastCall?.[0]).toContain("/keys/key-1/litellm-customer-spend?");
+    expect((source as HTMLSelectElement).value).toBe("litellm");
+    expect(screen.queryByRole("button", {name:"Load customer usage"})).toBeNull();
+  });
+});

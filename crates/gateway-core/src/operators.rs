@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const OPERATOR_TOKEN_PREFIX: &str = "op_live_";
+pub(crate) const OPERATOR_TOKEN_PREFIX: &str = "op_live_";
 const LOOKUP_PREFIX_LEN: usize = 16;
 pub const OPERATOR_SCOPE_ALL: &str = "*";
 pub const OPERATOR_ROLE_OWNER: &str = "owner";

@@ -5,7 +5,7 @@ import { mountRouteConfiguration } from "./react/route-configuration";
 import { mountKeyRouteBindings } from "./react/key-route-bindings";
 import { mountIdentityEditor } from "./react/mount-identity-editor";
 import { mountUserTokenForwarding } from "./react/user-token-forwarding";
-import { mountLiteLlmCustomerSpend } from "./react/litellm-customer-spend";
+import { mountCustomerUsage } from "./react/customer-usage";
 import { profileFields, profilesFromForm, showProfileError, profileKeyOptions } from "./auth-profiles";
 import { keyLifecycle, reliability, fetchComplete } from "./monitoring";
 import { mountTraffic, trafficDuration } from "./traffic";
@@ -3301,16 +3301,13 @@ async function loadUsage(event) {
     <div class="monitor-filter-chips" aria-label="Applied usage filters"><span><i class="ti ti-calendar" aria-hidden="true"></i>${query.get("from") && query.get("to") ? `${esc(new Date(query.get("from")).toLocaleDateString())} – ${esc(new Date(query.get("to")).toLocaleDateString())}` : "All time"}</span><span><i class="ti ti-folder" aria-hidden="true"></i>${esc(query.get("project_id") ? usageProjectName(query.get("project_id")) : "All projects")}</span>${[...query].filter(([key]) => !["from", "to", "project_id", "offset", "limit", "timeseries_limit", "service_timeseries_limit", "breakdown_limit", "sort_by", "interval"].includes(key)).map(([key, value]) => `<span>${esc(key.replaceAll("_", " "))}<strong>${esc(value)}</strong></span>`).join("")}</div>
     <div data-usage-summary aria-busy="true">${emptyState("Loading usage summary…")}</div>
     ${usageChartsShell()}
-    ${query.get("key_id") ? `<p><button type="button" data-usage-litellm-spend>View LiteLLM reported spend</button> <span class="help">Current mapped-key counter · independent of date filters</span></p>` : ""}
-    ${query.get("key_id") ? '<div data-usage-litellm-customers data-react-ui></div>' : '<p class="help">Select a virtual key and apply filters to view LiteLLM reported spend and customer costs for its mapped credential.</p>'}
+    <div data-usage-customers data-react-ui></div>
     ${sections.map(([section, title]) => `<h4>${esc(title)}</h4><div data-usage-section="${attr(section)}">${emptyState("Select this section to load it.")}</div>`).join("")}
   `;
-  root.querySelector("[data-usage-litellm-spend]")?.addEventListener("click", handleAsync(() => showLiteLlmSpend(query.get("key_id"))));
-  const customerSpend = root.querySelector("[data-usage-litellm-customers]");
-  if (customerSpend) usageLoad.disposeCustomerSpend = mountLiteLlmCustomerSpend(customerSpend, {
-    keyId: query.get("key_id"), from: query.get("from"), to: query.get("to"), api,
-    onExport: (dates, signal) => downloadCustomerUsageExport(query.get("key_id"), dates, signal),
-    onCopyExport: (dates) => copyCustomerUsageExport(query.get("key_id"), dates),
+  usageLoad.disposeCustomerSpend = mountCustomerUsage(root.querySelector("[data-usage-customers]"), {
+    projectId: query.get("project_id"), keyId: query.get("key_id"), from: query.get("from"), to: query.get("to"), api,
+    onExport: downloadCustomerUsageExport, onCopyExport: copyCustomerUsageExport,
+    onShowLiteLlmSpend: handleAsync(() => showLiteLlmSpend(query.get("key_id"))),
   });
   // Summary and rows settle independently. Neither failure replaces the other.
   // Reserve their places before restored Show all tabs enqueue optional reads.
@@ -3811,24 +3808,20 @@ async function downloadAllUsageExport(format, baseQuery) {
   }
 }
 
-function customerUsageExportPath(keyId, dates) {
-  return `/admin-ui/admin/keys/${encodeURIComponent(keyId)}/litellm-customer-spend/export.csv?${new URLSearchParams(dates)}`;
-}
-
-async function copyCustomerUsageExport(keyId, dates) {
-  const url = `${location.origin}${customerUsageExportPath(keyId, dates)}`;
+async function copyCustomerUsageExport(path) {
+  const url = `${location.origin}${path}`;
   const quotedUrl = `'${url.replaceAll("'", "'\\''")}'`;
   await navigator.clipboard.writeText(`curl --fail --show-error --remove-on-error -H "Authorization: Bearer $GATEWAY_OPERATOR_TOKEN" ${quotedUrl} --output relayna-customer-usage.csv`);
 }
 
-async function downloadCustomerUsageExport(keyId, dates, signal) {
+async function downloadCustomerUsageExport(path, dates, signal) {
   if (!window.showSaveFilePicker) throw new Error("Streaming file downloads require a supported browser; use Copy export curl.");
   const file = await window.showSaveFilePicker({ suggestedName: `relayna-customer-usage-${dates.start_date}-${dates.end_date}.csv`, types: [{ description: "Customer usage CSV", accept: { "text/csv": [".csv"] } }] });
   const requestSignal = AbortSignal.any([signal, viewController.signal]);
   requestSignal.throwIfAborted();
   const writable = await file.createWritable();
   try {
-    const response = await fetch(customerUsageExportPath(keyId, dates), { headers: usageExportHeaders(), signal: requestSignal });
+    const response = await fetch(path, { headers: usageExportHeaders(), signal: requestSignal });
     if (!response.ok || !response.body) throw new Error("Customer export unavailable");
     await response.body.pipeTo(writable, { signal: requestSignal });
   } catch (error) {
@@ -5915,7 +5908,7 @@ function clearDirtyForms() {
 }
 document.addEventListener("input", (event) => {
   const form = event.target.closest?.("form");
-  if (!form || ["login-form", "usage-form", "usage-export-form", "litellm-customer-spend-form", "traffic-filters", "task-usage-form", "debug-bundle-form", "audit-form", "policy-sim-form"].includes(form.id)) return;
+  if (!form || ["login-form", "usage-form", "usage-export-form", "litellm-customer-spend-form", "gateway-customer-usage-form", "traffic-filters", "task-usage-form", "debug-bundle-form", "audit-form", "policy-sim-form"].includes(form.id)) return;
   form.dataset.dirty = "true";
 });
 window.addEventListener("beforeunload", (event) => {
