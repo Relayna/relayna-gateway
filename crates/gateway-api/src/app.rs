@@ -44,9 +44,9 @@ use gateway_core::{
     PortalAccessStore, PortalMember, ProjectCreateRequest, ProjectMembership,
     ProjectMembershipUpsertRequest, ProjectPatchRequest, ProjectResponse, Provider,
     ProviderConfigCreateRequest, ProviderConfigLookup, ProviderConfigPatchRequest,
-    ProviderConfigResponse, ProviderHealthState, ProviderHealthStatus, ProviderIntelligenceStore,
-    Route, ServiceCreateRequest, ServiceImportDiff, ServiceImportValidationIssue,
-    ServiceMemberRole, ServiceMembership, ServiceMembershipUpsertRequest, ServiceOpenApiEndpoint,
+    ProviderHealthState, ProviderHealthStatus, ProviderIntelligenceStore, Route,
+    ServiceCreateRequest, ServiceImportDiff, ServiceImportValidationIssue, ServiceMemberRole,
+    ServiceMembership, ServiceMembershipUpsertRequest, ServiceOpenApiEndpoint,
     ServiceOpenApiPreview, ServiceOpenApiPreviewRequest, ServiceOpenApiSyncRequest,
     ServicePatchRequest, ServiceRegistryLookup, ServiceRegistrySnapshot, ServiceResponse,
     SharedGatewayAuthRuntime, StudioConnectionEnv, StudioConnectionPatchRequest,
@@ -3901,16 +3901,35 @@ async fn create_provider(
     headers: HeaderMap,
     Json(request): Json<ProviderConfigCreateRequest>,
 ) -> Response {
-    admin_mutation(
-        headers,
-        &state,
-        SCOPE_PROVIDERS_UPDATE,
-        "providers:create",
-        "provider",
-        |provider: &ProviderConfigResponse| Some(provider.id.to_string()),
-        |store| async move { store.create_provider_config(request).await },
-    )
-    .await
+    let scopes = if request.service_name().is_some() {
+        &[SCOPE_PROVIDERS_UPDATE, SCOPE_SERVICES_UPDATE][..]
+    } else {
+        &[SCOPE_PROVIDERS_UPDATE][..]
+    };
+    let actor = match require_admin_scopes(&state, &headers, scopes).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    match state.store.create_provider_config(request).await {
+        Ok(provider) => {
+            if let Err(error) = record_admin_audit(
+                &state,
+                &headers,
+                &actor,
+                "providers:create",
+                "provider",
+                Some(provider.id.to_string()),
+                None,
+                audit_json(&provider),
+            )
+            .await
+            {
+                return error_response(&headers, error);
+            }
+            Json(provider).into_response()
+        }
+        Err(error) => error_response(&headers, error),
+    }
 }
 
 async fn verify_foundry_provider(
@@ -4111,6 +4130,14 @@ async fn patch_provider(
         Ok(before) => before,
         Err(error) => return error_response(&headers, error),
     };
+    if (patch.service_name.is_some()
+        || before
+            .as_ref()
+            .is_some_and(|provider| provider.service_name.is_some()))
+        && !actor.has_scope(SCOPE_SERVICES_UPDATE)
+    {
+        return error_response(&headers, GatewayError::InsufficientOperatorScope);
+    }
 
     match state.store.patch_provider_config(provider_id, patch).await {
         Ok(Some(provider)) => {
@@ -4148,6 +4175,13 @@ async fn delete_provider(
         Ok(before) => before,
         Err(error) => return error_response(&headers, error),
     };
+    if before
+        .as_ref()
+        .is_some_and(|provider| provider.service_name.is_some())
+        && !actor.has_scope(SCOPE_SERVICES_UPDATE)
+    {
+        return error_response(&headers, GatewayError::InsufficientOperatorScope);
+    }
 
     match state.store.delete_provider_config(provider_id).await {
         Ok(true) => {
@@ -4263,7 +4297,7 @@ async fn list_provider_routes(
         let (openai_routes, anthropic_routes, registered_litellm, openai, anthropic) = tokio::try_join!(
             store.list_openai_route_settings(),
             store.list_anthropic_route_settings(),
-            store.active_litellm_config(),
+            store.active_legacy_litellm_config(),
             store.active_native_config(Provider::OpenAiCompatible),
             store.active_native_config(Provider::Anthropic),
         )?;
@@ -6201,6 +6235,13 @@ async fn mutate_provider_enabled(
         Ok(before) => before,
         Err(error) => return error_response(&headers, error),
     };
+    if before
+        .as_ref()
+        .is_some_and(|provider| provider.service_name.is_some())
+        && !actor.has_scope(SCOPE_SERVICES_UPDATE)
+    {
+        return error_response(&headers, GatewayError::InsufficientOperatorScope);
+    }
 
     match state
         .store
@@ -7368,7 +7409,12 @@ struct LiteLlmUiUpstream {
 }
 
 async fn resolve_litellm_ui_upstream(state: &AppState) -> GatewayResult<LiteLlmUiUpstream> {
-    let active = state.store.active_litellm_config().await?;
+    let legacy = state.store.active_legacy_litellm_config().await?;
+    let active = if legacy.is_none() && state.litellm_service_key.is_empty() {
+        state.store.active_litellm_config().await?
+    } else {
+        legacy
+    };
     let base_url = active
         .as_ref()
         .map(|config| config.base_url.clone())
@@ -9332,6 +9378,7 @@ mod tests {
             request.validate()?;
             let now = Utc::now();
             Ok(ProviderConfigResponse {
+                service_name: None,
                 foundry: None,
                 id: Uuid::new_v4(),
                 provider: request.provider,
@@ -9452,6 +9499,7 @@ mod tests {
             }
             let now = Utc::now();
             let response = ServiceResponse {
+                provider_config_id: None,
                 historical_usage_repricing: None,
                 foundry: None,
                 access: request.access.clone(),
@@ -9646,6 +9694,7 @@ mod tests {
             }
 
             let response = ServiceResponse {
+                provider_config_id: None,
                 historical_usage_repricing: None,
                 foundry: None,
                 access: Default::default(),
@@ -12023,6 +12072,7 @@ mod tests {
     fn openapi_test_service(upstream_base_url: String) -> ServiceResponse {
         let now = Utc::now();
         ServiceResponse {
+            provider_config_id: None,
             historical_usage_repricing: None,
             foundry: None,
             access: Default::default(),

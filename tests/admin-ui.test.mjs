@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import "./admin-ui-catalog-visuals.test.mjs";
+import "./admin-ui-key-provider-access.test.mjs";
+
 import "./admin-ui-governance-visuals.test.mjs";
 import "./admin-ui-owner-visuals.test.mjs";
 import "./admin-ui-global-visuals.test.mjs";
@@ -273,9 +275,9 @@ test("admin portal surfaces async action failures", () => {
   assert.match(js, /data-close-message/);
   assert.match(css, /\.message-box/);
   assert.doesNotMatch(html, /id="notice"/);
+  assert.match(js, /handleAsync\(event => createKey\(event, getProviderAccess\(\)\)\)/);
   for (const handler of [
     "createProject",
-    "createKey",
     "submitService",
     "patchService",
     "saveStudioConnection",

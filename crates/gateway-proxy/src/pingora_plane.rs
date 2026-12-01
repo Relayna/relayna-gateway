@@ -635,6 +635,8 @@ pub struct PingoraContext {
     )>,
     service_upstream: Option<PingoraUpstreamConfig>,
     native_upstream: Option<PingoraUpstreamConfig>,
+    pub(super) provider_managed_service: bool,
+    service_litellm_exposure: Option<LiteLlmSensitiveRouteExposure>,
     service_route_pattern: Option<String>,
     service_version: Option<String>,
     http_method: Option<String>,
@@ -740,6 +742,8 @@ where
             foundry: None,
             service_upstream: None,
             native_upstream: None,
+            provider_managed_service: false,
+            service_litellm_exposure: None,
             service_route_pattern: None,
             service_version: None,
             http_method: None,
@@ -908,6 +912,15 @@ where
             None
         };
         let mut matched = if let Some(registration) = persisted_service {
+            if registration.provider_binding.is_some()
+                && !registration
+                    .allowed_methods
+                    .iter()
+                    .any(|method| method == req.method.as_str())
+            {
+                respond_error(session, GatewayError::UnsupportedRoute, ctx).await?;
+                return Ok(true);
+            }
             ctx.access = registration.access.clone();
             let service_name = registration.name.clone();
             let upstream = match self
@@ -1542,6 +1555,18 @@ where
                 }
                 if let Some(service_name) = matched.service_name.as_deref() {
                     if ctx.service_upstream.is_some() {
+                        if !sensitive_litellm_passthrough_authorized(
+                            ctx.service_litellm_exposure,
+                            ctx.entra_identity.as_ref(),
+                        ) {
+                            respond_error(
+                                session,
+                                GatewayError::InsufficientEntraAuthorization,
+                                ctx,
+                            )
+                            .await?;
+                            return Ok(true);
+                        }
                         ctx.route_match = Some(matched);
                         ctx.key = Some(key);
                         return Ok(false);
@@ -2294,6 +2319,9 @@ where
 
         let authorization =
             evaluate_policy(&policy, route, matched.provider, &features).and_then(|()| {
+                if ctx.provider_managed_service {
+                    require_service_grant(&policy, &matched)?;
+                }
                 if ctx.access.is_task_service() {
                     authorize_task_service(
                         &policy,
@@ -2725,7 +2753,7 @@ where
         let upstream = self
             .upstream_for(ctx)
             .ok_or_else(|| PingoraError::new(ErrorType::InternalError))?;
-        if ctx.socket && ctx.direct_litellm_passthrough {
+        if (ctx.socket && ctx.direct_litellm_passthrough) || ctx.provider_managed_service {
             // Strip LiteLLM's alternate socket credential before injecting any
             // configured header (which may itself be named api-key).
             upstream_request.remove_header("api-key");
@@ -3687,7 +3715,31 @@ where
             ctx.foundry = Some((binding.clone(), config));
             Ok(upstream)
         } else {
-            service_upstream_from_registration(registration)
+            let upstream = service_upstream_from_registration(registration)?;
+            ctx.provider_managed_service = registration.provider_binding.is_some();
+            if registration
+                .provider_binding
+                .as_ref()
+                .is_some_and(|binding| binding.kind == gateway_core::ProviderConfigKind::LiteLlm)
+            {
+                let path = route_pattern_wildcard_suffix(uri.path(), &registration.route_pattern)
+                    .ok_or(GatewayError::UnsupportedRoute)?;
+                let settings = self.store.litellm_passthrough_settings().await?;
+                let exposure = settings.sensitive_exposure_for_path(&path);
+                if settings.denies_path(&path)
+                    || matches!(
+                        exposure,
+                        Some(
+                            LiteLlmSensitiveRouteExposure::Disabled
+                                | LiteLlmSensitiveRouteExposure::TrustedIngress
+                        )
+                    )
+                {
+                    return Err(GatewayError::PolicyDenied);
+                }
+                ctx.service_litellm_exposure = exposure;
+            }
+            Ok(upstream)
         }
     }
 
@@ -3775,7 +3827,7 @@ where
         key: Option<&AuthenticatedKey>,
         passthrough_credential: Option<String>,
     ) -> GatewayResult<()> {
-        let litellm_config = self.store.active_litellm_config().await?;
+        let litellm_config = self.store.active_legacy_litellm_config().await?;
         let mapped_credential = if let Some(key) = key {
             self.store
                 .litellm_credential_mapping_for_context(key.key_id, key.project_id)
@@ -4262,6 +4314,9 @@ fn prepare_upstream_authority_and_credentials(
         upstream_request.remove_header(header_name);
     }
     upstream_request.insert_header("host", upstream.host_header_value())?;
+    if upstream.service_key.is_empty() {
+        return Ok(());
+    }
     match upstream.credential_header_mode {
         CredentialHeaderMode::AuthorizationBearer => {
             upstream_request
@@ -4496,21 +4551,25 @@ fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
     None
 }
 
+pub(super) fn require_service_grant(policy: &KeyPolicy, matched: &RouteMatch) -> GatewayResult<()> {
+    if matched
+        .service_name
+        .as_ref()
+        .is_some_and(|name| policy.allowed_services.contains(name))
+    {
+        Ok(())
+    } else {
+        Err(GatewayError::PolicyDenied)
+    }
+}
+
 fn authorize_task_service(
     policy: &KeyPolicy,
     matched: &RouteMatch,
     operation: Option<&TaskOperation>,
     body_empty: bool,
 ) -> GatewayResult<()> {
-    // An empty service allowlist is unrestricted for ordinary service routes.
-    // Task submissions and reads require a grant for this resolved service.
-    if !matched
-        .service_name
-        .as_ref()
-        .is_some_and(|name| policy.allowed_services.contains(name))
-    {
-        return Err(GatewayError::PolicyDenied);
-    }
+    require_service_grant(policy, matched)?;
     match operation {
         Some(TaskOperation::Events) if !policy.allow_streaming => Err(GatewayError::PolicyDenied),
         Some(TaskOperation::Cancel(_) | TaskOperation::Usage(_) | TaskOperation::Output(..))
@@ -5492,13 +5551,21 @@ fn service_upstream_from_registration(
     registration: &gateway_core::ServiceRegistration,
 ) -> GatewayResult<PingoraUpstreamConfig> {
     registration.ensure_routable()?;
-    PingoraUpstreamConfig::from_base_url(
+    let upstream = PingoraUpstreamConfig::from_base_url(
         registration
             .upstream_base_url
             .as_deref()
             .unwrap_or_default(),
         registration.credential_secret.clone().unwrap_or_default(),
-    )
+    )?;
+    match &registration.provider_binding {
+        Some(binding) => upstream.with_credential_header(
+            binding.credential_header_mode,
+            binding.credential_header_name.clone(),
+            binding.credential_header_value_format,
+        ),
+        None => Ok(upstream),
+    }
 }
 
 fn is_retry_safe_proxy_error(error: &PingoraError) -> bool {
@@ -5597,6 +5664,8 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         upstream_timeout: false,
         service_upstream: None,
         native_upstream: None,
+        provider_managed_service: false,
+        service_litellm_exposure: None,
         service_route_pattern: None,
         service_version: None,
         http_method: None,
@@ -6280,6 +6349,7 @@ mod tests {
     fn service_endpoint_context_uses_template_with_concrete_fallback() {
         let now = Utc::now();
         let registration = gateway_core::ServiceRegistration {
+            provider_binding: None,
             foundry: None,
             access: Default::default(),
             name: "jobs".to_owned(),

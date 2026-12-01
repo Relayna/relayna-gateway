@@ -237,6 +237,15 @@ and `anthropic` provider kinds. Both use the existing write-only
 allows one enabled saved connection per native provider kind. The migration
 preserves existing rows and requires no data backfill.
 
+`20261201000100_provider_services.sql` adds the vLLM, SGLang, and Ollama
+provider kinds and an optional `service_name` for LiteLLM. A provider and
+its service registration are saved in one transaction. The
+`service_registrations.provider_config_id` foreign key binds the matching
+service name and removes the service when its provider is deleted. Runtime
+service reads use `effective_service_registrations` to resolve the upstream
+URL, credential, and enablement from the provider record. Existing rows
+retain their routing behavior without backfill.
+
 `20260920000400_provider_config_revision.sql` adds `config_revision` (positive
 `bigint`, initially 1). A database trigger increments it on every row update,
 including direct SQL and enable/disable changes. Foundry token caches use this
@@ -255,9 +264,9 @@ for registration, permissions and rollout boundaries.
 | Key | Details |
 | --- | --- |
 | Primary key | `id uuid` generated with `gen_random_uuid()`. |
-| Unique keys | `(provider, name)` is unique. One enabled connection is allowed per LiteLLM or native provider kind. |
-| Checks | `provider` must be `litellm`, `internal-service`, `azure-foundry`, `openai-compatible`, or `anthropic`. Names must be non-empty and at most 120 characters. Base URLs use HTTP or HTTPS. Saved native connections require an origin URL and API key. |
-| Header fields | `credential_header_mode`, `credential_header_name`, and `credential_header_value_format` control whether LiteLLM receives `Authorization: Bearer <key>`, a raw custom credential header such as `x-litellm-api-key: <key>`, or a bearer-prefixed custom header such as `x-litellm-key: Bearer <key>`. Native connections derive their header from the provider kind. |
+| Unique keys | `(provider, name)` is unique. One enabled connection is allowed for legacy LiteLLM routing and for each native provider kind. Namespaced connections can coexist with distinct service names. |
+| Checks | `provider` must be `litellm`, `internal-service`, `azure-foundry`, `openai-compatible`, `anthropic`, `vllm`, `sglang`, or `ollama`. Names must be non-empty and at most 120 characters. Base URLs use HTTP or HTTPS. Saved native connections require an origin URL and API key. |
+| Header fields | `credential_header_mode`, `credential_header_name`, and `credential_header_value_format` control whether a service provider or legacy LiteLLM receives `Authorization: Bearer <key>`, a raw custom credential header such as `x-litellm-api-key: <key>`, or a bearer-prefixed custom header such as `x-litellm-key: Bearer <key>`. Native connections derive their header from the provider kind. |
 | Secret fields | `credential_secret` stores the internal upstream credential and is treated as write-only by API responses. |
 | Required data | Needed when operators configure runtime provider settings through the admin API or portal instead of environment fallback. |
 

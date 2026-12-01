@@ -70,6 +70,7 @@ const values = visual => visual.distribution.map(item => item.value);
 {
   assert.equal(catalogCredentialState({ credential_configured: true }).configured, true);
   assert.equal(catalogCredentialState({ credential_configured: false }).configured, false);
+  assert.deepEqual(catalogCredentialState({ service_name: "ollama", credential_configured: false }), { label: "none", tone: "neutral", configured: false });
   assert.equal(catalogCredentialState({ provider: "azure-foundry", foundry: {} }).configured, null, "unknown Azure identity methods cannot appear configured");
   assert.equal(catalogCredentialState({ provider: "azure-foundry", credential_configured: false, foundry: { method: "workload_identity" } }).tone, "neutral", "saved Azure identity is not a verified connection");
 }
@@ -133,8 +134,9 @@ const values = visual => visual.distribution.map(item => item.value);
   assert.equal(document.querySelector('[data-project-action="delete"]').dataset.projectId, "project-id");
   assert.equal(document.querySelectorAll("img").length, 0);
   assert.ok(document.querySelector(".table-wrap"));
-  document.body.innerHTML = render("providerTable")([{ id: "provider-id", name: hostile, provider: "litellm", enabled: true, credential_configured: true }]);
-  assert.equal(document.querySelectorAll("th").length, 6);
+  document.body.innerHTML = render("providerTable")([{ id: "provider-id", name: hostile, provider: "litellm", service_name: "litellm", enabled: true, credential_configured: true }]);
+  assert.equal(document.querySelectorAll("th").length, 7);
+  assert.match(document.body.textContent, /\/services\/litellm\/\*/);
   assert.equal(document.querySelectorAll("form").length, 0);
   assert.equal(document.querySelectorAll("[data-provider-action]").length, 0);
   assert.equal(document.querySelector("[data-provider-settings]").dataset.providerSettings, "provider-id");
