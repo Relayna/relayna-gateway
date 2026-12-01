@@ -25083,162 +25083,167 @@ function GatewayCustomerUsage({ projectId, keyId, from, to, api, onExport, onCop
 		}
 	};
 	if (!projectId && !keyId) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Select a project or virtual key and apply filters to view Gateway customer usage." });
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-			className: "help",
-			children: "Relayna Gateway records customer usage from the x-customer-id request header. Choose UTC dates. The applied project and key define the report scope."
-		}),
-		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
-			id: "gateway-customer-usage-form",
-			className: "form-grid",
-			onSubmit: (event) => {
-				event.preventDefault();
-				load([null]);
-			},
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, {
-					label: "From (UTC day)",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Input, {
-						type: "date",
-						required: true,
-						disabled: busy || exporting,
-						value: dates.start_date,
-						onChange: (event) => {
-							setDates({
-								...dates,
-								start_date: event.target.value
-							});
-							reset();
-						}
-					})
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, {
-					label: "To (UTC day)",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Input, {
-						type: "date",
-						required: true,
-						disabled: busy || exporting,
-						value: dates.end_date,
-						onChange: (event) => {
-							setDates({
-								...dates,
-								end_date: event.target.value
-							});
-							reset();
-						}
-					})
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, {
-					label: "Customer ID (exact)",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Input, {
-						type: "search",
-						maxLength: 128,
-						disabled: busy || exporting,
-						value: id,
-						onChange: (event) => {
-							setId(event.target.value);
-							reset();
-						}
-					})
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "form-actions wide-field",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
-						type: "submit",
-						disabled: busy,
-						children: busy ? "Loading customer usage…" : "Load customer usage"
-					})
-				})
-			]
-		}),
-		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "form-actions",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
-					disabled: exporting,
-					onClick: () => void exportCsv(false),
-					children: "Export Gateway customers (CSV)"
-				}),
-				exporting && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
-					onClick: () => {
-						exportRequest.current?.abort();
-						setExporting(false);
-						setExportStatus("Export cancelled.");
-					},
-					children: "Cancel export"
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
-					onClick: () => void exportCsv(true),
-					children: "Copy export curl"
-				})
-			]
-		}),
-		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-			role: "status",
-			children: exportStatus
-		}),
-		error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-			role: "alert",
-			children: error
-		}),
-		page && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			"aria-busy": busy,
-			children: [page.customers.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "table-wrap",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", { children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("caption", {
-						className: "sr-only",
-						children: "Gateway customer usage for the applied scope and UTC days"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
-							scope: "col",
-							children: "Customer ID"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
-							scope: "col",
-							children: "Requests"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
-							scope: "col",
-							children: "Recorded tokens"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
-							scope: "col",
-							children: "Recorded cost (USD)"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
-							scope: "col",
-							children: "Requests with cost"
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "grid min-w-0 gap-[var(--rg-space-4)]",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: "help",
+				children: "Relayna Gateway records customer usage from the x-customer-id request header. Choose UTC dates. The applied project and key define the report scope."
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+				id: "gateway-customer-usage-form",
+				className: "form-grid",
+				onSubmit: (event) => {
+					event.preventDefault();
+					load([null]);
+				},
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, {
+						label: "From (UTC day)",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Input, {
+							type: "date",
+							required: true,
+							disabled: busy || exporting,
+							value: dates.start_date,
+							onChange: (event) => {
+								setDates({
+									...dates,
+									start_date: event.target.value
+								});
+								reset();
+							}
 						})
-					] }) }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children: page.customers.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
-							scope: "row",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: row.customer_id })
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, {
+						label: "To (UTC day)",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Input, {
+							type: "date",
+							required: true,
+							disabled: busy || exporting,
+							value: dates.end_date,
+							onChange: (event) => {
+								setDates({
+									...dates,
+									end_date: event.target.value
+								});
+								reset();
+							}
+						})
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, {
+						label: "Customer ID (exact)",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Input, {
+							type: "search",
+							maxLength: 128,
+							disabled: busy || exporting,
+							value: id,
+							onChange: (event) => {
+								setId(event.target.value);
+								reset();
+							}
+						})
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "actions wide-field",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
+							type: "submit",
+							disabled: busy,
+							children: busy ? "Loading customer usage…" : "Load customer usage"
+						})
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "actions",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
+						disabled: exporting,
+						onClick: () => void exportCsv(false),
+						children: "Export Gateway customers (CSV)"
+					}),
+					exporting && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
+						onClick: () => {
+							exportRequest.current?.abort();
+							setExporting(false);
+							setExportStatus("Export cancelled.");
+						},
+						children: "Cancel export"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
+						onClick: () => void exportCsv(true),
+						children: "Copy export curl"
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				role: "status",
+				className: exportStatus ? "help" : "sr-only",
+				children: exportStatus
+			}),
+			error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				role: "alert",
+				children: error
+			}),
+			page && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "grid min-w-0 gap-[var(--rg-space-3)]",
+				"aria-busy": busy,
+				children: [page.customers.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "table-wrap",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", { children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("caption", {
+							className: "sr-only",
+							children: "Gateway customer usage for the applied scope and UTC days"
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.requests.toLocaleString() }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.total_tokens?.toLocaleString() ?? "—" }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.recorded_cost_usd === null ? "—" : usd.format(row.recorded_cost_usd) }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.requests_with_cost.toLocaleString() })
-					] }, row.customer_id)) })
-				] })
-			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "No tagged requests for the selected scope and dates." }), (after.length > 1 || page.next_after) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "form-actions",
-				role: "group",
-				"aria-label": "Customer pagination",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
-					disabled: busy || after.length === 1,
-					onClick: () => void load(after.slice(0, -1)),
-					children: "Previous customer page"
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
-					disabled: busy || !page.next_after,
-					onClick: () => void load([...after, page.next_after]),
-					children: "Next customer page"
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: "Customer ID"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: "Requests"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: "Recorded tokens"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: "Recorded cost (USD)"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: "Requests with cost"
+							})
+						] }) }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children: page.customers.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+								scope: "row",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: row.customer_id })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.requests.toLocaleString() }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.total_tokens?.toLocaleString() ?? "—" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.recorded_cost_usd === null ? "—" : usd.format(row.recorded_cost_usd) }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: row.requests_with_cost.toLocaleString() })
+						] }, row.customer_id)) })
+					] })
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "No tagged requests for the selected scope and dates." }), (after.length > 1 || page.next_after) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "actions",
+					role: "group",
+					"aria-label": "Customer pagination",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
+						disabled: busy || after.length === 1,
+						onClick: () => void load(after.slice(0, -1)),
+						children: "Previous customer page"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button, {
+						disabled: busy || !page.next_after,
+						onClick: () => void load([...after, page.next_after]),
+						children: "Next customer page"
+					})]
 				})]
-			})]
-		})
-	] });
+			})
+		]
+	});
 }
 function mountCustomerUsage(host, props) {
 	const root = (0, import_client$1.createRoot)(host);

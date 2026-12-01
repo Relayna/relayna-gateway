@@ -4446,6 +4446,14 @@
     gap: calc(var(--spacing) * 5);
   }
 
+  .gap-\[var\(--rg-space-3\)\] {
+    gap: var(--rg-space-3);
+  }
+
+  .gap-\[var\(--rg-space-4\)\] {
+    gap: var(--rg-space-4);
+  }
+
   :where(.divide-y > :not(:last-child)) {
     --tw-divide-y-reverse: 0;
     border-bottom-style: var(--tw-border-style);

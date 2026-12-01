@@ -125,22 +125,22 @@ function GatewayCustomerUsage({ projectId, keyId, from, to, api, onExport, onCop
   };
   if (!projectId && !keyId) return <p>Select a project or virtual key and apply filters to view Gateway customer usage.</p>;
 
-  return <>
+  return <div className="grid min-w-0 gap-[var(--rg-space-4)]">
     <p className="help">Relayna Gateway records customer usage from the x-customer-id request header. Choose UTC dates. The applied project and key define the report scope.</p>
     <form id="gateway-customer-usage-form" className="form-grid" onSubmit={event => { event.preventDefault(); void load([null]); }}>
       <Field label="From (UTC day)"><Input type="date" required disabled={busy || exporting} value={dates.start_date} onChange={event => { setDates({ ...dates, start_date: event.target.value }); reset(); }} /></Field>
       <Field label="To (UTC day)"><Input type="date" required disabled={busy || exporting} value={dates.end_date} onChange={event => { setDates({ ...dates, end_date: event.target.value }); reset(); }} /></Field>
       <Field label="Customer ID (exact)"><Input type="search" maxLength={128} disabled={busy || exporting} value={id} onChange={event => { setId(event.target.value); reset(); }} /></Field>
-      <div className="form-actions wide-field"><Button type="submit" disabled={busy}>{busy ? "Loading customer usage…" : "Load customer usage"}</Button></div>
+      <div className="actions wide-field"><Button type="submit" disabled={busy}>{busy ? "Loading customer usage…" : "Load customer usage"}</Button></div>
     </form>
-    <div className="form-actions">
+    <div className="actions">
       <Button disabled={exporting} onClick={() => void exportCsv(false)}>Export Gateway customers (CSV)</Button>
       {exporting && <Button onClick={() => { exportRequest.current?.abort(); setExporting(false); setExportStatus("Export cancelled."); }}>Cancel export</Button>}
       <Button onClick={() => void exportCsv(true)}>Copy export curl</Button>
     </div>
-    <p role="status">{exportStatus}</p>
+    <p role="status" className={exportStatus ? "help" : "sr-only"}>{exportStatus}</p>
     {error && <p role="alert">{error}</p>}
-    {page && <div aria-busy={busy}>
+    {page && <div className="grid min-w-0 gap-[var(--rg-space-3)]" aria-busy={busy}>
       {page.customers.length ? <div className="table-wrap"><table>
         <caption className="sr-only">Gateway customer usage for the applied scope and UTC days</caption>
         <thead><tr><th scope="col">Customer ID</th><th scope="col">Requests</th><th scope="col">Recorded tokens</th><th scope="col">Recorded cost (USD)</th><th scope="col">Requests with cost</th></tr></thead>
@@ -149,12 +149,12 @@ function GatewayCustomerUsage({ projectId, keyId, from, to, api, onExport, onCop
           <td>{row.recorded_cost_usd === null ? "—" : usd.format(row.recorded_cost_usd)}</td><td>{row.requests_with_cost.toLocaleString()}</td>
         </tr>)}</tbody>
       </table></div> : <p>No tagged requests for the selected scope and dates.</p>}
-      {(after.length > 1 || page.next_after) && <div className="form-actions" role="group" aria-label="Customer pagination">
+      {(after.length > 1 || page.next_after) && <div className="actions" role="group" aria-label="Customer pagination">
         <Button disabled={busy || after.length === 1} onClick={() => void load(after.slice(0, -1))}>Previous customer page</Button>
         <Button disabled={busy || !page.next_after} onClick={() => void load([...after, page.next_after])}>Next customer page</Button>
       </div>}
     </div>}
-  </>;
+  </div>;
 }
 
 export function mountCustomerUsage(host: HTMLElement, props: Props) {
