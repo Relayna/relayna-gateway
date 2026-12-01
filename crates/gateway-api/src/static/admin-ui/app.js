@@ -22640,7 +22640,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 function keyProviderAccessCatalog(providers, services, inventory) {
 	const connections = new Map(providers.map((provider) => [provider.id, provider]));
 	const serviceOptions = services.map((service) => {
-		const connection = connections.get(service.provider_config_id ?? "");
+		const connection = connections.get(service.provider_config_id ?? service.foundry?.provider_id ?? "");
 		const canonicalServicePath = [
 			"/summary",
 			"/translation",
@@ -22649,13 +22649,13 @@ function keyProviderAccessCatalog(providers, services, inventory) {
 		].includes(service.route_pattern);
 		return {
 			id: `service:${service.name}`,
-			label: connection?.name || service.name,
+			label: service.provider_config_id ? connection?.name || service.name : service.name,
 			path: service.route_pattern,
 			policyRoute: canonicalServicePath ? service.route_pattern : "/services/*",
 			provider: "internal-service",
-			enabled: service.enabled === true,
+			enabled: service.enabled === true && !service.missing_runtime_fields?.length && connection?.enabled !== false,
 			service: service.name,
-			kind: connection?.provider
+			kind: connection?.provider ?? (service.foundry ? "azure-foundry" : void 0)
 		};
 	});
 	const operationOptions = [];
@@ -22688,9 +22688,22 @@ function keyProviderAccessCatalog(providers, services, inventory) {
 			});
 		}
 	}
+	const activeAdapters = new Set(Object.values(inventory?.upstreams ?? {}));
+	for (const connection of providers) if (connection.enabled && !connection.service_name) activeAdapters.add(connection.provider);
+	const policyOptions = [
+		"openai-compatible",
+		"anthropic",
+		"litellm"
+	].filter((adapter) => activeAdapters.has(adapter)).map((value) => ({ value }));
+	const serviceKinds = [...new Set(serviceOptions.filter((option) => option.enabled).map((option) => option.kind ?? "internal-service"))];
+	if (serviceKinds.length) policyOptions.push({
+		value: "internal-service",
+		serviceKinds
+	});
 	return {
 		serviceOptions,
-		operationOptions
+		operationOptions,
+		policyOptions
 	};
 }
 function keyProviderGrant(selection, individual) {
@@ -22767,6 +22780,69 @@ var init_mark_small_light = __esmMin((() => {
 var mark_small_dark_default;
 var init_mark_small_dark = __esmMin((() => {
 	mark_small_dark_default = "data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%20role='img'%20aria-label='Relayna%20Slim%20Leaf%20small-size'%3e%3ctitle%3eRelayna%20Slim%20Leaf%20small-size%3c/title%3e%3cg%20transform='translate(-0.75%200)'%3e%3cpath%20id='frame'%20fill='%23E7BEDA'%20d='M14.3132%203.0438C14.4418%203.0434%2014.5705%203.0429%2014.703%203.0426C15.134%203.0413%2015.5648%203.0407%2015.9958%203.0401C16.3048%203.0394%2016.6139%203.0386%2016.923%203.0378C17.9381%203.0353%2018.9534%203.0339%2019.9685%203.0325C20.3185%203.0321%2020.6686%203.0316%2021.0186%203.031C22.4753%203.0291%2023.932%203.0273%2025.3887%203.0262C27.4731%203.0246%2029.5575%203.0216%2031.6419%203.0162C33.1091%203.0126%2034.5764%203.0108%2036.0436%203.0103C36.9191%203.0099%2037.7945%203.0088%2038.6698%203.0058C39.4945%203.0029%2040.3191%203.0023%2041.1437%203.0034C41.445%203.0034%2041.7462%203.0027%2042.0475%203.001C44.0255%202.9908%2045.9289%203.0431%2047.7512%203.9027C47.9622%204.0014%2048.1731%204.1002%2048.3904%204.2018C50.7583%205.4035%2052.2342%207.4679%2053.2228%209.8728C53.7623%2011.5911%2053.963%2013.3419%2053.1348%2014.9984C52.6044%2015.7449%2051.9815%2016.1972%2051.2054%2016.6639C50.4132%2017.147%2050.0187%2017.5556%2049.7217%2018.4467C49.7041%2018.8562%2049.6982%2019.2662%2049.6981%2019.6761C49.6978%2019.8015%2049.6975%2019.927%2049.6972%2020.0562C49.6966%2020.4774%2049.6971%2020.8986%2049.6978%2021.3197C49.6975%2021.6214%2049.6971%2021.923%2049.6967%2022.2246C49.6959%2022.8745%2049.6957%2023.5244%2049.696%2024.1743C49.6962%2025.2012%2049.6949%2026.2281%2049.6933%2027.2551C49.6888%2030.1754%2049.6866%2033.0957%2049.686%2036.016C49.6856%2037.6285%2049.6839%2039.2411%2049.6808%2040.8537C49.6789%2041.8753%2049.6786%2042.8968%2049.6797%2043.9184C49.68%2044.553%2049.6786%2045.1876%2049.6769%2045.8222C49.6764%2046.1172%2049.6765%2046.4122%2049.6773%2046.7073C49.6784%2047.1089%2049.6771%2047.5105%2049.6753%2047.9122C49.6752%2048.1373%2049.6751%2048.3624%2049.675%2048.5944C49.6279%2049.1297%2049.6279%2049.1297%2049.2525%2049.5989C49.0649%2049.6927%2049.0649%2049.6927%2048.5019%2049.6927C48.0608%2049.3398%2047.7434%2048.9935%2047.3759%2048.5667C46.8463%2047.9861%2046.3139%2047.4082%2045.7808%2046.8308C44.3084%2045.2362%2044.3084%2045.2362%2043.8748%2044.7372C43.439%2044.2423%2042.9874%2043.763%2042.5366%2043.2817C42.1424%2042.8588%2041.7564%2042.429%2041.3707%2041.9985C41.2802%2041.9014%2041.1898%2041.8043%2041.0965%2041.7041C40.3577%2040.9107%2040.3577%2040.9107%2040.1509%2040.4972C40.0889%2040.4972%2040.027%2040.4972%2039.9632%2040.4972C40.057%2040.2157%2040.057%2040.2157%2040.3722%2040.0365C40.5082%2039.9697%2040.6441%2039.9031%2040.7842%2039.8344C44.0233%2038.1582%2045.7438%2035.1638%2046.9302%2031.8353C47.3479%2030.2389%2047.5034%2028.7269%2047.5049%2027.0792C47.5051%2026.916%2047.5052%2026.753%2047.5054%2026.5848C47.4752%2023.078%2046.3619%2019.7796%2043.9041%2017.2269C42.071%2015.4856%2039.7071%2014.3117%2037.1547%2014.3036C36.9648%2014.3028%2036.7749%2014.302%2036.5791%2014.3012C36.4753%2014.301%2036.4753%2014.301%2035.9495%2014.3C35.7302%2014.2992%2035.511%2014.2985%2035.285%2014.2976C34.5585%2014.2953%2033.8319%2014.2938%2033.1054%2014.2924C32.855%2014.2919%2032.6047%2014.2914%2032.3544%2014.2909C31.3133%2014.2889%2030.2721%2014.2871%2029.2311%2014.2861C27.7397%2014.2845%2026.2484%2014.2814%2024.7572%2014.276C23.7079%2014.2725%2022.6588%2014.2706%2021.6096%2014.2701C20.9831%2014.2697%2020.3566%2014.2684%2019.7302%2014.2656C19.0315%2014.2626%2018.333%2014.2626%2017.6344%2014.2633C17.4269%2014.2618%2017.2196%2014.2603%2017.0059%2014.2587C16.8154%2014.2594%2016.6249%2014.2602%2016.4286%2014.261C16.2636%2014.2607%2016.0984%2014.2604%2015.9283%2014.2601C15.2465%2014.3469%2014.7934%2014.6224%2014.3119%2015.1039C13.7481%2015.8824%2013.7484%2016.5249%2013.7471%2017.4559C13.7465%2017.5937%2013.7459%2017.7316%2013.7453%2017.8736C13.7437%2018.3362%2013.7442%2018.7988%2013.7447%2019.2614C13.744%2019.5927%2013.7432%2019.9242%2013.7422%2020.2555C13.7402%2021.1563%2013.7399%2022.057%2013.7401%2022.9576C13.7401%2023.7091%2013.7393%2024.4607%2013.7385%2025.2123C13.7367%2026.9852%2013.7364%2028.7581%2013.7371%2030.531C13.7377%2032.3607%2013.7356%2034.1904%2013.7321%2036.0203C13.7292%2037.5904%2013.7282%2039.1607%2013.7284%2040.731C13.7287%2041.6691%2013.7282%2042.6073%2013.7259%2043.5454C13.7238%2044.4276%2013.7239%2045.3098%2013.7259%2046.192C13.7262%2046.5159%2013.7257%2046.8397%2013.7244%2047.1636C13.7226%2047.6056%2013.7238%2048.0475%2013.7257%2048.4895C13.7257%2048.7369%2013.7256%2048.9843%2013.7255%2049.2392C13.7992%2050.0463%2014.0026%2050.5681%2014.5757%2051.1412C16.7843%2052.7298%2018.6832%2051.7091%2022.0413%2051.757C22.0413%2042.0651%2022.0413%2032.3732%2022.0413%2022.3876C35.9593%2022.3876%2035.9593%2022.3876%2037.7522%2023.8303C39.0261%2025.1215%2039.5867%2026.5589%2039.6171%2028.3518C39.6002%2030.4345%2038.6962%2031.9118%2037.2655%2033.3425C35.8752%2034.468%2034.3189%2034.6908%2032.5897%2034.6994C32.296%2034.702%2032.0024%2034.7047%2031.7087%2034.7075C31.2467%2034.7113%2030.7846%2034.7148%2030.3226%2034.7172C29.8761%2034.7198%2029.4295%2034.7242%2028.983%2034.7287C28.9142%2034.7289%2028.9142%2034.7289%2028.5662%2034.7296C27.2604%2034.7453%2026.6214%2034.9665%2025.7007%2035.8994C25.1037%2036.7279%2025.0949%2037.4212%2025.1377%2038.4329C25.3457%2039.2065%2025.6559%2039.7019%2026.1699%2040.3095C26.3774%2040.5614%2026.5845%2040.8137%2026.7915%2041.066C26.9056%2041.2042%2027.0196%2041.3423%2027.1372%2041.4846C27.8446%2042.3425%2028.5473%2043.2036%2029.2312%2044.0803C29.5628%2044.5047%2029.902%2044.9199%2030.2516%2045.3295C30.6921%2045.8456%2031.1129%2046.3745%2031.53%2046.9096C32.0183%2047.5312%2032.5199%2048.142%2033.0196%2048.7544C33.6899%2049.5756%2034.3548%2050.4%2035.0076%2051.235C35.2955%2051.5996%2035.588%2051.9601%2035.8815%2052.32C36.4372%2053.0018%2036.9821%2053.6912%2037.5236%2054.3843C38.0478%2055.0538%2038.574%2055.7215%2039.107%2056.384C39.6238%2057.0287%2040.1275%2057.6824%2040.6258%2058.3414C40.8452%2058.6272%2041.0742%2058.9058%2041.3061%2059.1815C41.5583%2059.5451%2041.5583%2059.5451%2041.5583%2060.2019C41.183%2060.7649%2041.183%2060.7649%2040.7138%2060.9525C40.3422%2060.9707%2039.9699%2060.977%2039.5978%2060.9776C39.3623%2060.9784%2039.1267%2060.9792%2038.8839%2060.98C38.6219%2060.9799%2038.3598%2060.9799%2038.0977%2060.9797C37.8224%2060.9803%2037.5471%2060.981%2037.2719%2060.9817C36.5228%2060.9833%2035.7739%2060.9838%2035.0249%2060.9839C34.5566%2060.9841%2034.0883%2060.9844%2033.62%2060.9849C31.9848%2060.9867%2030.3497%2060.9874%2028.7146%2060.9873C27.1929%2060.9872%2025.6712%2060.9891%2024.1494%2060.9921C22.8417%2060.9946%2021.534%2060.9956%2020.2263%2060.9955C19.4459%2060.9954%2018.6655%2060.996%2017.8851%2060.9979C17.1498%2060.9997%2016.4146%2060.9997%2015.6792%2060.9984C15.4106%2060.9982%2015.1418%2060.9986%2014.8732%2060.9998C11.4288%2061.0134%208.7039%2060.2514%206.1837%2057.7622C5.3621%2056.7996%204.736%2055.8156%204.2132%2054.6658C4.1668%2054.5729%204.1668%2054.5729%203.9317%2054.1028C3.8278%2053.7448%203.7307%2053.3849%203.6385%2053.0237C3.5899%2052.835%203.5413%2052.6463%203.4912%2052.4519C3.2812%2051.5819%203.2612%2050.758%203.2618%2049.8684C3.2615%2049.7124%203.2612%2049.5564%203.2609%2049.3956C3.2601%2048.871%203.2599%2048.3463%203.2598%2047.8216C3.2593%2047.4462%203.2589%2047.0708%203.2584%2046.6953C3.2572%2045.6738%203.2565%2044.6522%203.2561%2043.6307C3.2559%2042.9924%203.2555%2042.3542%203.255%2041.716C3.2538%2039.7189%203.2529%2037.722%203.2525%2035.725C3.2521%2033.42%203.2504%2031.1149%203.2477%2028.8099C3.2456%2027.0284%203.2447%2025.2468%203.2446%2023.4652C3.2445%2022.4011%203.2439%2021.3372%203.2423%2020.2731C3.2408%2019.2716%203.2406%2018.2701%203.2413%2017.2685C3.2414%2016.9015%203.241%2016.5346%203.2401%2016.1676C3.2389%2015.6653%203.2394%2015.163%203.2404%2014.6607C3.2396%2014.5166%203.2389%2014.3727%203.2381%2014.2242C3.2525%2011.0522%204.4594%208.3409%206.6529%206.0609C8.8305%204.0392%2011.3598%203.0505%2014.3132%203.0438Z'/%3e%3cpath%20id='leaf'%20transform='translate(1.5%200)'%20fill='%23A87891'%20d='M59.9494%2015.444C60.4185%2015.7255%2060.4185%2015.7255%2060.7%2016.1947C60.7278%2016.6763%2060.7388%2017.1465%2060.737%2017.6282C60.7377%2017.7767%2060.7382%2017.9253%2060.7388%2018.0784C60.7404%2018.5782%2060.7399%2019.0782%2060.7394%2019.5781C60.7401%2019.9356%2060.7409%2020.2932%2060.7419%2020.6507C60.7439%2021.6235%2060.7442%2022.5963%2060.744%2023.5691C60.744%2024.3804%2060.7448%2025.1917%2060.7456%2026.0029C60.7474%2027.9165%2060.7477%2029.83%2060.747%2031.7435C60.7464%2033.7194%2060.7485%2035.6953%2060.752%2037.6711C60.7549%2039.3658%2060.756%2041.0606%2060.7556%2042.7553C60.7554%2043.7682%2060.756%2044.7812%2060.7582%2045.7941C60.7604%2046.7466%2060.7602%2047.699%2060.7582%2048.6514C60.7579%2049.0014%2060.7584%2049.3513%2060.7597%2049.7013C60.7614%2050.1784%2060.7603%2050.6552%2060.7583%2051.1323C60.7595%2051.2714%2060.7607%2051.4106%2060.7619%2051.5538C60.7556%2052.2818%2060.7228%2052.7941%2060.2309%2053.3521C59.7617%2053.5398%2059.7617%2053.5398%2059.1049%2053.5398C58.7545%2053.3397%2058.7545%2053.3397%2058.3777%2053.0589C58.2378%2052.956%2058.0978%2052.853%2057.9536%2052.747C57.8071%2052.637%2057.6606%2052.5271%2057.5098%2052.4138C57.2146%2052.1967%2056.9195%2051.9798%2056.6242%2051.7628C56.4759%2051.6531%2056.3277%2051.5434%2056.1748%2051.4305C55.736%2051.1068%2055.2951%2050.7861%2054.8532%2050.4668C54.7158%2050.3672%2054.5785%2050.2677%2054.4371%2050.1651C54.1784%2049.9806%2053.9173%2049.7993%2053.6534%2049.6219C53.0261%2049.197%2052.6128%2048.9063%2052.349%2048.1914C52.3015%2047.6644%2052.3015%2047.6644%2052.3007%2047.0447C52.2995%2046.8094%2052.2983%2046.5742%2052.2971%2046.3318C52.2977%2046.0716%2052.2983%2045.8114%2052.299%2045.5512C52.2982%2045.2769%2052.2975%2045.0025%2052.2964%2044.7281C52.2944%2043.9833%2052.2947%2043.2385%2052.2955%2042.4936C52.296%2041.872%2052.2953%2041.2503%2052.2946%2040.6286C52.293%2039.1622%2052.2934%2037.6958%2052.2949%2036.2294C52.2965%2034.7161%2052.295%2033.2028%2052.2919%2031.6894C52.2895%2030.3904%2052.2888%2029.0913%2052.2896%2027.7922C52.2901%2027.0162%2052.2899%2026.2403%2052.2879%2025.4644C52.2862%2024.7348%2052.2868%2024.0054%2052.289%2023.2758C52.2895%2023.008%2052.2892%2022.7402%2052.288%2022.4724C52.2865%2022.107%2052.2882%2021.7417%2052.2901%2021.3762C52.2901%2021.1717%2052.2902%2020.9672%2052.2903%2020.7564C52.3529%2020.1945%2052.4726%2019.9197%2052.8182%2019.4788C53.1173%2019.2424%2053.1173%2019.2424%2053.475%2019.0273C54.2436%2018.552%2055.0014%2018.0637%2055.7562%2017.567C55.8736%2017.4905%2055.9909%2017.414%2056.1117%2017.3351C56.6434%2016.9883%2057.1712%2016.6384%2057.6938%2016.2779C57.7746%2016.2226%2057.7746%2016.2226%2058.1842%2015.9425C58.2536%2015.894%2058.2536%2015.894%2058.6046%2015.6482C59.0937%2015.4025%2059.4083%2015.385%2059.9494%2015.444Z'/%3e%3c/g%3e%3c/svg%3e";
+}));
+// crates/gateway-api/admin-ui/src/provider-brand.ts
+function providerBrand(provider) {
+	return Object.hasOwn(providerCatalog, provider) ? providerCatalog[provider] : {
+		...providerCatalog["internal-service"],
+		label: provider
+	};
+}
+function providerName(provider) {
+	return providerBrand(provider).label;
+}
+var providerCatalog;
+var init_provider_brand = __esmMin((() => {
+	init_openai_light();
+	init_openai_dark();
+	init_anthropic_light();
+	init_anthropic_dark();
+	init_azure_foundry();
+	init_litellm();
+	init_vllm();
+	init_sglang();
+	init_ollama();
+	init_ollama_dark();
+	init_mark_small_light();
+	init_mark_small_dark();
+	providerCatalog = {
+		"openai-compatible": {
+			label: "OpenAI",
+			light: openai_light_default,
+			dark: openai_dark_default
+		},
+		anthropic: {
+			label: "Anthropic",
+			light: anthropic_light_default,
+			dark: anthropic_dark_default
+		},
+		"azure-foundry": {
+			label: "Azure Foundry",
+			light: azure_foundry_default
+		},
+		vllm: {
+			label: "vLLM",
+			light: vllm_default
+		},
+		sglang: {
+			label: "SGLang",
+			light: sglang_default
+		},
+		ollama: {
+			label: "Ollama",
+			light: ollama_default,
+			dark: ollama_dark_default
+		},
+		litellm: {
+			label: "LiteLLM",
+			light: litellm_default
+		},
+		"internal-service": {
+			label: "Internal service",
+			light: mark_small_light_default,
+			dark: mark_small_dark_default
+		}
+	};
 }));
 // crates/gateway-api/admin-ui/src/react/foundry-editor.tsx
 function FoundryIdentityFields({ identity, credentialConfigured = false }) {
@@ -23062,9 +23138,6 @@ var init_foundry_editor = __esmMin((() => {
 	import_jsx_runtime$10 = require_jsx_runtime();
 }));
 // crates/gateway-api/admin-ui/src/react/provider-create.tsx
-function providerName(provider) {
-	return Object.hasOwn(providerCatalog, provider) ? providerCatalog[provider].label : provider;
-}
 function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }) {
 	const [provider, setProvider] = (0, import_react$7.useState)("");
 	const [serviceName, setServiceName] = (0, import_react$7.useState)("");
@@ -23341,63 +23414,14 @@ function mountProviderCreate(props) {
 	}));
 	return close;
 }
-var import_react$7, import_client$8, import_jsx_runtime$9, providerCatalog, providerOptions, nativeProviders, serviceProviders;
+var import_react$7, import_client$8, import_jsx_runtime$9, providerOptions, nativeProviders, serviceProviders;
 var init_provider_create = __esmMin((() => {
 	import_react$7 = /* @__PURE__ */ __toESM(require_react(), 1);
 	import_client$8 = require_client();
-	init_openai_light();
-	init_openai_dark();
-	init_anthropic_light();
-	init_anthropic_dark();
-	init_azure_foundry();
-	init_litellm();
-	init_vllm();
-	init_sglang();
-	init_ollama();
-	init_ollama_dark();
-	init_mark_small_light();
-	init_mark_small_dark();
+	init_provider_brand();
 	init_ui();
 	init_foundry_editor();
 	import_jsx_runtime$9 = require_jsx_runtime();
-	providerCatalog = {
-		"openai-compatible": {
-			label: "OpenAI",
-			light: openai_light_default,
-			dark: openai_dark_default
-		},
-		anthropic: {
-			label: "Anthropic",
-			light: anthropic_light_default,
-			dark: anthropic_dark_default
-		},
-		"azure-foundry": {
-			label: "Azure Foundry",
-			light: azure_foundry_default
-		},
-		vllm: {
-			label: "vLLM",
-			light: vllm_default
-		},
-		sglang: {
-			label: "SGLang",
-			light: sglang_default
-		},
-		ollama: {
-			label: "Ollama",
-			light: ollama_default,
-			dark: ollama_dark_default
-		},
-		litellm: {
-			label: "LiteLLM",
-			light: litellm_default
-		},
-		"internal-service": {
-			label: "Internal service",
-			light: mark_small_light_default,
-			dark: mark_small_dark_default
-		}
-	};
 	providerOptions = Object.entries(providerCatalog).map(([value, { label, light, dark }]) => ({
 		value,
 		label,
@@ -42500,7 +42524,7 @@ async function keys() {
             <label class="check"><input name="no_expires_at" type="checkbox"> No expiration</label>
           `, true)}
           ${formSection("Provider access", "Choose the APIs this key should call.", keyProviderAccessFields(accessCatalog, routes.status === "rejected"), true)}
-          ${formSection("Access and limits", "Set model, rate, budget, and payload limits.", policyFields(null, false, true))}
+          ${formSection("Access and limits", "Set model, rate, budget, and payload limits.", policyFields(null, { separateRouting: true }))}
           ${formSection("Guardrail policy", "Choose mandatory, optional, and forbidden safeguards.", guardrailPolicyFields())}
           <div class="form-actions sticky-form-actions wide-field">
             <button type="submit" class="primary">Create key</button>
@@ -42508,7 +42532,7 @@ async function keys() {
         </form>
       </section>
       <section class="panel ${editing ? "" : "muted-panel"}">
-        ${editing ? keyEditForm(editing) : `<div class="empty-state"><h3>No key selected</h3></div>`}
+        ${editing ? keyEditForm(editing, accessCatalog.policyOptions) : `<div class="empty-state"><h3>No key selected</h3></div>`}
       </section>
     </div>
     <section class="panel">
@@ -42530,7 +42554,10 @@ async function keys() {
           </select></label>
           <label>Scope<input name="scope_id" placeholder="project UUID, team, route, or model"></label>
         `, true)}
-        ${formSection("Inherited access and limits", "Neutral fields inherit unless you set an explicit value.", policyFields(null, true))}
+        ${formSection("Inherited access and limits", "Neutral fields inherit unless you set an explicit value.", policyFields(null, {
+		neutral: true,
+		providerOptions: accessCatalog.policyOptions
+	}))}
         ${formSection("Inherited guardrails", "Apply guardrail requirements at this policy layer.", guardrailPolicyFields())}
         <div class="form-actions wide-field">
           <button type="submit" class="primary">Save layer</button>
@@ -42619,7 +42646,7 @@ function keyProviderAccessFields(catalog, routesUnavailable) {
     ${formSection("Advanced routing", "Enter policy routes and choose provider adapters directly.", `
       <label class="check wide-field"><input name="manual_key_routing" type="checkbox"> Use manual routing policy</label>
       <fieldset class="policy-field-group wide-field hidden" data-manual-key-fields disabled><legend>Routing policy</legend>
-        <div class="form-grid">${keyRoutePolicyFields({}, false)}</div>
+        <div class="form-grid">${keyRoutePolicyFields({}, false, catalog.policyOptions)}</div>
       </fieldset>
     `)}
   `;
@@ -42629,7 +42656,8 @@ function keyAccessOptions(options) {
     ${options.map((option) => {
 		const group = option.service ? option.kind ? providerName(option.kind) : "Service" : providerName(option.provider);
 		return `<label><input type="checkbox" name="key_provider_access" value="${attr(option.id)}" ${option.enabled ? "" : "disabled"}>
-        <span><strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong>
+        <span><span class="flex items-center gap-2">${providerMark(option.service ? option.kind || "internal-service" : option.provider)}
+        <strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong></span>
         <span class="subtle block break-all">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
       </label>`;
 	}).join("")}
@@ -42698,17 +42726,17 @@ function bindKeyProviderAccess(form, catalog) {
 	update();
 	return selectedAccess;
 }
-function keyRoutePolicyFields(policy, neutral) {
+function keyRoutePolicyFields(policy, neutral, providerOptions) {
 	return `
     <label>Routes<input name="allowed_routes" value="${attr(listValue(policy.allowed_routes, neutral ? "" : "/v1/chat/completions,/v1/responses"))}"></label>
-    <div class="field"><span>Providers</span>${providerPolicySelect(policy.allowed_providers, neutral)}<small class="field-hint">Allowed provider adapters. No selection adds no restriction at this layer; inherited policies still apply.</small></div>
+    <div class="field"><span>Providers</span>${providerPolicySelect(providerOptions, policy.allowed_providers)}<small class="field-hint">Allowed provider adapters. No selection adds no restriction at this layer; inherited policies still apply.</small></div>
   `;
 }
-function policyFields(key = null, neutral = false, separateRouting = false) {
+function policyFields(key = null, { neutral = false, separateRouting = false, providerOptions = [] } = {}) {
 	const policy = key?.policy || {};
 	return `
     <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-route" aria-hidden="true"></i> ${separateRouting ? "Models" : "Routing access"}</legend><div class="form-grid">
-    ${separateRouting ? "" : keyRoutePolicyFields(policy, neutral)}
+    ${separateRouting ? "" : keyRoutePolicyFields(policy, neutral, providerOptions)}
     <label>Models<input name="allowed_models" value="${attr(listValue(policy.allowed_models, ""))}" placeholder="gpt-4o-mini"></label>
     </div></fieldset>
     <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-gauge" aria-hidden="true"></i> Throughput & budgets</legend><div class="form-grid">
@@ -42785,7 +42813,7 @@ function keyOwnershipFields(key = null) {
     <div class="field" data-owner-services><span>Services</span>${serviceSelectionControl(key?.service_names || [], "service_names", "Individual key services")}</div>
   `;
 }
-function keyEditForm(key) {
+function keyEditForm(key, providerOptions) {
 	return `
     <div class="panel-heading">
       <h3>Edit virtual key</h3>
@@ -42800,7 +42828,7 @@ function keyEditForm(key) {
         <label class="check"><input name="disabled" type="checkbox" ${key.disabled ? "checked" : ""}> Disabled</label>
       `, true)}
       <div class="wide-field"><button type="button" data-key-profile-bindings="${attr(key.id)}">Inspect and assign route authentication profiles</button><p class="help">Assignments are per route and do not grant additional route permissions. The raw key is never needed.</p></div>
-      ${formSection("Access and limits", "Edit the effective key policy.", policyFields(key))}
+      ${formSection("Access and limits", "Edit the effective key policy.", policyFields(key, { providerOptions }))}
       ${formSection("Guardrail policy", "Edit mandatory, optional, and forbidden safeguards.", guardrailPolicyFields(key))}
       <div class="form-actions sticky-form-actions wide-field">
         <button type="submit" class="primary">Save changes</button>
@@ -46841,15 +46869,28 @@ function keyName(keyId) {
 function mappingTargetName(mapping) {
 	return mapping.scope === "project" ? projectName(mapping.target_id) : keyName(mapping.target_id);
 }
-function providerPolicySelect(selected = [], neutral = false) {
-	const values = new Set(Array.isArray(selected) && selected.length ? selected : neutral ? [] : ["litellm"]);
-	return `<div class="checkbox-group" role="group" aria-label="Providers">
-    ${[
-		"litellm",
-		"openai-compatible",
-		"anthropic",
-		"internal-service"
-	].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
+function providerMark(provider) {
+	const { light, dark } = providerBrand(provider);
+	return `<span class="provider-mark" aria-hidden="true">
+    <img src="${attr(light)}" alt=""${dark ? " class=\"provider-mark-light\"" : ""}>
+    ${dark ? `<img src="${attr(dark)}" alt="" class="provider-mark-dark">` : ""}
+  </span>`;
+}
+function providerPolicySelect(options = [], selected = []) {
+	const values = new Set(selected);
+	const available = new Set(options.map((option) => option.value));
+	const choices = [...options, ...[...values].filter((value) => !available.has(value)).map((value) => ({ value }))];
+	if (!choices.length) return "<p class=\"field-hint\">No configured providers are available.</p>";
+	return `<div class="checkbox-group service-checkboxes" role="group" aria-label="Providers">
+    ${choices.map(({ value, serviceKinds }) => {
+		const label = value === "internal-service" ? "Service routes" : providerName(value);
+		return `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}>
+        <span><span class="flex items-center gap-2">${providerMark(value)} ${esc(label)}</span>
+        ${!available.has(value) ? "<span class=\"subtle block\">Saved selection</span>" : ""}
+        ${serviceKinds ? `<span class="subtle block">Applies to all eligible services</span>
+          <span class="flex flex-wrap gap-2">${serviceKinds.filter((kind) => kind !== value).map((kind) => `<span class="flex items-center">${providerMark(kind)}${esc(providerName(kind))}</span>`).join("")}</span>` : ""}</span>
+      </label>`;
+	}).join("")}
   </div>`;
 }
 function serviceRouteOptions() {
@@ -48121,6 +48162,7 @@ var tokenKey, viewIds, ownerViewIds, state, login, app, content, requestTimeoutM
 var init_main = __esmMin((() => {
 	init_key_provider_access();
 	init_provider_create();
+	init_provider_brand();
 	init_foundry_check();
 	init_foundry_editor();
 	init_route_configuration();

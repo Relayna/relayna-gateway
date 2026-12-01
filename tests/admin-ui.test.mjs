@@ -360,7 +360,7 @@ test("admin portal uses structured project and provider controls", () => {
   assert.match(js, /data-project-services-form/);
   assert.match(js, /serviceSelectionControl\(project\.service_names \|\| \[\], "service_names", "Project services"\)/);
   assert.match(js, /service_names: form\.getAll\("service_names"\)/);
-  assert.match(js, /function providerPolicySelect\(selected = \[\], neutral = false\)/);
+  assert.match(js, /function providerPolicySelect\(options = \[\], selected = \[\]\)/);
   assert.match(js, /name="allowed_providers" type="checkbox"/);
 });
 

@@ -1,5 +1,6 @@
 import { keyProviderAccessCatalog, keyProviderGrant, keyProviderPolicyBlocker } from "./key-provider-access";
-import { mountProviderCreate, providerName } from "./react/provider-create";
+import { mountProviderCreate } from "./react/provider-create";
+import { providerBrand, providerName } from "./provider-brand";
 import { mountFoundryCheck } from "./react/foundry-check";
 import { mountFoundryEditor } from "./react/foundry-editor";
 import { mountRouteConfiguration } from "./react/route-configuration";
@@ -1104,7 +1105,7 @@ async function keys() {
             <label class="check"><input name="no_expires_at" type="checkbox"> No expiration</label>
           `, true)}
           ${formSection("Provider access", "Choose the APIs this key should call.", keyProviderAccessFields(accessCatalog, routes.status === "rejected"), true)}
-          ${formSection("Access and limits", "Set model, rate, budget, and payload limits.", policyFields(null, false, true))}
+          ${formSection("Access and limits", "Set model, rate, budget, and payload limits.", policyFields(null, { separateRouting: true }))}
           ${formSection("Guardrail policy", "Choose mandatory, optional, and forbidden safeguards.", guardrailPolicyFields())}
           <div class="form-actions sticky-form-actions wide-field">
             <button type="submit" class="primary">Create key</button>
@@ -1112,7 +1113,7 @@ async function keys() {
         </form>
       </section>
       <section class="panel ${editing ? "" : "muted-panel"}">
-        ${editing ? keyEditForm(editing) : `<div class="empty-state"><h3>No key selected</h3></div>`}
+        ${editing ? keyEditForm(editing, accessCatalog.policyOptions) : `<div class="empty-state"><h3>No key selected</h3></div>`}
       </section>
     </div>
     <section class="panel">
@@ -1134,7 +1135,7 @@ async function keys() {
           </select></label>
           <label>Scope<input name="scope_id" placeholder="project UUID, team, route, or model"></label>
         `, true)}
-        ${formSection("Inherited access and limits", "Neutral fields inherit unless you set an explicit value.", policyFields(null, true))}
+        ${formSection("Inherited access and limits", "Neutral fields inherit unless you set an explicit value.", policyFields(null, { neutral: true, providerOptions: accessCatalog.policyOptions }))}
         ${formSection("Inherited guardrails", "Apply guardrail requirements at this policy layer.", guardrailPolicyFields())}
         <div class="form-actions wide-field">
           <button type="submit" class="primary">Save layer</button>
@@ -1225,7 +1226,7 @@ function keyProviderAccessFields(catalog, routesUnavailable) {
     ${formSection("Advanced routing", "Enter policy routes and choose provider adapters directly.", `
       <label class="check wide-field"><input name="manual_key_routing" type="checkbox"> Use manual routing policy</label>
       <fieldset class="policy-field-group wide-field hidden" data-manual-key-fields disabled><legend>Routing policy</legend>
-        <div class="form-grid">${keyRoutePolicyFields({}, false)}</div>
+        <div class="form-grid">${keyRoutePolicyFields({}, false, catalog.policyOptions)}</div>
       </fieldset>
     `)}
   `;
@@ -1236,7 +1237,8 @@ function keyAccessOptions(options) {
     ${options.map(option => {
       const group = option.service ? (option.kind ? providerName(option.kind) : "Service") : providerName(option.provider);
       return `<label><input type="checkbox" name="key_provider_access" value="${attr(option.id)}" ${option.enabled ? "" : "disabled"}>
-        <span><strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong>
+        <span><span class="flex items-center gap-2">${providerMark(option.service ? option.kind || "internal-service" : option.provider)}
+        <strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong></span>
         <span class="subtle block break-all">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
       </label>`;
     }).join("")}
@@ -1302,18 +1304,18 @@ function bindKeyProviderAccess(form, catalog) {
   return selectedAccess;
 }
 
-function keyRoutePolicyFields(policy, neutral) {
+function keyRoutePolicyFields(policy, neutral, providerOptions) {
   return `
     <label>Routes<input name="allowed_routes" value="${attr(listValue(policy.allowed_routes, neutral ? "" : "/v1/chat/completions,/v1/responses"))}"></label>
-    <div class="field"><span>Providers</span>${providerPolicySelect(policy.allowed_providers, neutral)}<small class="field-hint">Allowed provider adapters. No selection adds no restriction at this layer; inherited policies still apply.</small></div>
+    <div class="field"><span>Providers</span>${providerPolicySelect(providerOptions, policy.allowed_providers)}<small class="field-hint">Allowed provider adapters. No selection adds no restriction at this layer; inherited policies still apply.</small></div>
   `;
 }
 
-function policyFields(key = null, neutral = false, separateRouting = false) {
+function policyFields(key = null, { neutral = false, separateRouting = false, providerOptions = [] } = {}) {
   const policy = key?.policy || {};
   return `
     <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-route" aria-hidden="true"></i> ${separateRouting ? "Models" : "Routing access"}</legend><div class="form-grid">
-    ${separateRouting ? "" : keyRoutePolicyFields(policy, neutral)}
+    ${separateRouting ? "" : keyRoutePolicyFields(policy, neutral, providerOptions)}
     <label>Models<input name="allowed_models" value="${attr(listValue(policy.allowed_models, ""))}" placeholder="gpt-4o-mini"></label>
     </div></fieldset>
     <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-gauge" aria-hidden="true"></i> Throughput & budgets</legend><div class="form-grid">
@@ -1399,7 +1401,7 @@ function keyOwnershipFields(key = null) {
   `;
 }
 
-function keyEditForm(key) {
+function keyEditForm(key, providerOptions) {
   return `
     <div class="panel-heading">
       <h3>Edit virtual key</h3>
@@ -1414,7 +1416,7 @@ function keyEditForm(key) {
         <label class="check"><input name="disabled" type="checkbox" ${key.disabled ? "checked" : ""}> Disabled</label>
       `, true)}
       <div class="wide-field"><button type="button" data-key-profile-bindings="${attr(key.id)}">Inspect and assign route authentication profiles</button><p class="help">Assignments are per route and do not grant additional route permissions. The raw key is never needed.</p></div>
-      ${formSection("Access and limits", "Edit the effective key policy.", policyFields(key))}
+      ${formSection("Access and limits", "Edit the effective key policy.", policyFields(key, { providerOptions }))}
       ${formSection("Guardrail policy", "Edit mandatory, optional, and forbidden safeguards.", guardrailPolicyFields(key))}
       <div class="form-actions sticky-form-actions wide-field">
         <button type="submit" class="primary">Save changes</button>
@@ -5214,10 +5216,30 @@ function mappingTargetName(mapping) {
   return mapping.scope === "project" ? projectName(mapping.target_id) : keyName(mapping.target_id);
 }
 
-function providerPolicySelect(selected = [], neutral = false) {
-  const values = new Set(Array.isArray(selected) && selected.length ? selected : neutral ? [] : ["litellm"]);
-  return `<div class="checkbox-group" role="group" aria-label="Providers">
-    ${["litellm", "openai-compatible", "anthropic", "internal-service"].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
+function providerMark(provider) {
+  const { light, dark } = providerBrand(provider);
+  return `<span class="provider-mark" aria-hidden="true">
+    <img src="${attr(light)}" alt=""${dark ? ' class="provider-mark-light"' : ""}>
+    ${dark ? `<img src="${attr(dark)}" alt="" class="provider-mark-dark">` : ""}
+  </span>`;
+}
+
+function providerPolicySelect(options = [], selected = []) {
+  const values = new Set(selected);
+  const available = new Set(options.map(option => option.value));
+  const choices = [...options, ...[...values].filter(value => !available.has(value)).map(value => ({ value }))];
+  if (!choices.length) return '<p class="field-hint">No configured providers are available.</p>';
+  return `<div class="checkbox-group service-checkboxes" role="group" aria-label="Providers">
+    ${choices.map(({ value, serviceKinds }) => {
+      const label = value === "internal-service" ? "Service routes" : providerName(value);
+      return `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}>
+        <span><span class="flex items-center gap-2">${providerMark(value)} ${esc(label)}</span>
+        ${!available.has(value) ? '<span class="subtle block">Saved selection</span>' : ""}
+        ${serviceKinds ? `<span class="subtle block">Applies to all eligible services</span>
+          <span class="flex flex-wrap gap-2">${serviceKinds.filter(kind => kind !== value).map(kind =>
+            `<span class="flex items-center">${providerMark(kind)}${esc(providerName(kind))}</span>`).join("")}</span>` : ""}</span>
+      </label>`;
+    }).join("")}
   </div>`;
 }
 

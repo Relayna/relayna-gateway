@@ -1,5 +1,12 @@
-type Provider = { id: string; name: string; provider: string };
-type Service = { name: string; route_pattern: string; enabled: boolean; provider_config_id?: string };
+type Provider = { id: string; name: string; provider: string; enabled?: boolean; service_name?: string };
+type Service = {
+  name: string;
+  route_pattern: string;
+  enabled: boolean;
+  provider_config_id?: string;
+  foundry?: { provider_id: string };
+  missing_runtime_fields?: string[];
+};
 type RouteSetting = { route: string; route_id: string; enabled: boolean };
 type RouteInventory = {
   upstreams: Record<string, string>;
@@ -33,17 +40,17 @@ export function keyProviderAccessCatalog(
 ) {
   const connections = new Map(providers.map(provider => [provider.id, provider]));
   const serviceOptions: KeyProviderAccess[] = services.map(service => {
-    const connection = connections.get(service.provider_config_id ?? "");
+    const connection = connections.get(service.provider_config_id ?? service.foundry?.provider_id ?? "");
     const canonicalServicePath = ["/summary", "/translation", "/ocr", "/embeddings"].includes(service.route_pattern);
     return {
       id: `service:${service.name}`,
-      label: connection?.name || service.name,
+      label: service.provider_config_id ? connection?.name || service.name : service.name,
       path: service.route_pattern,
       policyRoute: canonicalServicePath ? service.route_pattern : "/services/*",
       provider: "internal-service",
-      enabled: service.enabled === true,
+      enabled: service.enabled === true && !service.missing_runtime_fields?.length && connection?.enabled !== false,
       service: service.name,
-      kind: connection?.provider,
+      kind: connection?.provider ?? (service.foundry ? "azure-foundry" : undefined),
     };
   });
   const operationOptions: KeyProviderAccess[] = [];
@@ -76,7 +83,17 @@ export function keyProviderAccessCatalog(
       });
     }
   }
-  return { serviceOptions, operationOptions };
+  const activeAdapters = new Set(Object.values(inventory?.upstreams ?? {}));
+  for (const connection of providers) {
+    if (connection.enabled && !connection.service_name) activeAdapters.add(connection.provider);
+  }
+  const policyOptions: { value: string; serviceKinds?: string[] }[] = ["openai-compatible", "anthropic", "litellm"]
+    .filter(adapter => activeAdapters.has(adapter))
+    .map(value => ({ value }));
+  const serviceKinds = [...new Set(serviceOptions.filter(option => option.enabled)
+    .map(option => option.kind ?? "internal-service"))];
+  if (serviceKinds.length) policyOptions.push({ value: "internal-service", serviceKinds });
+  return { serviceOptions, operationOptions, policyOptions };
 }
 
 export function keyProviderGrant(selection: KeyProviderAccess[], individual: boolean) {

@@ -9,7 +9,7 @@ const moduleCode = ts.transpileModule(readFileSync(uiFile("key-provider-access.t
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const access = await import(`data:text/javascript;base64,${Buffer.from(moduleCode).toString("base64")}`);
-const functions = ["keyProviderAccessFields", "keyAccessOptions", "bindKeyProviderAccess", "createKey"]
+const functions = ["keyProviderAccessFields", "keyAccessOptions", "bindKeyProviderAccess", "createKey", "providerPolicySelect", "providerMark", "keyRoutePolicyFields"]
   .map(name => app.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(app))
   .join("\n");
 
@@ -31,6 +31,20 @@ const catalog = access.keyProviderAccessCatalog([
   { id: "a", name: hostileName, provider: "vllm" },
   { id: "b", name: "Local Ollama", provider: "ollama" },
 ], services, inventory);
+const configured = access.keyProviderAccessCatalog([
+  { id: "direct", provider: "openai-compatible", enabled: true, name: "Primary OpenAI" },
+  { id: "b", provider: "ollama", enabled: true, service_name: "ollama", name: "Local Ollama" },
+  { id: "lite", provider: "litellm", enabled: true, service_name: "litellm", name: "Local LiteLLM" },
+  { id: "disabled", provider: "anthropic", enabled: false, name: "Disabled Anthropic" },
+], [
+  { name: "ollama", route_pattern: "/services/ollama/*", provider_config_id: "b", enabled: true },
+  { name: "litellm", route_pattern: "/services/litellm/*", provider_config_id: "lite", enabled: true },
+  { name: "missing", route_pattern: "/services/missing/*", enabled: true, missing_runtime_fields: ["credential"] },
+], null);
+assert.deepEqual(configured.policyOptions, [
+  { value: "openai-compatible" }, { value: "internal-service", serviceKinds: ["ollama", "litellm"] },
+]);
+assert.deepEqual(access.keyProviderAccessCatalog([], [], null).policyOptions, []);
 const layers = [
   { kind: "global", policy: { allowed_providers: ["openai-compatible", "internal-service"] } },
   { kind: "project", scope_id: "p", policy: { allowed_services: ["ollama"] } },
@@ -55,8 +69,10 @@ const ui = new Function("document", "FormData", "access", "state", "writes", "no
   const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const attr = esc;
   const providerName = provider => ({ vllm: "vLLM", ollama: "Ollama", "openai-compatible": "OpenAI", anthropic: "Anthropic" }[provider] || provider);
+  const providerBrand = provider => ({ light: "/brands/" + provider + ".svg",
+    ...(provider === "openai-compatible" ? { dark: "/brands/openai-dark.svg" } : {}) });
+  const listValue = (value, fallback) => value ? value.join(",") : fallback;
   const formSection = (title, description, body) => '<details><summary>' + title + '</summary>' + body + '</details>';
-  const keyRoutePolicyFields = () => '<input name="allowed_routes" value="/v1/chat/completions"><input type="checkbox" name="allowed_providers" value="litellm" checked>';
   const policyBody = form => ({ allowed_routes: (form.get("allowed_routes") || "").split(","),
       allowed_providers: form.getAll("allowed_providers"), allowed_models: ["configured-model"] });
   const guardrailPolicyBody = () => ({});
@@ -66,7 +82,7 @@ const ui = new Function("document", "FormData", "access", "state", "writes", "no
   const setNotice = message => notices.push(message);
   const closeContentDrawer = () => {}, keys = async () => {}, showRawToken = () => {};
   ${functions}
-  return { keyProviderAccessFields, bindKeyProviderAccess, createKey };
+  return { keyProviderAccessFields, bindKeyProviderAccess, createKey, providerPolicySelect };
 `)(document, FormData, access, state, writes, notices, confirmations);
 
 document.body.innerHTML = `<form>
@@ -85,7 +101,21 @@ const choose = (input, value) => {
 const option = value => [...form.querySelectorAll('input[name="key_provider_access"]')].find(input => input.value === value);
 const submit = () => ui.createKey({ target: form, preventDefault() {} }, selected());
 
-assert.equal(form.querySelector("img"), null);
+assert.equal(form.querySelector("[onerror]"), null);
+assert.ok(option("service:gpu-a").closest("label").querySelector('img[src="/brands/vllm.svg"]'));
+assert.ok(option("operation:/v1/responses").closest("label").querySelector('img.provider-mark-dark'));
+const policy = document.createElement("form");
+policy.innerHTML = ui.providerPolicySelect(configured.policyOptions, ["anthropic", "internal-service"]);
+assert.deepEqual([...policy.querySelectorAll("input")].map(input => input.value), ["openai-compatible", "internal-service", "anthropic"]);
+assert.deepEqual(new FormData(policy).getAll("allowed_providers"), ["internal-service", "anthropic"]);
+assert.match(policy.textContent, /Saved selection/);
+assert.match(policy.textContent, /Applies to all eligible services/);
+assert.ok(policy.querySelector('img[src="/brands/litellm.svg"]'));
+policy.querySelector('input[value="anthropic"]').checked = false;
+assert.deepEqual(new FormData(policy).getAll("allowed_providers"), ["internal-service"]);
+policy.innerHTML = ui.providerPolicySelect([]);
+assert.match(policy.textContent, /No configured providers/);
+assert.deepEqual(new FormData(policy).getAll("allowed_providers"), []);
 assert.match(form.textContent, /OpenAI · Responses/);
 assert.equal(option("operation:/v1/messages").disabled, true);
 assert.equal(option("service:offline").disabled, true);
@@ -114,9 +144,11 @@ assert.deepEqual(writes.at(-1).body.policy.allowed_providers, ["internal-service
 assert.deepEqual(writes.at(-1).body.policy.allowed_models, ["configured-model"]);
 
 choose(form.elements.manual_key_routing, true);
+assert.deepEqual(new FormData(form).getAll("allowed_providers"), []);
+form.querySelector('input[name="allowed_providers"][value="litellm"]').checked = true;
 await submit();
 assert.deepEqual(writes.at(-1).body.service_names, ["advanced-service"]);
-assert.deepEqual(writes.at(-1).body.policy.allowed_routes, ["/v1/chat/completions"]);
+assert.deepEqual(writes.at(-1).body.policy.allowed_routes, ["/v1/chat/completions", "/v1/responses"]);
 assert.deepEqual(writes.at(-1).body.policy.allowed_providers, ["litellm"]);
 choose(form.elements.manual_key_routing, false);
 assert.deepEqual(selected().grant.service_names, ["gpu-a"]);

@@ -610,7 +610,10 @@ permit `/services/*` and `internal-service`. Use the simulator after issuing
 the key to check model-specific limits and other request-specific policy.
 
 Use **Advanced routing → Use manual routing policy** to enter raw route
-policy values or configure legacy LiteLLM access. Use **Access and limits**
+policy values or configure legacy LiteLLM access. The Providers field shows
+configured routing options. **Service routes** permits the shared service
+adapter, and **Provider access** grants individual deployments. An adapter
+already saved on a policy remains visible and can be removed. Use **Access and limits**
 and **Guardrail policy** to configure model restrictions, rate and budget
 limits, streaming, tool access, and guardrails.
 
