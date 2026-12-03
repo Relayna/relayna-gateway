@@ -149,8 +149,10 @@ jobs:
           sbom="relayna-gateway-v$RELEASE_VERSION.spdx.json"
           syft docker:relayna-gateway:ci --output "spdx-json=$sbom"
           docker image save --output image.tar relayna-gateway:ci
-          docker image inspect --format '{{.Id}}' relayna-gateway:ci > image-id.txt
-          sha256sum image.tar image-id.txt source-sha.txt "$sbom" > SHA256SUMS
+          config_path="$(tar -xOf image.tar manifest.json | jq -er '.[] | select(.RepoTags | index("relayna-gateway:ci")) | .Config')"
+          config_hash="$(tar -xOf image.tar -- "$config_path" | sha256sum)"
+          printf 'sha256:%s\n' "${config_hash%% *}" > config-digest.txt
+          sha256sum image.tar config-digest.txt source-sha.txt "$sbom" > SHA256SUMS
 
       - name: Upload the checked image and its SPDX SBOM
         if: inputs.release-image-version

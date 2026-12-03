@@ -399,10 +399,11 @@ The release runs the same jobs as PR CI. The image job builds the production
 `linux/amd64` image with OCI source, revision, and version labels. It runs the
 compatibility test and vulnerability scan, generates the SPDX SBOM from the
 checked image, and archives both with SHA-256 checksums. The publish job
-verifies the archive and image ID, stages that image under a `build-<run>-<attempt>`
-tag in GHCR, signs it with Cosign, and attaches GitHub provenance. It then
-promotes that digest to the version tag. The newest tag in each minor series
-may also move the minor alias, and the newest stable release may move `latest`.
+verifies the archive, stages that image under a `build-<run>-<attempt>` tag in
+GHCR, and checks its config digest against the saved image. It signs the
+staged digest with Cosign, attaches GitHub provenance, and promotes it to the
+version tag. The newest tag in each minor series may also move the minor
+alias, and the newest stable release may move `latest`.
 
 If publication fails after staging, rerun the failed jobs to reuse the checked
 image archive. A version tag that already resolves to a different image digest

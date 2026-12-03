@@ -85,7 +85,8 @@ jobs:
             test "$(cat source-sha.txt)" = "$source_commit"
             test -s "$sbom"
             docker image load --input image.tar
-            test "$(docker image inspect --format '{{.Id}}' relayna-gateway:ci)" = "$(cat image-id.txt)"
+            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' relayna-gateway:ci)" = "$source_commit"
+            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' relayna-gateway:ci)" = "${GITHUB_REF_NAME#v}"
           )
           cp "$RUNNER_TEMP/checked-image/$sbom" "$sbom"
           python3 scripts/validate-release-metadata.py "$GITHUB_REF_NAME" --notes "$RUNNER_TEMP/release-notes.md"
@@ -109,7 +110,7 @@ jobs:
           digest="$(docker buildx imagetools inspect "$staging" --format '{{json .Manifest}}' | jq -er '.digest')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           config="$(docker buildx imagetools inspect "$image@$digest" --raw | jq -er '.config.digest')"
-          test "$config" = "$(cat "$RUNNER_TEMP/checked-image/image-id.txt")"
+          test "$config" = "$(cat "$RUNNER_TEMP/checked-image/config-digest.txt")"
           echo "name=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
