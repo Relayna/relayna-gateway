@@ -30,6 +30,7 @@ import {
   THEME_STORAGE_KEY,
 } from "../crates/gateway-api/admin-ui/src/theme-preference";
 import { UserTokenForwarding, mountUserTokenForwarding } from "../crates/gateway-api/admin-ui/src/react/user-token-forwarding";
+import { CustomerUsage, mountCustomerUsage } from "../crates/gateway-api/admin-ui/src/react/customer-usage";
 import { LiteLlmCustomerSpend, customerSpendDates, mountLiteLlmCustomerSpend } from "../crates/gateway-api/admin-ui/src/react/litellm-customer-spend";
 import {
   Button,
@@ -1209,6 +1210,126 @@ describe("Accessa user token forwarding", () => {
   });
 });
 
+describe("Gateway customer usage", () => {
+  const props = () => ({
+    projectId: "research", keyId: null as string | null,
+    from: "2026-11-12T23:00:00Z", to: "2026-11-13T04:00:00Z",
+    api: vi.fn(), onExport: vi.fn(), onCopyExport: vi.fn(), onShowLiteLlmSpend: vi.fn(),
+  });
+  const load = () => fireEvent.click(screen.getByRole("button", { name: "Load customer usage" }));
+  const nativePath = "/admin-ui/admin/usage/customers";
+  const page = {
+    customers: [
+      { customer_id: "account.one", requests: 5, total_tokens: 120, recorded_cost_usd: 0.00001234, requests_with_cost: 5 },
+      { customer_id: "account.two", requests: 2, total_tokens: null, recorded_cost_usd: null, requests_with_cost: 0 },
+    ],
+    next_after: "cursor+value",
+  };
+  const empty = { customers: [], next_after: null };
+
+  it("requires an applied scope and pages through tagged usage with the same filters", async () => {
+    const p = props();
+    p.api.mockResolvedValueOnce({ litellm: false }).mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(empty).mockResolvedValueOnce(page);
+    const view = render(<CustomerUsage {...p} projectId={null} />);
+    expect(screen.getByText(/Select a project or virtual key/)).toBeTruthy();
+    expect(p.api).not.toHaveBeenCalled();
+
+    view.rerender(<CustomerUsage {...p} keyId="gateway/key" />);
+    await waitFor(() => expect(p.api).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText("Customer usage source")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Customer ID (exact)"), { target: { value: " account.one " } });
+    load();
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("$0.00001234")).toBeTruthy();
+    expect(within(table).getAllByText("—")).toHaveLength(2);
+    const request = `${nativePath}?start_date=2026-11-12&end_date=2026-11-13&project_id=research&key_id=gateway%2Fkey&customer_id=account.one`;
+    expect(p.api.mock.calls[1][0]).toBe(request);
+
+    fireEvent.click(screen.getByRole("button", { name: "Next customer page" }));
+    await screen.findByText(/No tagged requests/);
+    expect(p.api.mock.calls[2][0]).toBe(`${request}&after=cursor%2Bvalue`);
+    fireEvent.click(screen.getByRole("button", { name: "Previous customer page" }));
+    await screen.findByRole("table");
+    expect(p.api.mock.calls[3][0]).toBe(request);
+    fireEvent.change(screen.getByLabelText("To (UTC day)"), { target: { value: "2026-11-14" } });
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("validates filters before loading or exporting and allows retry after a read failure", async () => {
+    const p = props();
+    p.api.mockRejectedValueOnce(new Error("private diagnostic")).mockResolvedValueOnce(empty);
+    render(<CustomerUsage {...p} />);
+    const from = screen.getByLabelText("From (UTC day)");
+    const id = screen.getByLabelText("Customer ID (exact)");
+    fireEvent.change(from, { target: { value: "2026-11-14" } });
+    load();
+    expect(screen.getByRole("alert").textContent).toMatch(/1–366 inclusive UTC days/);
+    fireEvent.change(from, { target: { value: "2026-11-12" } });
+    fireEvent.change(id, { target: { value: "invalid id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy export curl" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/starting with a letter or digit/);
+    expect(p.api).not.toHaveBeenCalled();
+    expect(p.onCopyExport).not.toHaveBeenCalled();
+    fireEvent.change(id, { target: { value: "" } });
+    load();
+    await screen.findByText(/Gateway customer usage is unavailable/);
+    expect(screen.queryByText(/private diagnostic/)).toBeNull();
+    load();
+    await screen.findByText(/No tagged requests/);
+  });
+
+  it("exports the native scope and reports copying, failure, and cancellation", async () => {
+    const p = props();
+    let finish!: () => void;
+    p.onExport.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("disk full"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    p.onCopyExport.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("clipboard unavailable"));
+    render(<CustomerUsage {...p} />);
+    const exportButton = screen.getByRole("button", { name: "Export Gateway customers (CSV)" });
+    const copyButton = screen.getByRole("button", { name: "Copy export curl" });
+    const path = `${nativePath}/export.csv?start_date=2026-11-12&end_date=2026-11-13&project_id=research`;
+    fireEvent.click(exportButton);
+    await screen.findByText("Customer CSV saved.");
+    expect(p.onExport).toHaveBeenCalledWith(path, { start_date: "2026-11-12", end_date: "2026-11-13" }, expect.any(AbortSignal));
+    fireEvent.click(exportButton);
+    await screen.findByText(/Export could not finish/);
+    fireEvent.click(exportButton);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel export" }));
+    expect(p.onExport.mock.lastCall![2].aborted).toBe(true);
+    await act(async () => finish());
+    expect(screen.getByText("Export cancelled.")).toBeTruthy();
+    fireEvent.click(copyButton);
+    await screen.findByText("Export curl copied.");
+    expect(p.onCopyExport).toHaveBeenCalledWith(path);
+    fireEvent.click(copyButton);
+    await screen.findByText("Could not copy the export command.");
+  });
+
+  it("leaves native usage available when source discovery fails and cancels pending reads on disposal", async () => {
+    const p = props();
+    let finish!: (result: typeof empty) => void;
+    p.api.mockRejectedValueOnce(new Error("lookup failed"))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    let dispose!: () => void;
+    try {
+      await act(async () => { dispose = mountCustomerUsage(host, { ...p, keyId: "gateway-key" }); });
+      await within(host).findByText("LiteLLM source availability could not be checked.");
+      load();
+      const [source, request] = p.api.mock.calls.map(([, options]) => options.signal);
+      await act(async () => dispose());
+      expect(source.aborted).toBe(true);
+      expect(request.aborted).toBe(true);
+      await act(async () => finish(empty));
+      expect(host.childElementCount).toBe(0);
+    } finally {
+      host.remove();
+    }
+  });
+});
+
 describe("LiteLLM customer costs", () => {
   const range = { from: "2026-11-12T23:00:00Z", to: "2026-11-13T04:00:00Z" };
   const snapshot = (overrides = {}) => ({
@@ -1470,8 +1591,6 @@ describe("LiteLLM customer costs", () => {
   });
 });
 
-import { CustomerUsage } from "../crates/gateway-api/admin-ui/src/react/customer-usage";
-
 describe("Gateway customer usage sources", () => {
   const props = () => ({ projectId: "project-1", keyId: null as string | null, from: "2026-06-02T00:00:00Z", to: "2026-06-02T12:00:00Z", onExport: vi.fn().mockResolvedValue(undefined), onCopyExport: vi.fn().mockResolvedValue(undefined), onShowLiteLlmSpend: vi.fn() });
 
@@ -1495,17 +1614,28 @@ describe("Gateway customer usage sources", () => {
     expect(p.onExport.mock.lastCall?.[0]).not.toContain("after=");
   });
 
-  it("offers LiteLLM only when available and keeps failures on that source", async () => {
+  it("keeps LiteLLM reads and exports scoped to the selected key", async () => {
+    const p = props();
     const user = userEvent.setup();
     const api = vi.fn().mockResolvedValueOnce({litellm:true}).mockResolvedValueOnce({status:"unavailable"});
-    render(<CustomerUsage {...props()} keyId="key-1" api={api} />);
+    render(<CustomerUsage {...p} keyId="gateway/key" api={api} />);
     const source = await screen.findByLabelText("Customer usage source");
     expect((source as HTMLSelectElement).value).toBe("gateway");
     await user.selectOptions(source, "litellm");
     await user.click(screen.getByRole("button", {name:"Load customer costs"}));
     expect(await screen.findByText(/Customer costs unavailable/)).toBeTruthy();
-    expect(api.mock.lastCall?.[0]).toContain("/keys/key-1/litellm-customer-spend?");
+    expect(api.mock.lastCall?.[0]).toContain("/keys/gateway%2Fkey/litellm-customer-spend?");
     expect((source as HTMLSelectElement).value).toBe("litellm");
     expect(screen.queryByRole("button", {name:"Load customer usage"})).toBeNull();
+    await user.click(screen.getByRole("button", { name: "View LiteLLM reported spend" }));
+    expect(p.onShowLiteLlmSpend).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Export all customers (CSV)" }));
+    await user.click(screen.getByRole("button", { name: "Copy export curl" }));
+    await screen.findByText(/^Export curl copied\./);
+    const path = "/admin-ui/admin/keys/gateway%2Fkey/litellm-customer-spend/export.csv?start_date=2026-06-02&end_date=2026-06-02";
+    expect(p.onExport.mock.lastCall![0]).toBe(path);
+    expect(p.onCopyExport).toHaveBeenCalledWith(path);
+    await user.selectOptions(source, "gateway");
+    expect(screen.getByRole("button", { name: "Load customer usage" })).toBeTruthy();
   });
 });
