@@ -16,7 +16,7 @@ including deployments that run without LiteLLM.
 [Upgrade guide](deployment.md#upgrade-to-180) ·
 [Provider configuration](admin-portal.md#4-create-the-provider-configuration) ·
 [Task API and Admin inspection](relayna-task-services.md) ·
-[Release validation](benchmarks/v1.8.0.md).
+[Release benchmark results](benchmarks/v1.8.0.md).
 
 ## 1.7.1 Optional endpoint Entra audience
 

@@ -125,7 +125,7 @@ The Rust verification helper runs formatting, workspace Clippy/tests and the req
 The **1.8.0 candidate** adds native OpenAI and Anthropic connections, namespaced
 provider routes, Gateway customer usage, and the global task and artifact APIs.
 See the [upgrade guide](docs/deployment.md#upgrade-to-180) and
-[release validation](docs/benchmarks/v1.8.0.md).
+[benchmark results](docs/benchmarks/v1.8.0.md).
 
 Version **1.7.1** makes the [endpoint Entra audience optional](docs/accessa-channels.md#endpoint-specific-entra-requirements).
 See the [upgrade guide](docs/deployment.md#upgrade-to-171) and

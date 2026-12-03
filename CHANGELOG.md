@@ -39,8 +39,9 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ### Release validation
 
-- See the [v1.8.0 benchmark record](https://sarattha.github.io/relayna-gateway/benchmarks/v1.8.0/)
-  for the six-size body-admission validation status.
+- Completed 226 audited native amd64 trials across 5, 10, 20, 40, 80, and
+  100 MiB JSON, with three resource-stable confirmations per size. See the
+  [benchmark results](https://sarattha.github.io/relayna-gateway/benchmarks/v1.8.0/).
 
 ## 1.7.1 - 2026-11-24
 
