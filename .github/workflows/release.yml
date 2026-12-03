@@ -4,6 +4,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Gateway version to preview, for example v1.8.0. Defaults to the workspace version.
+        type: string
 
 permissions:
   contents: read
@@ -16,35 +20,43 @@ jobs:
   prepare:
     name: release preflight
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Verify release source and benchmark evidence
+        id: metadata
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PREVIEW_TAG: ${{ inputs.release_tag }}
         run: |
           release_tag="$GITHUB_REF_NAME"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            release_tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+            release_tag="$PREVIEW_TAG"
+            if [ -z "$release_tag" ]; then
+              release_tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+            fi
           elif ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"; then
             echo "::error::Release tags must point to a commit on the default branch."
             exit 1
           fi
           python3 scripts/validate-release-metadata.py "$release_tag" --notes "$RUNNER_TEMP/release-notes.md"
           python3 scripts/validate-release-evidence.py "$release_tag" --fetch-source
+          echo "version=${release_tag#v}" >> "$GITHUB_OUTPUT"
 
   checks:
     name: release CI
     needs: prepare
     uses: ./.github/workflows/ci.yml
     with:
-      archive-release-image: ${{ github.event_name == 'push' }}
+      release-image-version: ${{ needs.prepare.outputs.version }}
 
   publish:
     name: publish signed release
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [prepare, checks]
     runs-on: ubuntu-latest
     permissions:
@@ -63,16 +75,19 @@ jobs:
           name: checked-release-image
           path: ${{ runner.temp }}/checked-image
 
-      - name: Verify the checked image and prepare release notes
+      - name: Verify the checked image and SBOM, and prepare release notes
         run: |
           source_commit="$(git rev-parse HEAD)"
+          sbom="relayna-gateway-$GITHUB_REF_NAME.spdx.json"
           (
             cd "$RUNNER_TEMP/checked-image"
             sha256sum --check --strict SHA256SUMS
             test "$(cat source-sha.txt)" = "$source_commit"
+            test -s "$sbom"
             docker image load --input image.tar
             test "$(docker image inspect --format '{{.Id}}' relayna-gateway:ci)" = "$(cat image-id.txt)"
           )
+          cp "$RUNNER_TEMP/checked-image/$sbom" "$sbom"
           python3 scripts/validate-release-metadata.py "$GITHUB_REF_NAME" --notes "$RUNNER_TEMP/release-notes.md"
 
       - uses: docker/setup-buildx-action@v3
@@ -88,7 +103,7 @@ jobs:
         id: image
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          staging="$image:staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          staging="$image:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker image tag relayna-gateway:ci "$staging"
           docker image push --platform linux/amd64 "$staging"
           digest="$(docker buildx imagetools inspect "$staging" --format '{{json .Manifest}}' | jq -er '.digest')"
@@ -97,15 +112,6 @@ jobs:
           test "$config" = "$(cat "$RUNNER_TEMP/checked-image/image-id.txt")"
           echo "name=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-
-      - name: Install Syft
-        uses: anchore/sbom-action/download-syft@v0
-
-      - name: Generate the SPDX SBOM
-        env:
-          IMAGE: ${{ steps.image.outputs.name }}
-          DIGEST: ${{ steps.image.outputs.digest }}
-        run: syft "$IMAGE@$DIGEST" --output "spdx-json=relayna-gateway-$GITHUB_REF_NAME.spdx.json"
 
       - name: Set up Cosign
         uses: sigstore/cosign-installer@v3
@@ -162,6 +168,8 @@ jobs:
           for ((i = 1; i < ${#tags[@]}; i += 2)); do
             test "$(inspect_digest "${tags[i]}")" = "$DIGEST"
           done
+          printf '\n## Container image\n\n```bash\ndocker pull %s@%s\n```\n' \
+            "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/release-notes.md"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release

@@ -6,9 +6,9 @@ on:
   pull_request:
   workflow_call:
     inputs:
-      archive-release-image:
-        type: boolean
-        default: false
+      release-image-version:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -99,6 +99,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read the checked-out source revision
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - name: Build production runtime
         uses: docker/build-push-action@v6
@@ -110,7 +113,8 @@ jobs:
           tags: relayna-gateway:ci
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.commit }}
+            ${{ inputs.release-image-version && format('org.opencontainers.image.version={0}', inputs.release-image-version) || '' }}
           cache-from: type=gha,scope=runtime-image
           cache-to: type=gha,mode=max,scope=runtime-image
       - name: Verify runtime compatibility
@@ -127,26 +131,37 @@ jobs:
           exit-code: "1"
           ignore-unfixed: false
 
-      - name: Save the checked release image
-        if: inputs.archive-release-image
+      - name: Install Syft
+        if: inputs.release-image-version
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Save the checked image and its SPDX SBOM
+        if: inputs.release-image-version
+        env:
+          RELEASE_VERSION: ${{ inputs.release-image-version }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           mkdir -p "$RUNNER_TEMP/checked-image"
-          git rev-parse HEAD > "$RUNNER_TEMP/checked-image/source-sha.txt"
           cd "$RUNNER_TEMP/checked-image"
+          printf '%s\n' "$SOURCE_COMMIT" > source-sha.txt
+          version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' relayna-gateway:ci)"
+          test "$version" = "$RELEASE_VERSION"
+          sbom="relayna-gateway-v$RELEASE_VERSION.spdx.json"
+          syft docker:relayna-gateway:ci --output "spdx-json=$sbom"
           docker image save --output image.tar relayna-gateway:ci
           docker image inspect --format '{{.Id}}' relayna-gateway:ci > image-id.txt
-          sha256sum image.tar image-id.txt source-sha.txt > SHA256SUMS
+          sha256sum image.tar image-id.txt source-sha.txt "$sbom" > SHA256SUMS
 
-      - name: Upload the checked release image
-        if: inputs.archive-release-image
+      - name: Upload the checked image and its SPDX SBOM
+        if: inputs.release-image-version
         uses: actions/upload-artifact@v4
         with:
           name: checked-release-image
           path: ${{ runner.temp }}/checked-image/
-          compression-level: 0
+          compression-level: 1
           if-no-files-found: error
           overwrite: true
-          retention-days: 14
+          retention-days: 7
 
   security:
     name: security

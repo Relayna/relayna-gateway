@@ -375,8 +375,10 @@ image scans, Gitleaks, and Semgrep.
    runs; they are not CI, PR or release gates.
    Results/documentation commits may follow an unchanged measured runtime.
 6. Merge the approved PR only after these gates pass.
-7. Optionally run **Release** with `workflow_dispatch` on the candidate branch
-   to run preflight and the same CI checks without registry or release writes.
+7. Optionally run **Release** with `workflow_dispatch` on the candidate branch.
+   Use the workspace version or supply a matching tag such as `v1.8.0`. The
+   preview runs preflight and CI and saves the checked image and SBOM as a
+   workflow artifact.
 8. Create and push a stable `vMAJOR.MINOR.PATCH` tag at the merged release commit:
 
    ```bash
@@ -394,27 +396,34 @@ merge leaves it outside the release ancestry. Results and workflow
 documentation can follow the measured runtime commit.
 
 The release runs the same jobs as PR CI. The image job builds the production
-`linux/amd64` image, runs the compatibility test and vulnerability scan, and
-passes that checked image to the publish job. The publish job verifies the
-archive and image ID, stages the image in GHCR, generates the SPDX SBOM, signs
-the image with Cosign, and attaches GitHub provenance. It then promotes that
-digest to the version tag. The newest tag in each minor series may also move
-the minor alias, and the newest stable release may move `latest`.
+`linux/amd64` image with OCI source, revision, and version labels. It runs the
+compatibility test and vulnerability scan, generates the SPDX SBOM from the
+checked image, and archives both with SHA-256 checksums. The publish job
+verifies the archive and image ID, stages that image under a `build-<run>-<attempt>`
+tag in GHCR, signs it with Cosign, and attaches GitHub provenance. It then
+promotes that digest to the version tag. The newest tag in each minor series
+may also move the minor alias, and the newest stable release may move `latest`.
 
 If publication fails after staging, rerun the failed jobs to reuse the checked
 image archive. A version tag that already resolves to a different image digest
 blocks publication.
 
-For `v1.5.0`, the workflow publishes:
+The `v1.8.0` release would publish these tags in the Relayna organization:
 
 ```text
-ghcr.io/sarattha/relayna-gateway:1.5.0
-ghcr.io/sarattha/relayna-gateway:1.5
-ghcr.io/sarattha/relayna-gateway:latest
+ghcr.io/relayna/relayna-gateway:1.8.0
+ghcr.io/relayna/relayna-gateway:1.8
+ghcr.io/relayna/relayna-gateway:latest
 ```
+
+New GHCR packages start private. For anonymous pulls like Studio's, a package
+admin sets the Gateway package to **Public** after its first push. If the
+package already exists, verify that the Gateway repository has Actions access.
+[GitHub package visibility and workflow access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
 
 Release artifacts include `CHANGELOG.md` and an SPDX JSON SBOM named
 `relayna-gateway-<tag>.spdx.json`, alongside GitHub's automatic source archives.
+The GitHub release notes include the pull command with the signed image digest.
 Use the Git tag as the release title. Keep benchmark reports, supporting evidence
 and screenshots in documentation hosting, outside the release asset list.
 Verify image signatures with Cosign against the GHCR image digest published by

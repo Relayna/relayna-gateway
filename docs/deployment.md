@@ -12,8 +12,9 @@ image; see the
 
 ## Upgrade to 1.8.0
 
-1. Back up PostgreSQL before rollout. After publication, roll out the v1.8.0
-   image with your existing PostgreSQL and Redis settings. Gateway applies
+1. Back up PostgreSQL before rollout. After publication, roll out
+   `ghcr.io/relayna/relayna-gateway:1.8.0` with your existing PostgreSQL and
+   Redis settings. Gateway applies
    [bundled migrations](database.md) at startup for task usage, provider
    connections, customer attribution, and provider-managed services.
 2. Upgrade all replicas before saving new provider settings or issuing keys
