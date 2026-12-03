@@ -69,13 +69,17 @@ jobs:
           tool: nextest,cargo-llvm-cov@0.8.7
 
       - name: Run Rust unit and integration tests with coverage
+        env:
+          # Instrumented Gateway processes contend for CPU on hosted runners.
+          # Keep integration tests within their real authentication deadlines.
+          NEXTEST_TEST_THREADS: "1"
         run: |
           mkdir -p target/rust-coverage
           cargo llvm-cov nextest --workspace --all-features --locked \
             --fail-under-lines 94 --lcov --output-path target/rust-coverage/lcov.info
 
       - name: Upload Rust coverage
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (success() || hashFiles('target/rust-coverage/lcov.info') != '') }}
         uses: actions/upload-artifact@v4
         with:
           name: rust-coverage
@@ -239,7 +243,7 @@ jobs:
           npm run test:react:coverage
 
       - name: Upload Admin UI coverage
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (success() || hashFiles('target/admin-ui-coverage/coverage-summary.json') != '') }}
         uses: actions/upload-artifact@v4
         with:
           name: admin-ui-coverage
