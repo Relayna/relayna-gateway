@@ -22096,7 +22096,7 @@ function ConsoleShell() {
 										children: /* @__PURE__ */ (0, import_jsx_runtime$11.jsx)("span", {
 											className: "version-indicator",
 											"aria-label": "Current Relayna Gateway version",
-											children: "v1.7.1"
+											children: "v1.8.0"
 										})
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime$11.jsx)("small", {

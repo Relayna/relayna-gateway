@@ -10,6 +10,32 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.8.0
+
+1. Back up PostgreSQL before rollout. After publication, roll out the v1.8.0
+   image with your existing PostgreSQL and Redis settings. Gateway applies
+   [bundled migrations](database.md) at startup for task usage, provider
+   connections, customer attribution, and provider-managed services.
+2. Upgrade all replicas before saving new provider settings or issuing keys
+   that use the new service routes. Configure OpenAI or Anthropic in
+   **Providers** for the canonical API endpoints. For vLLM, SGLang, Ollama,
+   or LiteLLM, confirm the registered `/services/<name>/*` path. Use
+   **Virtual keys → Create virtual key → Provider access** to grant access.
+3. Keep existing LiteLLM settings during rollout. If you decide to use a
+   namespaced route for an existing LiteLLM connection, follow the
+   [migration steps](litellm-passthrough.md#litellm-service-routes) to update clients and service
+   grants before retiring legacy paths.
+4. For a registered SDK task service, verify that a key with the service grant
+   can submit, track, fetch a result, and download an artifact. On the global
+   API, new task IDs use the `<registration>~<task-id>` format. Clients with
+   existing unqualified IDs can continue using the service-scoped routes.
+
+Before rolling back, return clients to the routes and credentials supported by
+the previous version. Preserve the current database for recovery and use the
+pre-upgrade snapshot if the previous binary requires the earlier migration
+history. Plan for any writes made after the backup before restoring it.
+[Task API](relayna-task-services.md) · [Release validation](benchmarks/v1.8.0.md).
+
 ## Upgrade to 1.7.1
 
 Roll out `ghcr.io/sarattha/relayna-gateway:1.7.1` after publication. This

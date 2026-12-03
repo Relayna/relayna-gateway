@@ -1,5 +1,23 @@
 # Releases
 
+## 1.8.0 Provider routing, task results, and customer usage
+
+Gateway can route directly to OpenAI and Anthropic. Adding vLLM, SGLang,
+Ollama, or LiteLLM in Gateway Admin registers a `/services/<name>/*` route.
+The virtual key **Provider access** picker grants access to configured
+deployments and first-party endpoints.
+
+`/v1/tasks` exposes submission, tracking, result retrieval, and artifact
+downloads for registered Relayna SDK task services. Open **Usage & cost →
+Task drilldown** to inspect a task or download an artifact. **Usage & cost →
+Customer usage** also reports Gateway requests tagged with `x-customer-id`,
+including deployments that run without LiteLLM.
+
+[Upgrade guide](deployment.md#upgrade-to-180) ·
+[Provider configuration](admin-portal.md#4-create-the-provider-configuration) ·
+[Task API and Admin inspection](relayna-task-services.md) ·
+[Release validation](benchmarks/v1.8.0.md).
+
 ## 1.7.1 Optional endpoint Entra audience
 
 In **Require Entra** mode, a blank endpoint audience uses the Gateway audience
