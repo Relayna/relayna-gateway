@@ -1,5 +1,5 @@
 use crate::{
-    auth::verify_secret,
+    auth::verify_operator_secret,
     errors::{GatewayError, GatewayResult},
 };
 use argon2::{
@@ -22,6 +22,7 @@ pub const SCOPE_POLICIES_UPDATE: &str = "policies:update";
 pub const SCOPE_GUARDRAILS_UPDATE: &str = "guardrails:update";
 pub const SCOPE_USAGE_READ: &str = "usage:read";
 pub const SCOPE_USAGE_EXPORT: &str = "usage:export";
+pub const SCOPE_TASKS_READ: &str = "tasks:read";
 pub const SCOPE_PROVIDERS_UPDATE: &str = "providers:update";
 pub const SCOPE_SERVICES_UPDATE: &str = "services:update";
 pub const SCOPE_SETTINGS_UPDATE: &str = "settings:update";
@@ -246,9 +247,7 @@ pub async fn verify_stored_operator_token(
     if stored.disabled || stored.revoked_at.is_some() {
         return Err(GatewayError::DisabledOperatorToken);
     }
-    let raw = zeroize::Zeroizing::new(raw_token.to_owned());
-    let hash = zeroize::Zeroizing::new(stored.token_hash.clone());
-    crate::auth::run_key_crypto(move || verify_secret(&raw, &hash))
+    verify_operator_secret(stored.id, raw_token, &stored.token_hash)
         .await
         .map_err(|error| match error {
             GatewayError::AuthenticationOverloaded => error,

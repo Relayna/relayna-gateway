@@ -12,8 +12,8 @@ Before applying, create `relayna-gateway-secrets` in `cortex-e2e` containing:
 - `REDIS_URL=redis://relayna-redis:6379`.
 - A generated `GATEWAY_ADMIN_TOKEN` in the supported `op_live_` format, kept on
   the operator side.
-- `LITELLM_BASE_URL` and `LITELLM_SERVICE_KEY` (mandatory startup configuration;
-  this test exposes no LLM route to the Cortex channel key).
+- `LITELLM_BASE_URL` and `LITELLM_SERVICE_KEY` are optional. This test exposes no
+  LLM route to the Cortex channel key.
 
 Cortex also creates `cortex-accessa-secrets.ACCESSA_ADAPTER_TOKEN`, which is the
 gateway-owned upstream bearer and must match the mock adapter. Supply secret

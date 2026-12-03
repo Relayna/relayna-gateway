@@ -131,6 +131,16 @@ impl Waiting {
     }
 }
 
+pub(super) async fn verify_cached(
+    proof: Option<Proof>,
+    work: impl FnOnce() -> GatewayResult<()> + Send + 'static,
+) -> GatewayResult<()> {
+    if verification_cache::contains(proof) {
+        return Ok(());
+    }
+    verify(proof, work).await
+}
+
 pub(super) async fn verify(
     proof: Option<Proof>,
     work: impl FnOnce() -> GatewayResult<()> + Send + 'static,
@@ -138,9 +148,6 @@ pub(super) async fn verify(
     let Some(proof) = proof else {
         return run_key_crypto(work).await;
     };
-    if verification_cache::contains(Some(proof)) {
-        return Ok(());
-    }
     let (waiting, leader) = FLIGHTS.get_or_init(Flights::default).join(proof)?;
     if let Some(leader) = leader {
         // Bounded by MAX_FLIGHTS. A cancelled first request must not cancel

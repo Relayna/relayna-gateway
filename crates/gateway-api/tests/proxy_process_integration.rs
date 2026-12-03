@@ -2,6 +2,7 @@ use axum::{
     body::Bytes,
     extract::OriginalUri,
     http::{HeaderMap, StatusCode},
+    response::IntoResponse,
     routing::{any, post},
     Json, Router,
 };
@@ -118,6 +119,17 @@ async fn wait_until_ready(client: &reqwest::Client, control_url: &str) {
         time::sleep(Duration::from_millis(100)).await;
     }
     panic!("gateway did not become ready");
+}
+
+async fn wait_for_proxy_listener(address: &str) {
+    // Control readiness can precede the independently started Pingora listener.
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(address).await.is_ok() {
+            return;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("proxy listener did not become ready");
 }
 
 async fn send_json(
@@ -369,17 +381,7 @@ async fn gateway_process_proxies_generation_direct_and_registered_service_routes
     let proxy_url = format!("http://127.0.0.1:{proxy_port}");
     let control_url = format!("http://127.0.0.1:{control_port}");
     wait_until_ready(&client, &control_url).await;
-    // Control-plane readiness can precede the independently started Pingora listener.
-    for attempt in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", proxy_port))
-            .await
-            .is_ok()
-        {
-            break;
-        }
-        assert!(attempt < 99, "proxy listener did not become ready");
-        time::sleep(Duration::from_millis(100)).await;
-    }
+    wait_for_proxy_listener(&format!("127.0.0.1:{proxy_port}")).await;
 
     assert_eq!(
         send_json(
@@ -2005,4 +2007,311 @@ async fn verify_audio_transcriptions(
         )
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn native_providers_and_global_tasks_work_without_litellm() {
+    use std::process::{Child, Command, Stdio};
+
+    struct GatewayChild(Child);
+    impl Drop for GatewayChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let (Ok(database), Ok(redis)) = (std::env::var("DATABASE_URL"), std::env::var("REDIS_URL"))
+    else {
+        eprintln!("skipping native provider and global task coverage: DATABASE_URL and REDIS_URL required");
+        return;
+    };
+    let store = PostgresStore::connect(&database).await.unwrap();
+    let mut lock = store.pool().acquire().await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(82120260808)")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM route_identity_settings WHERE route IN ('/v1/chat/completions', '/v1/messages')")
+        .execute(store.pool()).await.unwrap();
+    sqlx::query(
+        "UPDATE openai_route_settings SET enabled = true WHERE route_id = 'chat-completions'",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE anthropic_route_settings SET enabled = true WHERE route_id = 'messages'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+    let service = format!("global-task-{}", Uuid::new_v4().simple());
+    let task = format!("{service}~first");
+    let pending = format!("{service}~pending");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream = format!("http://{}", listener.local_addr().unwrap());
+    let completed = json!({
+        "task_id": task,
+        "event": {
+            "task_id": task, "status": "completed", "event_id": "done",
+            "result": {"value": 42, "_relayna_artifacts": {"notes.txt": "aGVsbG8K"}}
+        }
+    });
+    let upstream_app = Router::new().fallback(any({
+        let task = task.clone();
+        let pending = pending.clone();
+        move |OriginalUri(uri): OriginalUri, headers: HeaderMap, body: Bytes| {
+            let task = task.clone();
+            let pending = pending.clone();
+            let completed = completed.clone();
+            async move {
+                let path = uri.path();
+                match path {
+                    "/v1/chat/completions" => {
+                        assert_eq!(headers["authorization"], "Bearer native-openai");
+                        assert!(!headers.contains_key("x-api-key"));
+                        return Json(json!({"native": "openai", "choices": []})).into_response();
+                    }
+                    "/v1/messages" => {
+                        assert_eq!(headers["x-api-key"], "native-anthropic");
+                        assert_eq!(headers["anthropic-version"], "2023-06-01");
+                        assert!(!headers.contains_key("authorization"));
+                        return Json(json!({"native": "anthropic", "content": []})).into_response();
+                    }
+                    "/tasks" => {
+                        assert_eq!(headers["authorization"], "Bearer test-service-credential");
+                        assert!(uri.query().is_none());
+                        let body: Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(body["task_id"], task);
+                        return (StatusCode::ACCEPTED, Json(json!({"task_id": task}))).into_response();
+                    }
+                    _ => {}
+                }
+                assert_eq!(headers["authorization"], "Bearer test-service-credential");
+                if path == format!("/status/{task}") {
+                    Json(completed).into_response()
+                } else if path == format!("/status/{pending}") {
+                    Json(json!({"task_id": pending, "event": {"task_id": pending, "status": "processing"}})).into_response()
+                } else if path == format!("/events/{task}") {
+                    assert_eq!(headers["last-event-id"], "running");
+                    ([("content-type", "text/event-stream")],
+                     format!("id: done\nevent: status\ndata: {}\n\n", completed["event"]))
+                        .into_response()
+                } else {
+                    StatusCode::NOT_FOUND.into_response()
+                }
+            }
+        }
+    }));
+    let mock = tokio::spawn(async move { axum::serve(listener, upstream_app).await.unwrap() });
+    store
+        .create_service(
+            serde_json::from_value(json!({
+                "name": service,
+                "route_pattern": format!("/services/{service}/*"),
+                "upstream_base_url": upstream,
+                "credential": "test-service-credential",
+                "access": {"relayna_tasks": true},
+                "allowed_methods": ["GET", "POST"],
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let project = store
+        .create_project(ProjectCreateRequest {
+            name: format!("native-provider-{}", Uuid::new_v4()),
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_policy_layer(AdminPolicyLayerUpsert {
+            kind: PolicyLayerKind::Project,
+            scope_id: Some(project.id.to_string()),
+            policy: KeyPolicyPatch::default(),
+            guardrail_policy: Default::default(),
+        })
+        .await
+        .unwrap();
+    let mut keys = Vec::new();
+    for allowed_services in [vec![service.clone()], Vec::new()] {
+        let material = VirtualKeyMaterial::generate().unwrap();
+        store
+            .create_admin_key(
+                AdminKeyCreate {
+                    name: None,
+                    owner_type: AdminKeyOwnerType::Project,
+                    project_id: Some(project.id),
+                    service_names: Vec::new(),
+                    preset: None,
+                    expires_at: None,
+                    rotation_due_at: None,
+                    policy: KeyPolicyPatch {
+                        allowed_routes: Some(vec![
+                            "/services/*".into(),
+                            "/v1/chat/completions".into(),
+                            "/v1/messages".into(),
+                        ]),
+                        allowed_providers: Some(vec![
+                            "internal-service".into(),
+                            "openai-compatible".into(),
+                            "anthropic".into(),
+                        ]),
+                        allowed_services: Some(allowed_services),
+                        allow_streaming: Some(true),
+                        ..KeyPolicyPatch::default()
+                    },
+                    guardrail_policy: GuardrailPolicy::default(),
+                },
+                &material,
+            )
+            .await
+            .unwrap();
+        keys.push(material);
+    }
+
+    let proxy = format!("127.0.0.1:{}", unused_port());
+    let control = format!("127.0.0.1:{}", unused_port());
+    let _child = GatewayChild(
+        Command::new(env!("CARGO_BIN_EXE_gateway-api"))
+            .env("REDIS_URL", &redis)
+            .env("LOG_LEVEL", "error")
+            .env_remove("LITELLM_BASE_URL")
+            .env_remove("LITELLM_SERVICE_KEY")
+            .env_remove("GATEWAY_PREFER_DIRECT_OPENAI")
+            .env("GATEWAY_BIND_ADDR", &proxy)
+            .env("GATEWAY_CONTROL_BIND_ADDR", &control)
+            .env("DIRECT_OPENAI_BASE_URL", &upstream)
+            .env("DIRECT_OPENAI_SERVICE_KEY", "native-openai")
+            .env("DIRECT_ANTHROPIC_BASE_URL", &upstream)
+            .env("DIRECT_ANTHROPIC_SERVICE_KEY", "native-anthropic")
+            .env("ENTRA_AUTH_ENABLED", "false")
+            .env("APIGEE_TRUSTED_HEADER_ENABLED", "false")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    wait_until_ready(&client, &format!("http://{control}")).await;
+    wait_for_proxy_listener(&proxy).await;
+    let proxy = format!("http://{proxy}");
+    let key = &keys[0].raw_key;
+    for (path, provider) in [
+        ("/chat/completions", "openai"),
+        ("/v1/messages", "anthropic"),
+    ] {
+        let response = client
+            .post(format!("{proxy}{path}"))
+            .bearer_auth(key)
+            .header("x-api-key", "client-supplied-key")
+            .json(&json!({"model": "test-model", "messages": [], "max_tokens": 12}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(response.json::<Value>().await.unwrap()["native"], provider);
+    }
+    let submit = format!("/v1/tasks?service={service}");
+    for (id, expected) in [
+        ("different-service~first", StatusCode::BAD_REQUEST),
+        (&task, StatusCode::ACCEPTED),
+    ] {
+        let response = send_json(
+            &client,
+            &proxy,
+            &submit,
+            Some(key),
+            json!({"task_id":id, "payload":{"value":21}}),
+        )
+        .await;
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::ACCEPTED {
+            assert_eq!(response.json::<Value>().await.unwrap()["task_id"], task);
+        }
+    }
+    let get = |suffix: &str| {
+        client
+            .get(format!("{proxy}/v1/tasks/{task}{suffix}"))
+            .bearer_auth(key)
+    };
+    let status: Value = get("")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["event"]["result"]["value"], 42);
+    let events = get("/events")
+        .header("last-event-id", "running")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(events.contains("id: done"));
+    let result: Value = get("/result")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(result, json!({"task_id": task, "result":{"value":42}}));
+    let artifacts: Value = get("/artifacts")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(artifacts["artifacts"], json!(["notes.txt"]));
+    let download = get("/artifacts/notes.txt")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert_eq!(
+        download.headers()["content-disposition"],
+        "attachment; filename=\"notes.txt\""
+    );
+    assert_eq!(download.bytes().await.unwrap(), "hello\n");
+    assert_eq!(
+        get("/artifacts/missing.txt").send().await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        client
+            .get(format!("{proxy}/v1/tasks/{pending}/result"))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        client
+            .get(format!("{proxy}/v1/tasks/{task}/artifacts/notes.txt"))
+            .bearer_auth(&keys[1].raw_key)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    mock.abort();
 }

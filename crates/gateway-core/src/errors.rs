@@ -140,6 +140,12 @@ pub enum GatewayError {
     InvalidServiceOpenApi,
     #[error("service OpenAPI document changed after preview")]
     ServiceOpenApiChanged,
+    #[error("task submission is invalid")]
+    InvalidTaskSubmission,
+    #[error("task result is not ready")]
+    TaskResultPending,
+    #[error("task output was not found")]
+    MissingTaskOutput,
     #[error("usage query is invalid")]
     InvalidUsageQuery,
     #[error("debug bundle was not found")]
@@ -199,7 +205,9 @@ impl GatewayError {
             | Self::InvalidCsrfToken => StatusCode::FORBIDDEN,
             Self::InvalidAccessPayload => StatusCode::BAD_REQUEST,
             Self::OidcUnavailable => StatusCode::BAD_GATEWAY,
-            Self::UnsupportedRoute => StatusCode::NOT_FOUND,
+            Self::UnsupportedRoute | Self::MissingTaskOutput => StatusCode::NOT_FOUND,
+            Self::InvalidTaskSubmission => StatusCode::BAD_REQUEST,
+            Self::TaskResultPending => StatusCode::CONFLICT,
             Self::DisabledRoute => StatusCode::FORBIDDEN,
             Self::RequestBodyTooLarge | Self::ResponseBodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::GatewayOverloaded | Self::AuthenticationOverloaded => {
@@ -317,6 +325,9 @@ impl GatewayError {
             Self::InvalidServiceOpenApi => "invalid_service_openapi",
             Self::ServiceOpenApiChanged => "service_openapi_changed",
             Self::InvalidUsageQuery => "invalid_usage_query",
+            Self::InvalidTaskSubmission => "invalid_task_submission",
+            Self::TaskResultPending => "task_result_pending",
+            Self::MissingTaskOutput => "task_output_not_found",
             Self::MissingDebugBundle => "debug_bundle_not_found",
             Self::MissingUsageEvent => "request_not_found",
             Self::StudioUnavailable => "studio_unavailable",
@@ -400,6 +411,9 @@ impl GatewayError {
             Self::ServiceOpenApiChanged => {
                 "Service OpenAPI document changed after preview; preview it again."
             }
+            Self::InvalidTaskSubmission => "Supply a JSON task with an ID qualified by the selected service.",
+            Self::TaskResultPending => "The task has not reached a terminal state.",
+            Self::MissingTaskOutput => "The task output was not found.",
             Self::InvalidUsageQuery => "Usage query is invalid.",
             Self::MissingDebugBundle => {
                 "No debug bundle was captured for this request. Try a proxy request that records debug traces."

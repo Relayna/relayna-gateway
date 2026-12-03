@@ -4,6 +4,7 @@ pub mod body_rewrite;
 mod foundry;
 pub mod pingora_plane;
 mod request_timing;
+mod task_api;
 
 pub use foundry::{verify_foundry_connection, FoundryConnectionCheck};
 

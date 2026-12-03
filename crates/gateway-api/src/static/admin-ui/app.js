@@ -40466,6 +40466,7 @@ async function keys() {
           <option value="">Route default</option>
           <option value="litellm">LiteLLM</option>
           <option value="openai-compatible">OpenAI-compatible</option>
+          <option value="anthropic">Anthropic</option>
           <option value="internal-service">Internal service</option>
         </select></label>
         <label data-policy-sim-model>Model<input name="model" value="gpt-4.1-mini"></label>
@@ -42509,7 +42510,7 @@ async function usage() {
         <label>Project<select name="project_id"><option value="">All</option>${projectOptions()}</select></label>
         <label>Virtual key<select name="key_id"><option value="">All</option>${keyOptions()}</select></label>
         <label>Service<select name="service"><option value="">All</option>${serviceOptions()}</select></label>
-        <label>Provider<select name="provider"><option value="">All</option><option value="litellm">litellm</option><option value="openai-compatible">openai-compatible</option><option value="internal-service">internal-service</option></select></label>
+        <label>Provider<select name="provider"><option value="">All</option><option value="litellm">litellm</option><option value="openai-compatible">openai-compatible</option><option value="anthropic">anthropic</option><option value="internal-service">internal-service</option></select></label>
         <label>Status<select name="status"><option value="">All</option><option value="success">Success</option><option value="failure">Failure</option></select></label>
         <label>Status code<input name="status_code" type="number" min="100" max="599" placeholder="500"></label>
         <label>Time range<select name="time_preset">
@@ -42594,9 +42595,17 @@ async function usage() {
         <div class="field">
           <label for="task-usage-id">Task ID</label>
           <input id="task-usage-id" name="task_lookup" placeholder="task ID" aria-describedby="task-usage-help" required>
-          <small id="task-usage-help" class="field-hint">Enter an exact task ID to summarize its requests, failures and cost using the current Usage filters.</small>
+          <small id="task-usage-help" class="field-hint">Enter the exact ID returned by task submission.</small>
         </div>
-        <button>Load task usage</button>
+        <div class="field">
+          <label for="task-detail-service">Task service</label>
+          <input id="task-detail-service" name="task_service" aria-describedby="task-detail-service-help">
+          <small id="task-detail-service-help" class="field-hint">Required when the task ID has no service prefix.</small>
+        </div>
+        <div class="actions">
+          <button>Load task usage</button>
+          <button type="button" data-open-task-detail>View task details</button>
+        </div>
       </form>
       <div id="task-usage-result"></div>
     </section>
@@ -42617,6 +42626,7 @@ async function usage() {
 	document.querySelector("#usage-form").addEventListener("submit", handleAsync(applyUsageFilters));
 	bindUsageSuggestions(usageForm);
 	document.querySelector("#task-usage-form").addEventListener("submit", handleAsync(loadTaskUsage));
+	document.querySelector("[data-open-task-detail]").addEventListener("click", handleAsync(openUsageTaskDetail));
 	document.querySelectorAll("[data-usage-export-action]").forEach((button) => {
 		button.addEventListener("click", handleAsync(usageExportAction));
 	});
@@ -42921,6 +42931,7 @@ async function loadUsageSection(section, force = false) {
 			"service-timeseries"
 		].includes(section)) host.previousElementSibling.hidden = true;
 		host.querySelectorAll("[data-debug-request]").forEach((button) => button.addEventListener("click", handleAsync(openDebugRequest)));
+		host.querySelectorAll("[data-task-detail-id]").forEach((button) => button.addEventListener("click", handleAsync(openUsageTaskDetail)));
 		host.querySelectorAll("[data-usage-page-section]").forEach((button) => button.addEventListener("click", handleAsync(changeUsagePage)));
 	} catch (error) {
 		if (!usageRequestCurrent(load) || controller.signal.aborted || error.name === "AbortError") return;
@@ -43314,6 +43325,97 @@ async function loadTaskUsage(event) {
       ${stat("Fallback rate", percent(summary.fallback_rate))}
     </div>`;
 }
+function openUsageTaskDetail(event) {
+	const trigger = event.currentTarget;
+	if (trigger.dataset.taskDetailId) return openTaskDetail(trigger.dataset.taskDetailService, trigger.dataset.taskDetailId, trigger);
+	if (!trigger.form.reportValidity()) return;
+	const form = new FormData(trigger.form);
+	const taskId = String(form.get("task_lookup") || "").trim();
+	const qualified = taskId.match(/^([a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)~[A-Za-z0-9]/);
+	const service = String(form.get("task_service") || "").trim() || qualified?.[1];
+	if (!taskId || !service) throw new Error("Enter the task ID and its Gateway service registration.");
+	return openTaskDetail(service, taskId, trigger);
+}
+function taskDetailMarkup(detail) {
+	const tone = detail.status === "completed" ? "good" : detail.status === "failed" ? "bad" : detail.status === "cancelled" ? "neutral" : "warn";
+	const artifacts = detail.artifacts || [];
+	return `
+    <dl class="investigation-facts">
+      <div><dt>Status</dt><dd>${badge(detail.status, tone)}</dd></div>
+      <div><dt>Last event</dt><dd>${esc(time(detail.timestamp))}</dd></div>
+      ${detail.attempt_id ? `<div><dt>Attempt</dt><dd><code>${esc(detail.attempt_id)}</code></dd></div>` : ""}
+    </dl>
+    <section class="investigation-raw">
+      <h4>Result</h4>
+      ${detail.result == null ? `<p class="subtle">No result recorded.</p>` : `<pre>${esc(JSON.stringify(detail.result, null, 2))}</pre>`}
+    </section>
+    <section>
+      <h4>Artifacts</h4>
+      ${artifacts.length ? table(["Filename", "Action"], artifacts.map((name) => [`<code>${esc(name)}</code>`, `<button type="button" data-task-artifact="${attr(name)}" aria-label="Download ${attr(name)}">Download</button>`])) : `<p class="subtle">No artifacts recorded.</p>`}
+    </section>`;
+}
+async function openTaskDetail(service, taskId, trigger) {
+	const path = `/admin-ui/admin/services/${encodeURIComponent(service)}/tasks/${encodeURIComponent(taskId)}`;
+	const controller = new AbortController();
+	const body = document.createElement("div");
+	body.innerHTML = `
+    <dl class="investigation-facts">
+      <div><dt>Task ID</dt><dd><code>${esc(taskId)}</code></dd></div>
+      <div><dt>Service</dt><dd>${esc(service)}</dd></div>
+    </dl>
+    <div class="actions"><button type="button" data-refresh-task-detail>Refresh task</button></div>
+    <div role="status" data-task-detail-feedback></div>
+    <div data-task-detail-content></div>`;
+	const refresh = body.querySelector("[data-refresh-task-detail]");
+	const feedback = body.querySelector("[data-task-detail-feedback]");
+	const content = body.querySelector("[data-task-detail-content]");
+	async function load() {
+		refresh.disabled = true;
+		feedback.textContent = "Loading task…";
+		try {
+			const detail = await api(path, { signal: controller.signal });
+			if (controller.signal.aborted) return;
+			content.innerHTML = taskDetailMarkup(detail);
+			feedback.textContent = "";
+		} catch (error) {
+			if (controller.signal.aborted) return;
+			content.replaceChildren();
+			feedback.textContent = error.message;
+		} finally {
+			refresh.disabled = false;
+		}
+	}
+	refresh.addEventListener("click", load);
+	body.addEventListener("click", async (event) => {
+		const button = event.target.closest("[data-task-artifact]");
+		if (!button || button.disabled) return;
+		button.disabled = true;
+		const name = button.dataset.taskArtifact;
+		try {
+			const response = await fetchWithTimeout(`${path}/artifacts/${encodeURIComponent(name)}`, {
+				headers: usageExportHeaders(),
+				signal: controller.signal
+			});
+			if (controller.signal.aborted) return;
+			if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}).`);
+			const blob = await response.blob();
+			if (controller.signal.aborted) return;
+			const url = URL.createObjectURL(blob);
+			const anchor = document.createElement("a");
+			anchor.href = url;
+			anchor.download = name;
+			anchor.click();
+			setTimeout(() => URL.revokeObjectURL(url), 0);
+			feedback.textContent = `Download started for ${name}.`;
+		} catch (error) {
+			if (!controller.signal.aborted) feedback.textContent = error.message;
+		} finally {
+			button.disabled = false;
+		}
+	});
+	showContentDrawer("Task details", body, () => controller.abort(), trigger);
+	await load();
+}
 function usageBreakdownTable(rows, label = (value) => value) {
 	return table([
 		"Name",
@@ -43411,7 +43513,10 @@ function usageEventsTable(rows, { ownerService = null, ownerProject = null } = {
 		`${badge(row.status, row.status === "success" ? "good" : "bad")}<div class="subtle">HTTP ${esc(row.status_code)}</div>`,
 		esc(trafficDuration(row.latency_ms)),
 		`${esc(usageValue(row.diagnostics, row.total_tokens))} tokens<div class="subtle">${esc(usageValue(row.diagnostics, row.estimated_cost_usd, money))}</div>`,
-		`<button type="button" class="icon-button" aria-label="Inspect request ${attr(row.request_id)}" title="Inspect request" data-nav="health" data-debug-request="${attr(row.request_id)}" data-debug-usage="${attr(JSON.stringify(investigationUsageSnapshot(row)))}"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>`
+		`<div class="actions">
+        ${row.task_id && row.service_name ? `<button type="button" data-task-detail-id="${attr(row.task_id)}" data-task-detail-service="${attr(row.service_name)}" aria-label="View task ${attr(row.task_id)}" title="View task details"><i class="ti ti-list-details" aria-hidden="true"></i> Task</button>` : ""}
+        <button type="button" class="icon-button" aria-label="Inspect request ${attr(row.request_id)}" title="Inspect request" data-nav="health" data-debug-request="${attr(row.request_id)}" data-debug-usage="${attr(JSON.stringify(investigationUsageSnapshot(row)))}"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+      </div>`
 	]));
 	return table([
 		"Created",
@@ -44473,7 +44578,12 @@ function mappingTargetName(mapping) {
 function providerPolicySelect(selected = [], neutral = false) {
 	const values = new Set(Array.isArray(selected) && selected.length ? selected : neutral ? [] : ["litellm"]);
 	return `<div class="checkbox-group" role="group" aria-label="Providers">
-    ${["litellm", "internal-service"].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
+    ${[
+		"litellm",
+		"openai-compatible",
+		"anthropic",
+		"internal-service"
+	].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
   </div>`;
 }
 function serviceRouteOptions() {

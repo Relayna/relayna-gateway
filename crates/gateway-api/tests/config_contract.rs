@@ -11,6 +11,9 @@ const VARIABLES: &[&str] = &[
     "GATEWAY_ADMIN_TOKEN",
     "DIRECT_OPENAI_BASE_URL",
     "DIRECT_OPENAI_SERVICE_KEY",
+    "GATEWAY_PREFER_DIRECT_OPENAI",
+    "DIRECT_ANTHROPIC_BASE_URL",
+    "DIRECT_ANTHROPIC_SERVICE_KEY",
     "RELAYNA_WORKER_TOKEN",
     "RELAYNA_STUDIO_BASE_URL",
     "RELAYNA_STUDIO_TOKEN",
@@ -483,5 +486,41 @@ fn unverified_bearer_is_explicit_and_incompatible_with_apigee() {
         Config::from_env().unwrap_err(),
         gateway_core::GatewayError::InvalidConfiguration
     );
+    clear_environment();
+}
+
+#[test]
+fn native_providers_and_task_only_gateway_start_without_litellm_configuration() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    clear_environment();
+    set_required_environment();
+    std::env::remove_var("LITELLM_BASE_URL");
+    assert!(
+        Config::from_env().is_err(),
+        "reject incomplete LiteLLM configuration"
+    );
+    std::env::remove_var("LITELLM_SERVICE_KEY");
+
+    let config = Config::from_env().unwrap();
+    assert!(config.litellm_base_url.is_none() && config.litellm_service_key.is_none());
+    assert!(!config.prefer_direct_openai);
+
+    std::env::set_var("DIRECT_OPENAI_BASE_URL", "https://api.openai.com");
+    std::env::set_var("DIRECT_OPENAI_SERVICE_KEY", "test-provider-key");
+    std::env::set_var("DIRECT_ANTHROPIC_BASE_URL", "https://api.anthropic.com");
+    assert!(
+        Config::from_env().is_err(),
+        "reject incomplete Anthropic configuration"
+    );
+    std::env::set_var("DIRECT_ANTHROPIC_SERVICE_KEY", "test-provider-key");
+    let config = Config::from_env().unwrap();
+    assert!(config.prefer_direct_openai);
+    assert!(config.direct_anthropic_service_key.is_some());
+
+    std::env::set_var("LITELLM_BASE_URL", "http://localhost:4000");
+    std::env::set_var("LITELLM_SERVICE_KEY", "test-provider-key");
+    assert!(!Config::from_env().unwrap().prefer_direct_openai);
+    std::env::set_var("GATEWAY_PREFER_DIRECT_OPENAI", "true");
+    assert!(Config::from_env().unwrap().prefer_direct_openai);
     clear_environment();
 }

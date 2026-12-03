@@ -92,11 +92,23 @@ fn main() -> anyhow::Result<()> {
         config.gateway_preauth_source_rps,
         config.gateway_preauth_source_burst,
     )?);
-    let mut proxy_config =
-        PingoraLiteLlmConfig::from_base_url(&config.litellm_base_url, &config.litellm_service_key)
-            .context("create pingora LiteLLM proxy config")?
-            .with_relayna_key_header(effective_auth.relayna_key_header.clone())
-            .context("configure Relayna key header")?;
+    let litellm = config
+        .litellm_base_url
+        .as_deref()
+        .zip(config.litellm_service_key.as_deref())
+        .map(|(url, key)| PingoraUpstreamConfig::from_base_url(url, key))
+        .transpose()
+        .context("configure optional LiteLLM upstream")?;
+    let mut proxy_config = PingoraLiteLlmConfig::new(litellm)?
+        .with_relayna_key_header(effective_auth.relayna_key_header.clone())
+        .context("configure Relayna key header")?;
+    if let Some((url, key)) = config
+        .direct_anthropic_base_url
+        .as_deref()
+        .zip(config.direct_anthropic_service_key.as_deref())
+    {
+        proxy_config = proxy_config.with_direct_anthropic(url, key)?;
+    }
     if let (Some(base_url), Some(service_key)) = (
         config.direct_openai_base_url.as_deref(),
         config.direct_openai_service_key.as_deref(),
@@ -107,6 +119,7 @@ fn main() -> anyhow::Result<()> {
         ));
     }
     proxy_config = proxy_config
+        .with_prefer_direct_openai(config.prefer_direct_openai)
         .with_request_admission(admission.clone())
         .with_worker_token(config.relayna_worker_token.clone())
         .with_entra_auth(effective_auth.entra_auth.clone())
@@ -148,8 +161,8 @@ fn main() -> anyhow::Result<()> {
         studio,
         auth_env.clone(),
         shared_auth.clone(),
-        config.litellm_base_url.clone(),
-        config.litellm_service_key.clone(),
+        config.litellm_base_url.clone().unwrap_or_default(),
+        config.litellm_service_key.clone().unwrap_or_default(),
         portal_oidc,
         owner_entra_verifier,
         admission,

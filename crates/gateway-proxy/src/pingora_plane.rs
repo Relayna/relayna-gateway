@@ -8,6 +8,7 @@ mod websocket;
 use crate::accessa_transport::{ConnectionLease, ConnectionLimits, FrameLimit};
 use crate::body_rewrite::{prepare_rewritten_response_headers, BoundedBodyRewriter};
 use crate::request_timing::{micros, RequestTimingProbe};
+use crate::task_api::{self, GlobalTaskRoute};
 use crate::{
     BodyAdmissionController, BodyAdmissionLease, BodyWaitPolicy, DEFAULT_MAX_BUFFERED_REQUESTS,
     DEFAULT_MAX_INFLIGHT_BUFFER_BYTES,
@@ -18,6 +19,7 @@ use chrono::Utc;
 use gateway_core::accessa::{
     session_store_key, AccessaSession, AccessaStore, ADMISSION_CONTEXT_HEADER, ADMISSION_PREFIX,
 };
+use gateway_core::task_outputs::{valid_artifact_name, valid_task_id, MAX_STATUS_BYTES};
 use gateway_core::traffic::{self, TrafficRequest, TrafficStore, TrafficUsage, UpstreamTiming};
 use gateway_core::{
     analyze_generation_request,
@@ -76,7 +78,9 @@ impl Drop for UpstreamLease {
 
 #[derive(Debug, Clone)]
 pub struct PingoraLiteLlmConfig {
-    pub litellm: PingoraUpstreamConfig,
+    pub litellm: Option<PingoraUpstreamConfig>,
+    direct_anthropic: Option<PingoraUpstreamConfig>,
+    prefer_direct_openai: bool,
     pub direct_openai: Option<PingoraUpstreamConfig>,
     pub worker_token: Option<String>,
     pub entra_auth: Option<EntraAuthConfig>,
@@ -105,9 +109,18 @@ impl PingoraLiteLlmConfig {
         base_url: impl AsRef<str>,
         service_key: impl Into<String>,
     ) -> gateway_core::GatewayResult<Self> {
+        Self::new(Some(PingoraUpstreamConfig::from_base_url(
+            base_url,
+            service_key,
+        )?))
+    }
+
+    pub fn new(litellm: Option<PingoraUpstreamConfig>) -> GatewayResult<Self> {
         Ok(Self {
-            litellm: PingoraUpstreamConfig::from_base_url(base_url, service_key)?,
+            litellm,
             direct_openai: None,
+            direct_anthropic: None,
+            prefer_direct_openai: false,
             worker_token: None,
             entra_auth: None,
             apigee_trusted_header: None,
@@ -125,6 +138,22 @@ impl PingoraLiteLlmConfig {
     pub fn with_direct_openai(mut self, upstream: Option<PingoraUpstreamConfig>) -> Self {
         self.direct_openai = upstream;
         self
+    }
+
+    pub fn with_prefer_direct_openai(mut self, prefer: bool) -> Self {
+        self.prefer_direct_openai = prefer;
+        self
+    }
+
+    pub fn with_direct_anthropic(mut self, url: &str, key: &str) -> GatewayResult<Self> {
+        self.direct_anthropic = Some(
+            PingoraUpstreamConfig::from_base_url(url, key)?.with_credential_header(
+                CredentialHeaderMode::CustomHeader,
+                Some("x-api-key".to_owned()),
+                CredentialHeaderValueFormat::Raw,
+            )?,
+        );
+        Ok(self)
     }
 
     pub fn with_worker_token(mut self, worker_token: Option<String>) -> Self {
@@ -249,7 +278,7 @@ impl PingoraUpstreamConfig {
         })
     }
 
-    fn with_litellm_credential_header(
+    fn with_credential_header(
         mut self,
         mode: CredentialHeaderMode,
         header_name: Option<String>,
@@ -264,7 +293,7 @@ impl PingoraUpstreamConfig {
         Ok(self)
     }
 
-    fn host_header_value(&self) -> String {
+    pub(crate) fn host_header_value(&self) -> String {
         let host = if self.host.contains(':') && !self.host.starts_with('[') {
             format!("[{}]", self.host)
         } else {
@@ -393,6 +422,20 @@ impl<S, R> RelaynaPingoraProxy<S, R> {
         }
     }
 
+    fn acquire_upstream_lease(&self, ctx: &mut PingoraContext) -> GatewayResult<()> {
+        if ctx.upstream_lease.is_none() {
+            if let Some(slots) = self.config.upstream_slots.as_ref() {
+                let lease = Arc::clone(slots).try_acquire_owned().map_err(|_| {
+                    gateway_telemetry::record_upstream_admission_rejection();
+                    GatewayError::GatewayOverloaded
+                })?;
+                gateway_telemetry::upstream_request_started();
+                ctx.upstream_lease = Some(UpstreamLease(lease));
+            }
+        }
+        Ok(())
+    }
+
     async fn persist_traffic(&self, ctx: &mut PingoraContext)
     where
         S: TrafficStore,
@@ -514,6 +557,8 @@ pub struct PingoraContext {
     run_id: Option<String>,
     task_usage_service: Option<String>,
     task_operation: Option<TaskOperation>,
+    global_task: Option<GlobalTaskRoute>,
+    global_submission_id: Option<String>,
     traceparent: Option<String>,
     trace_id: Option<String>,
     public_origin: Option<String>,
@@ -618,6 +663,8 @@ where
             run_id: None,
             task_usage_service: None,
             task_operation: None,
+            global_task: None,
+            global_submission_id: None,
             traceparent: None,
             trace_id: None,
             public_origin: None,
@@ -751,7 +798,35 @@ where
             header_value(req, header::CONTENT_TYPE.as_str()).map(ToOwned::to_owned);
 
         traffic_step(ctx, "routing");
-        let persisted_service = if should_check_service_routes(req.uri.path()) {
+        ctx.global_task = match GlobalTaskRoute::resolve(&req.method, &req.uri) {
+            Ok(route) => route,
+            Err(error) => {
+                respond_error(session, error, ctx).await?;
+                return Ok(true);
+            }
+        };
+        let persisted_service = if let Some(task) = &ctx.global_task {
+            match self.store.service_registration(&task.service).await {
+                Ok(Some(registration))
+                    if !upgrade
+                        && registration.access.is_task_service()
+                        && registration
+                            .allowed_methods
+                            .iter()
+                            .any(|method| method.eq_ignore_ascii_case(req.method.as_str())) =>
+                {
+                    Some(registration)
+                }
+                Ok(_) => {
+                    respond_error(session, GatewayError::UnsupportedRoute, ctx).await?;
+                    return Ok(true);
+                }
+                Err(error) => {
+                    respond_error(session, error, ctx).await?;
+                    return Ok(true);
+                }
+            }
+        } else if should_check_service_routes(req.uri.path()) {
             match self
                 .store
                 .service_registration_for_route(&req.method, req.uri.path())
@@ -806,7 +881,8 @@ where
                 &req.method
             };
             let mut resolved = Route::resolve_match(route_method, req.uri.path());
-            if matches!(&resolved, Ok(matched) if matched.route == Route::LiteLlmAudioTranscriptions)
+            if !self.config.prefer_direct_openai
+                && matches!(&resolved, Ok(matched) if matched.route == Route::LiteLlmAudioTranscriptions)
             {
                 match self.store.audio_transcriptions_inherits_wildcard().await {
                     Ok(true) => resolved = Err(GatewayError::UnsupportedRoute),
@@ -889,7 +965,32 @@ where
                 }
             }
         }
-        if gateway_core::is_litellm_canonical_route(matched.route) {
+        if !upgrade && gateway_core::is_litellm_canonical_route(matched.route) {
+            let native = if self.config.direct_anthropic.is_some()
+                && gateway_core::is_anthropic_route(matched.route)
+            {
+                Some(Provider::Anthropic)
+            } else if self.config.prefer_direct_openai
+                && matches!(
+                    matched.route,
+                    Route::ChatCompletions
+                        | Route::Responses
+                        | Route::LiteLlmEmbeddings
+                        | Route::LiteLlmAudioTranscriptions
+                )
+            {
+                Some(Provider::OpenAiCompatible)
+            } else {
+                None
+            };
+            if let Some(provider) = native {
+                matched.provider = provider;
+                matched.backend = gateway_core::BackendType::DirectProvider;
+            }
+        }
+        if matched.provider == Provider::LiteLlm
+            && gateway_core::is_litellm_canonical_route(matched.route)
+        {
             match self.route_mode(matched.route).await {
                 Ok(OpenAiRouteMode::DirectLiteLlmPassthrough) => {
                     match self.store.litellm_passthrough_settings().await {
@@ -910,6 +1011,8 @@ where
                     return Ok(true);
                 }
             }
+        }
+        if gateway_core::is_litellm_canonical_route(matched.route) {
             match self.apply_litellm_route_limits(&mut matched).await {
                 Ok(()) => {}
                 Err(error) => {
@@ -1211,7 +1314,9 @@ where
                 }
             }
         }
-        if gateway_core::is_litellm_canonical_route(matched.route) {
+        if matched.provider == Provider::LiteLlm
+            && gateway_core::is_litellm_canonical_route(matched.route)
+        {
             match self.route_mode(matched.route).await {
                 Ok(OpenAiRouteMode::DirectLiteLlmPassthrough)
                     if ctx.access.authentication_profiles.is_none()
@@ -1421,7 +1526,9 @@ where
                     ctx.service_route_pattern = Some(registration.route_pattern);
                     ctx.service_upstream = Some(upstream);
                 }
-                if gateway_core::is_litellm_canonical_route(matched.route) {
+                if matched.provider == Provider::LiteLlm
+                    && gateway_core::is_litellm_canonical_route(matched.route)
+                {
                     match self.route_mode(matched.route).await {
                         Ok(OpenAiRouteMode::DirectLiteLlmPassthrough) => {
                             ctx.litellm_passthrough = true;
@@ -1665,6 +1772,20 @@ where
         }
 
         let mut raw_body = rewriter.take_buffer();
+        if let Some(task) = ctx
+            .global_task
+            .as_ref()
+            .filter(|_| matches!(ctx.task_operation, Some(TaskOperation::Submit)))
+        {
+            match task_api::submission_id(&raw_body, &task.service) {
+                Ok(id) => ctx.global_submission_id = Some(id),
+                Err(error) => {
+                    ctx.guardrail_error = Some(error.clone());
+                    respond_error(session, error, ctx).await?;
+                    return Err(PingoraError::new(ErrorType::InternalError));
+                }
+            }
+        }
         if let Some((binding, _)) = &ctx.foundry {
             raw_body = match binding.prepare_request(&raw_body) {
                 Ok(body) => body,
@@ -2032,6 +2153,17 @@ where
 
         let now = Utc::now();
         let body_empty = session.as_mut().is_body_empty();
+        if ctx.global_task.is_some()
+            && matches!(ctx.task_operation, Some(TaskOperation::Submit))
+            && (body_empty
+                || !ctx
+                    .request_content_type
+                    .as_deref()
+                    .is_some_and(is_json_content_type))
+        {
+            respond_error(session, GatewayError::InvalidTaskSubmission, ctx).await?;
+            return Ok(false);
+        }
         if body_empty {
             resolve_service_cost_for_ctx(ctx, None);
             if let Some(updated) = ctx.route_match.clone() {
@@ -2291,6 +2423,53 @@ where
                     }
                     return Ok(false);
                 }
+                if matches!(ctx.task_operation, Some(TaskOperation::Output(..))) {
+                    if let Err(error) = self.acquire_upstream_lease(ctx) {
+                        respond_error(session, error, ctx).await?;
+                        return Ok(false);
+                    }
+                }
+                if let Some(TaskOperation::Output(task_id, output)) = &ctx.task_operation {
+                    let result = async {
+                        let mut lease = self
+                            .config
+                            .body_admission
+                            .try_acquire_sized(Some(MAX_STATUS_BYTES))?;
+                        lease.prepare_buffer(MAX_STATUS_BYTES, MAX_STATUS_BYTES)?;
+                        lease.try_reserve(MAX_STATUS_BYTES)?;
+                        lease.begin_processing()?;
+                        let upstream = ctx
+                            .service_upstream
+                            .as_ref()
+                            .ok_or(GatewayError::UpstreamConnection)?;
+                        let result = task_api::fetch_output(
+                            upstream,
+                            Duration::from_millis(matched.timeout_ms),
+                            task_id,
+                            output,
+                            &ctx.request_id,
+                        )
+                        .await?;
+                        evaluate_policy_limits(
+                            &policy,
+                            now,
+                            None,
+                            i64::try_from(result.body.len()).ok(),
+                            None,
+                            None,
+                            None,
+                        )?;
+                        Ok::<_, GatewayError>((result, lease))
+                    }
+                    .await;
+                    match result {
+                        Ok((result, _lease)) => {
+                            respond_task_output(session, &ctx.request_id, result).await?
+                        }
+                        Err(error) => respond_error(session, error, ctx).await?,
+                    }
+                    return Ok(false);
+                }
                 if let Some((_, config)) = &ctx.foundry {
                     let result = tokio::time::timeout(
                         Duration::from_millis(matched.timeout_ms),
@@ -2344,29 +2523,18 @@ where
             // Route policy is now known. Streaming bodies need no retention slot.
             ctx.upload_slot.take();
         }
-        if ctx.upstream_lease.is_none() {
-            if let Some(slots) = self.config.upstream_slots.as_ref() {
-                match Arc::clone(slots).try_acquire_owned() {
-                    Ok(lease) => {
-                        gateway_telemetry::upstream_request_started();
-                        ctx.upstream_lease = Some(UpstreamLease(lease));
-                    }
-                    Err(_) => {
-                        gateway_telemetry::record_upstream_admission_rejection();
-                        ctx.guardrail_error = Some(GatewayError::GatewayOverloaded);
-                        return Err(PingoraError::new(ErrorType::InternalError));
-                    }
-                }
-            }
+        if let Err(error) = self.acquire_upstream_lease(ctx) {
+            ctx.guardrail_error = Some(error);
+            return Err(PingoraError::new(ErrorType::InternalError));
         }
         finish_attempt_timing(ctx);
         ctx.traffic.attempts += 1;
         ctx.traffic.diagnostics.upstream_status = None;
         ctx.timing_probe = RequestTimingProbe::default();
-        let upstream = self
-            .upstream_for(ctx)
-            .unwrap_or(&self.config.litellm)
-            .clone();
+        let Some(upstream) = self.upstream_for(ctx).cloned() else {
+            ctx.guardrail_error = Some(GatewayError::UpstreamConnection);
+            return Err(PingoraError::new(ErrorType::InternalError));
+        };
         let started = elapsed_ms(ctx);
         if ctx.traffic.upstream_timings.len() == 32 {
             ctx.traffic.upstream_timings.remove(0);
@@ -2490,7 +2658,9 @@ where
                 .get_or_insert_with(|| session.get_read_timeout());
             session.set_read_timeout(Some(original.map_or(remaining, |old| old.min(remaining))));
         }
-        let upstream = self.upstream_for(ctx).unwrap_or(&self.config.litellm);
+        let upstream = self
+            .upstream_for(ctx)
+            .ok_or_else(|| PingoraError::new(ErrorType::InternalError))?;
         if ctx.socket && ctx.direct_litellm_passthrough {
             // Strip LiteLLM's alternate socket credential before injecting any
             // configured header (which may itself be named api-key).
@@ -2594,14 +2764,26 @@ where
                 upstream_request.insert_header(ADMISSION_CONTEXT_HEADER, token)?;
             }
         }
-        if ctx
-            .route_match
-            .as_ref()
-            .is_some_and(|matched| matched.provider == Provider::OpenAiCompatible)
-        {
-            rewrite_direct_openai_uri(upstream_request)?;
-        }
         if let Some(matched) = &ctx.route_match {
+            if matched.route == Route::DirectOpenAi {
+                rewrite_direct_openai_uri(upstream_request)?;
+            } else if matched.provider == Provider::OpenAiCompatible {
+                let path = if matched.route == Route::LiteLlmAudioTranscriptions {
+                    "/v1/audio/transcriptions"
+                } else {
+                    matched.route.as_str()
+                };
+                let uri = path_with_query(path, upstream_request.uri.query());
+                upstream_request.set_uri(uri);
+            } else if matched.provider == Provider::Anthropic
+                && !upstream_request.headers.contains_key("anthropic-version")
+            {
+                upstream_request.insert_header("anthropic-version", "2023-06-01")?;
+            }
+        }
+        if let Some(task) = &ctx.global_task {
+            upstream_request.set_uri(path_with_query(&task.endpoint, task.query.as_deref()));
+        } else if let Some(matched) = &ctx.route_match {
             if matched.route == Route::ServiceWildcard
                 && ctx.access.accessa.is_none()
                 && ctx.foundry.is_none()
@@ -3333,11 +3515,12 @@ where
     R: BudgetStore,
 {
     fn upstream_for<'a>(&'a self, ctx: &'a PingoraContext) -> Option<&'a PingoraUpstreamConfig> {
-        if ctx.route_match.is_none() {
-            return Some(&self.config.litellm);
-        }
         match provider_for_usage(ctx) {
-            Provider::LiteLlm => ctx.litellm_upstream.as_ref().or(Some(&self.config.litellm)),
+            Provider::LiteLlm => ctx
+                .litellm_upstream
+                .as_ref()
+                .or(self.config.litellm.as_ref()),
+            Provider::Anthropic => self.config.direct_anthropic.as_ref(),
             Provider::OpenAiCompatible => self.config.direct_openai.as_ref(),
             Provider::InternalService => ctx.service_upstream.as_ref(),
         }
@@ -3350,7 +3533,10 @@ where
         let Some(matched) = &ctx.route_match else {
             return false;
         };
-        if matched.provider != Provider::OpenAiCompatible || ctx.fallback_count > 0 {
+        if matched.route != Route::DirectOpenAi
+            || ctx.fallback_count > 0
+            || self.config.litellm.is_none()
+        {
             return false;
         }
         if self.config.direct_openai.is_none() {
@@ -3506,6 +3692,9 @@ where
         };
         let has_passthrough_credential = passthrough_credential.is_some();
         let has_mapped_credential = mapped_credential.is_some();
+        if litellm_config.is_none() && self.config.litellm.is_none() {
+            return Err(GatewayError::UpstreamConnection);
+        }
         let selected_credential = passthrough_credential
             .or(mapped_credential)
             .or_else(|| {
@@ -3513,23 +3702,28 @@ where
                     .as_ref()
                     .and_then(|config| config.credential.clone())
             })
-            .unwrap_or_else(|| self.config.litellm.service_key.clone());
-        if selected_credential.trim().is_empty() {
-            return Err(GatewayError::InvalidConfiguration);
-        }
+            .or_else(|| {
+                self.config
+                    .litellm
+                    .as_ref()
+                    .map(|config| config.service_key.clone())
+            })
+            .filter(|value| !value.trim().is_empty())
+            .ok_or(GatewayError::InvalidConfiguration)?;
         if let Some(config) = litellm_config {
             let upstream =
                 PingoraUpstreamConfig::from_base_url(&config.base_url, selected_credential)?
-                    .with_litellm_credential_header(
+                    .with_credential_header(
                         config.credential_header_mode,
                         config.credential_header_name,
                         config.credential_header_value_format,
                     )?;
             ctx.litellm_upstream = Some(upstream);
-        } else if has_mapped_credential || has_passthrough_credential {
-            let mut upstream = self.config.litellm.clone();
-            upstream.service_key = selected_credential;
-            ctx.litellm_upstream = Some(upstream);
+        } else if let Some(mut upstream) = self.config.litellm.clone() {
+            if has_mapped_credential || has_passthrough_credential {
+                upstream.service_key = selected_credential;
+                ctx.litellm_upstream = Some(upstream);
+            }
         }
         Ok(())
     }
@@ -3661,6 +3855,15 @@ where
         R: RateLimitStore,
     {
         let result: GatewayResult<()> = async {
+            if let (Some(task), Some(submitted_id), Some(_)) = (
+                &ctx.global_task,
+                &ctx.global_submission_id,
+                &ctx.pre_guardrail_plan,
+            ) {
+                if task_api::submission_id(&analyzed.bytes, &task.service)? != *submitted_id {
+                    return Err(GatewayError::InvalidTaskSubmission);
+                }
+            }
             // Rewritten output must fit before reserving a service charge.
             // The lease is transferred to the forwarded bytes after admission.
             if let Some(lease) = ctx.request_body_lease.as_mut() {
@@ -3990,6 +4193,16 @@ fn rewrite_direct_openai_uri(upstream_request: &mut RequestHeader) -> PingoraRes
     Ok(())
 }
 
+fn path_with_query(path: &str, query: Option<&str>) -> Uri {
+    let mut target = path.to_owned();
+    if let Some(query) = query {
+        target.push('?');
+        target.push_str(query);
+    }
+    // The path is built from validated segments and the query is from an existing URI.
+    target.parse().expect("valid origin-form upstream URI")
+}
+
 fn direct_openai_path_and_query(path_and_query: &str) -> String {
     let Some(rest) = path_and_query.strip_prefix("/providers/openai") else {
         return path_and_query.to_owned();
@@ -4120,14 +4333,7 @@ enum TaskOperation {
     Usage(String),
     Read,
     Events,
-}
-
-fn valid_task_id(task_id: &str) -> bool {
-    // Match one literal, URL-safe segment so the SDK sees the same operation.
-    let mut bytes = task_id.bytes();
-    task_id.len() <= 256
-        && bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'))
+    Output(String, task_api::Output),
 }
 
 fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
@@ -4143,6 +4349,23 @@ fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
             return match (method.as_str(), suffix) {
                 ("POST", "cancel") => Some(TaskOperation::Cancel(task_id.to_owned())),
                 ("GET", "usage") => Some(TaskOperation::Usage(task_id.to_owned())),
+                ("GET", "result") => Some(TaskOperation::Output(
+                    task_id.to_owned(),
+                    task_api::Output::Result,
+                )),
+                ("GET", "artifacts") => Some(TaskOperation::Output(
+                    task_id.to_owned(),
+                    task_api::Output::Artifacts,
+                )),
+                ("GET", _) => suffix
+                    .strip_prefix("artifacts/")
+                    .filter(|name| valid_artifact_name(name))
+                    .map(|name| {
+                        TaskOperation::Output(
+                            task_id.to_owned(),
+                            task_api::Output::Download(name.to_owned()),
+                        )
+                    }),
                 _ => None,
             };
         }
@@ -4173,7 +4396,9 @@ fn authorize_task_service(
     }
     match operation {
         Some(TaskOperation::Events) if !policy.allow_streaming => Err(GatewayError::PolicyDenied),
-        Some(TaskOperation::Cancel(_) | TaskOperation::Usage(_)) if !body_empty => {
+        Some(TaskOperation::Cancel(_) | TaskOperation::Usage(_) | TaskOperation::Output(..))
+            if !body_empty =>
+        {
             Err(GatewayError::UnsupportedRoute)
         }
         Some(_) => Ok(()),
@@ -4196,7 +4421,12 @@ fn accepted_task_id(ctx: &PingoraContext, status_code: u16) -> Option<String> {
         task_id: String,
     }
     let accepted: TaskAcceptance = serde_json::from_slice(&ctx.response_body_prefix).ok()?;
-    if matches!(operation, TaskOperation::Cancel(task_id) if *task_id != accepted.task_id) {
+    if matches!(operation, TaskOperation::Cancel(task_id) if *task_id != accepted.task_id)
+        || ctx
+            .global_submission_id
+            .as_ref()
+            .is_some_and(|id| *id != accepted.task_id)
+    {
         return None;
     }
     valid_task_id(&accepted.task_id).then_some(accepted.task_id)
@@ -4634,6 +4864,7 @@ fn managed_service_request_can_stream(ctx: &PingoraContext) -> bool {
         .as_deref()
         .is_some_and(|content_type| !is_json_content_type(content_type));
     if ctx.foundry.is_some()
+        || ctx.global_task.is_some()
         || !is_service
         || !is_non_json
         || ctx.policy.is_none()
@@ -4937,7 +5168,11 @@ fn configure_service_pricing_context(
     ctx.service_cost_mode = Some(registration.cost_mode);
     ctx.service_estimated_cost_usd = registration.estimated_cost_usd;
     ctx.service_pricing_rules = registration.pricing_rules.clone();
-    let endpoint_path = route_pattern_wildcard_suffix(public_path, &registration.route_pattern)
+    let endpoint_path = ctx
+        .global_task
+        .as_ref()
+        .map(|route| route.endpoint.clone())
+        .or_else(|| route_pattern_wildcard_suffix(public_path, &registration.route_pattern))
         .unwrap_or_else(|| public_path.to_owned());
     if registration.access.is_task_service() {
         ctx.task_operation = task_operation(method, &endpoint_path);
@@ -4947,7 +5182,10 @@ fn configure_service_pricing_context(
     ctx.endpoint_template =
         matching_openapi_endpoint(method, &endpoint_path, &registration.openapi_endpoints)
             .map(|endpoint| endpoint.path_template.clone());
-    ctx.resolved_endpoint_cost = if matches!(ctx.task_operation, Some(TaskOperation::Usage(_))) {
+    ctx.resolved_endpoint_cost = if matches!(
+        ctx.task_operation,
+        Some(TaskOperation::Usage(_) | TaskOperation::Output(..))
+    ) {
         Some(ResolvedServiceCost {
             pricing_rule_fingerprint: None,
             cost_mode: ServiceCostMode::None,
@@ -5230,6 +5468,8 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         run_id: None,
         task_usage_service: None,
         task_operation: None,
+        global_task: None,
+        global_submission_id: None,
         traceparent: None,
         trace_id: None,
         public_origin: None,
@@ -5267,6 +5507,37 @@ fn new_pingora_context_for_tests() -> PingoraContext {
 #[cfg(test)]
 fn default_auth_runtime_for_tests() -> SharedGatewayAuthRuntime {
     SharedGatewayAuthRuntime::new(GatewayAuthRuntimeConfig::default()).expect("auth runtime")
+}
+
+async fn respond_task_output(
+    session: &mut Session,
+    request_id: &str,
+    output: task_api::OutputResponse,
+) -> PingoraResult<()> {
+    let mut response = ResponseHeader::build(200, Some(7))?;
+    let content_type = if let Some(filename) = output.filename {
+        response.insert_header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{filename}\""),
+        )?;
+        "application/octet-stream"
+    } else {
+        "application/json"
+    };
+    response.insert_header(header::CONTENT_TYPE, content_type)?;
+    response.insert_header(header::CONTENT_LENGTH, output.body.len().to_string())?;
+    response.insert_header(header::CACHE_CONTROL, "private, no-store")?;
+    response.insert_header("x-content-type-options", "nosniff")?;
+    response.insert_header("x-request-id", request_id)?;
+    response.insert_header("x-relayna-request-id", request_id)?;
+    let has_body = !output.body.is_empty();
+    session
+        .write_response_header(Box::new(response), !has_body)
+        .await?;
+    if has_body {
+        session.write_response_body(Some(output.body), true).await?;
+    }
+    Ok(())
 }
 
 async fn respond_task_usage(
@@ -6246,11 +6517,11 @@ mod tests {
         let config = PingoraLiteLlmConfig::from_base_url("https://litellm.internal", "service-key")
             .expect("config");
 
-        assert_eq!(config.litellm.host, "litellm.internal");
-        assert_eq!(config.litellm.port, 443);
-        assert!(config.litellm.tls);
-        assert_eq!(config.litellm.sni, "litellm.internal");
-        assert_eq!(config.litellm.service_key, "service-key");
+        assert_eq!(config.litellm.as_ref().unwrap().host, "litellm.internal");
+        assert_eq!(config.litellm.as_ref().unwrap().port, 443);
+        assert!(config.litellm.as_ref().unwrap().tls);
+        assert_eq!(config.litellm.as_ref().unwrap().sni, "litellm.internal");
+        assert_eq!(config.litellm.as_ref().unwrap().service_key, "service-key");
     }
 
     #[test]
@@ -6258,10 +6529,10 @@ mod tests {
         let config = PingoraLiteLlmConfig::from_base_url("http://127.0.0.1:4000", "service-key")
             .expect("config");
 
-        assert_eq!(config.litellm.host, "127.0.0.1");
-        assert_eq!(config.litellm.port, 4000);
-        assert!(!config.litellm.tls);
-        assert_eq!(config.litellm.sni, "127.0.0.1");
+        assert_eq!(config.litellm.as_ref().unwrap().host, "127.0.0.1");
+        assert_eq!(config.litellm.as_ref().unwrap().port, 4000);
+        assert!(!config.litellm.as_ref().unwrap().tls);
+        assert_eq!(config.litellm.as_ref().unwrap().sni, "127.0.0.1");
     }
 
     #[test]
@@ -6370,7 +6641,7 @@ mod tests {
         let upstream =
             PingoraUpstreamConfig::from_base_url("https://litellm.internal", "vk-litellm")
                 .expect("service config")
-                .with_litellm_credential_header(
+                .with_credential_header(
                     CredentialHeaderMode::CustomHeader,
                     Some("x-litellm-api-key".to_owned()),
                     CredentialHeaderValueFormat::Raw,
@@ -6406,7 +6677,7 @@ mod tests {
         let upstream =
             PingoraUpstreamConfig::from_base_url("https://litellm.internal", "vk-litellm")
                 .expect("service config")
-                .with_litellm_credential_header(
+                .with_credential_header(
                     CredentialHeaderMode::CustomHeader,
                     Some("x-litellm-key".to_owned()),
                     CredentialHeaderValueFormat::Bearer,
@@ -7105,7 +7376,7 @@ mod tests {
         assert!(!proxy
             .fail_to_connect(&mut session, &peer, &mut ctx, error)
             .retry());
-        proxy.config.litellm.host = "timing-unresolvable.invalid".into();
+        proxy.config.litellm.as_mut().unwrap().host = "timing-unresolvable.invalid".into();
         let mut ctx = new_pingora_context_for_tests();
         let mut matched =
             Route::resolve_match(&http::Method::POST, "/v1/chat/completions").unwrap();

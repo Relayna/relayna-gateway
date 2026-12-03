@@ -84,9 +84,24 @@ fn cache() -> Option<&'static VerificationCache> {
         .as_ref()
 }
 
-pub(super) fn proof(id: Uuid, raw: &str, encoded_hash: &str) -> Option<Proof> {
+#[derive(Clone, Copy)]
+pub(super) enum CredentialKind {
+    VirtualKey,
+    OperatorToken,
+}
+
+pub(super) fn proof(
+    kind: CredentialKind,
+    id: Uuid,
+    raw: &str,
+    encoded_hash: &str,
+) -> Option<Proof> {
     let cache = cache()?;
     let mut mac = Hmac::<Sha256>::new_from_slice(cache.secret.as_ref()).ok()?;
+    mac.update(&[match kind {
+        CredentialKind::VirtualKey => 0,
+        CredentialKind::OperatorToken => 1,
+    }]);
     mac.update(id.as_bytes());
     mac.update(&(encoded_hash.len() as u64).to_le_bytes());
     mac.update(encoded_hash.as_bytes());
@@ -148,11 +163,17 @@ mod tests {
     fn proofs_bind_the_identity_secret_and_complete_stored_hash() {
         let id = Uuid::new_v4();
         let raw = Uuid::new_v4().to_string();
-        let original = proof(id, &raw, "hash").unwrap();
-        assert_ne!(Some(original), proof(Uuid::new_v4(), &raw, "hash"));
-        assert_ne!(Some(original), proof(id, "different", "hash"));
-        assert_ne!(Some(original), proof(id, &raw, "rotated hash"));
-        assert_ne!(Some(original), proof(id, "hash", &raw));
+        let virtual_key = CredentialKind::VirtualKey;
+        let original = proof(virtual_key, id, &raw, "hash");
+        assert!(original.is_some());
+        assert_ne!(original, proof(virtual_key, Uuid::new_v4(), &raw, "hash"));
+        assert_ne!(original, proof(virtual_key, id, "different", "hash"));
+        assert_ne!(original, proof(virtual_key, id, &raw, "rotated hash"));
+        assert_ne!(original, proof(virtual_key, id, "hash", &raw));
+        assert_ne!(
+            original,
+            proof(CredentialKind::OperatorToken, id, &raw, "hash")
+        );
     }
 
     #[test]

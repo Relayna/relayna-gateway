@@ -48,19 +48,39 @@ Redis stores rate-limit and budget counters. Do not point local development at p
 
 ## Configure Upstream Access
 
-For LiteLLM:
+PostgreSQL and Redis are required. Gateway can start with only task services,
+or with any combination of configured inference providers.
 
-```bash
-export LITELLM_BASE_URL="http://127.0.0.1:4000"
-export LITELLM_SERVICE_KEY="sk-litellm-service-key"
-```
-
-For an optional direct OpenAI-compatible upstream:
+For native OpenAI-compatible or Anthropic APIs:
 
 ```bash
 export DIRECT_OPENAI_BASE_URL="https://api.openai.com"
-export DIRECT_OPENAI_SERVICE_KEY="sk-provider-key"
+export DIRECT_OPENAI_SERVICE_KEY="<OpenAI API key>"
+export DIRECT_ANTHROPIC_BASE_URL="https://api.anthropic.com"
+export DIRECT_ANTHROPIC_SERVICE_KEY="<Anthropic API key>"
 ```
+
+Supply the URL and credential for each provider you use. Native OpenAI
+handles Chat Completions, Responses, embeddings, and audio transcription
+when LiteLLM environment configuration is absent. Set
+`GATEWAY_PREFER_DIRECT_OPENAI=true` to select it for those routes if both
+upstreams have environment configuration. Native Anthropic handles the
+Anthropic-compatible routes when its URL and key are configured. Grant
+`openai-compatible` or `anthropic` and the applicable routes in the
+caller's policy. The legacy `/providers/openai/*` path remains available.
+Foundry connections continue to use their registered service routes.
+
+To use LiteLLM, configure both variables or use a saved LiteLLM provider
+configuration:
+
+```bash
+export LITELLM_BASE_URL="http://127.0.0.1:4000"
+export LITELLM_SERVICE_KEY="<LiteLLM service key>"
+```
+
+LiteLLM-specific passthrough and UI routes require a LiteLLM upstream.
+See [Relayna Task Services](relayna-task-services.md) for task registration
+and the global API.
 
 ## Connect Relayna Studio
 

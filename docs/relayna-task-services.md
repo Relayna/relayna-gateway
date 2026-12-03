@@ -115,6 +115,87 @@ Gateway forwards the SDK's HTTP statuses, response bodies, and SSE frames.
 An SDK `503` during submission indicates that durable acceptance could not be
 confirmed. Retry with the same task ID and request.
 
+## Global Task API
+
+Use the proxy listener and the same credentials and service grants as for
+registered task routes. The effective policy continues to use `/services/*`
+and `internal-service`. The service must have `access.relayna_tasks` enabled
+and permit the HTTP method. SSE also requires streaming permission.
+
+| Public operation | Behavior |
+| --- | --- |
+| `POST /v1/tasks?service=<registration>` | Submit the SDK envelope to the registration. The `task_id` must start with `<registration>~`. |
+| `GET /v1/tasks/{task_id}` | Return latest status, including the terminal outcome when available. |
+| `GET /v1/tasks/{task_id}/history` | Read retained history. Supports `?after=<event_id>`. |
+| `GET /v1/tasks/{task_id}/events` | Stream SSE. Supports `Last-Event-ID`. |
+| `POST /v1/tasks/{task_id}/cancel` | Request cancellation on an SDK service that enables it. |
+| `GET /v1/tasks/{task_id}/usage` | Read the service-scoped Gateway ledger. |
+| `GET /v1/tasks/{task_id}/result` | Return `{task_id,result}` from retained terminal status. |
+| `GET /v1/tasks/{task_id}/artifacts` | List attachment names from the terminal result. |
+| `GET /v1/tasks/{task_id}/artifacts/{name}` | Download a named attachment. |
+
+Send the registration as a query parameter on submission so Gateway can apply
+its identity policy before reading the request body. The query parameter is
+consumed by Gateway. The SDK envelope and task ID are passed upstream, so
+retries use the same durable ID and SDK deduplication semantics. Omit the
+optional envelope `service` unless you intend to assert the SDK's own service
+name. Use the returned ID on subsequent calls. The entire ID remains subject
+to the SDK's 256-byte task ID limit.
+
+```bash
+gateway="http://127.0.0.1:8080"
+task_id="example-tasks~example.task-1"
+curl -sS "$gateway/v1/tasks?service=example-tasks" \
+  -H "Authorization: Bearer $RELAYNA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"task_id":"example-tasks~example.task-1","payload":{"value":21}}'
+curl -sS "$gateway/v1/tasks/$task_id/result" \
+  -H "Authorization: Bearer $RELAYNA_API_KEY"
+```
+
+Result and artifact routes return `409 task_result_pending` when the recorded
+status is nonterminal. They return `404 task_output_not_found` when there is no
+retained status or when the requested output is absent. A terminal result
+without attachments returns an empty artifact list. These routes also work
+under the service prefix at `/tasks/{task_id}/result` and
+`/tasks/{task_id}/artifacts[/{name}]`, including for existing unqualified IDs.
+
+### Publish and download attachments
+
+A worker can publish small files using the reserved `_relayna_artifacts` map
+in its JSON result. Its keys are attachment filenames and values are standard,
+padded Base64. For example, a worker can return
+`{"value":42,"_relayna_artifacts":{"notes.txt":"aGVsbG8K"}}`. The standalone
+result omits this map. The normal SDK status and SSE still carry the original
+SDK event.
+
+Use filenames up to 128 bytes that start with a letter or digit and otherwise
+contain letters, digits, dots, underscores, tildes, or hyphens. Each download
+is limited to 512 KiB, and the complete SDK status response is limited to
+1 MiB on these projection routes. Gateway returns the bytes as an attachment
+with no caching. These attachments share broker retention with the task's
+terminal status, and access is scoped to the same service grant as status.
+Cell launcher manifests remain separate evidence. A worker must include bytes
+in its task result for these download routes to serve them.
+
+## Inspect a task in the Admin portal
+
+Open **Monitor → Usage & cost → Task drilldown**. Enter the task ID and
+select **View task details**. For an ID without a service prefix, enter
+its Gateway task service registration as well. A correlated request in
+**Recent requests** also offers a **Task** action.
+
+The drawer shows the latest SDK status, timestamp and attempt when available,
+and the terminal JSON result. Select **Refresh task** to read the latest
+status. Select **Download** beside an artifact to save the file using the
+current admin session. The result excludes the attachment encoding and each
+listed file is served through the same size and name checks as the task API.
+
+Task detail and artifact access require an active administrator session or
+an operator token with the `tasks:read` scope. The scope grants access across
+enabled Relayna task registrations, so grant it only to operators who need
+the task outputs. `usage:read` continues to govern request and spend records.
+
 ## Usage and pricing
 
 The example uses [endpoint pricing](openapi-service-pricing.md) to price each
@@ -143,8 +224,8 @@ a `usage:read` operator token.
 ### Attribute trusted Cell inference
 
 Give the Cell inference bridge a dedicated virtual key. For managed Chat
-Completions through LiteLLM, allow `/v1/chat/completions`, the `litellm`
-provider, the configured model, and exactly one task service in its effective
+Completions, allow `/v1/chat/completions`, the selected provider
+(`openai-compatible` or `litellm`), the configured model, and exactly one task service in its effective
 service allowlist. Apply model, request, and budget limits to that key and
 disable streaming and tools for the nonstreaming bridge.
 

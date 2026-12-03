@@ -5737,11 +5737,7 @@ fn route_strings(routes: &[Route]) -> Vec<String> {
 fn provider_strings(providers: &[Provider]) -> Vec<String> {
     providers
         .iter()
-        .map(|provider| match provider {
-            Provider::LiteLlm => "litellm".to_owned(),
-            Provider::OpenAiCompatible => "openai-compatible".to_owned(),
-            Provider::InternalService => "internal-service".to_owned(),
-        })
+        .map(|provider| provider.as_str().to_owned())
         .collect()
 }
 
@@ -5862,6 +5858,7 @@ fn parse_providers(values: &[String]) -> GatewayResult<Vec<Provider>> {
         .map(|value| match value.as_str() {
             "litellm" => Ok(Provider::LiteLlm),
             "openai-compatible" => Ok(Provider::OpenAiCompatible),
+            "anthropic" => Ok(Provider::Anthropic),
             "internal-service" => Ok(Provider::InternalService),
             _ => Err(GatewayError::PolicyDenied),
         })
@@ -7634,11 +7631,7 @@ fn fallback_rate(request_count: i64, fallback_count: i64) -> f64 {
 }
 
 fn provider_str(provider: Provider) -> &'static str {
-    match provider {
-        Provider::LiteLlm => "litellm",
-        Provider::OpenAiCompatible => "openai-compatible",
-        Provider::InternalService => "internal-service",
-    }
+    provider.as_str()
 }
 
 fn route_str(route: Route) -> &'static str {

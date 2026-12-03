@@ -10,7 +10,7 @@ flowchart LR
   core["gateway-core decisions"]
   store["PostgreSQL"]
   redis["Redis"]
-  litellm["LiteLLM or OpenAI-compatible upstream"]
+  upstream["Native providers, LiteLLM, or registered SDK services"]
   admin["Embedded admin portal"]
   entra["Microsoft Entra ID"]
 
@@ -23,7 +23,7 @@ flowchart LR
   control --> core
   core --> store
   core --> redis
-  proxy --> litellm
+  proxy --> upstream
 ```
 
 ## Request Flow
@@ -69,19 +69,19 @@ and a changed project is reflected in the returned identity. Operator state
 changes during verification also fail closed. These checks narrow the race with
 revocation; they do not lock identity state for a whole upstream request.
 
-Concurrent cold virtual-key requests with the same process-HMAC proof share one
-verification job **before** competing for crypto capacity. The proof binds the
-key ID, presented secret, and full stored hash; a wrong secret or changed hash
-cannot join a valid job. There are at most ten shared jobs, 63 followers per
+Concurrent cold virtual-key requests and operator-token requests with the same
+process-HMAC proof share one verification job **before** competing for crypto
+capacity. The proof binds the credential kind, ID, presented secret, and full
+stored hash. There are at most ten shared jobs, 63 followers per
 proof and 64 followers across all proofs. Each subscriber waits at most one
 second. Cancelling the first request does not cancel work needed by followers;
 the bounded job completes even if all subscribers leave. A stalled blocking job
 continues to hold its worker permit. Completion, panic, or runtime shutdown
-removes its registry entry and wakes subscribers. Every successful cold
-subscriber independently reloads and validates current database state, including
-project changes, before authorization. Failures are shared only with current
-subscribers and are never cached. Operator tokens and key generation retain the
-same executor without proof sharing.
+removes its registry entry and wakes subscribers. Every successful subscriber
+independently reloads and validates current database state before authorization.
+Operator-token requests also check their individual endpoint's required scopes.
+Operator-token results and verification failures are shared only with current
+subscribers. Key generation uses the same executor independently.
 
 Successful virtual-key secret verification can be reused for 60 seconds within
 one process, up to 1,024 proofs. Each proof binds the key ID, presented secret,
@@ -158,6 +158,19 @@ from an exact RSS limit. Rewritten output has a separate allocation charge;
 serialization preserves the original input extent and its processing workspace,
 including for unknown-length uploads and shrinking rewrites. A separate optional upstream request/stream ceiling
 spans the entire provider operation. See [mixed-body operation and limits](operations.md#mixed-body-sizes).
+
+LiteLLM is an optional upstream. Canonical OpenAI-compatible and
+Anthropic-compatible routes can use separately configured native credentials.
+The proxy evaluates the selected provider against the effective policy and
+keeps the existing route enablement, limits, and request governance.
+Foundry uses the registered service and its configured identity.
+[Configure upstream access](getting-started.md#configure-upstream-access).
+
+The global task API routes service-qualified IDs to an exact task service
+registration. It reuses registered service authorization and delegates durable
+submission, status, history, and replay to the SDK. Result and attachment
+endpoints project retained SDK status without adding task state to Gateway.
+[Task API contract](relayna-task-services.md#global-task-api).
 
 Canonical OpenAI-compatible and Anthropic-compatible routes can run in
 `managed_by_gateway` mode or `direct_litellm_passthrough` mode. Direct mode
