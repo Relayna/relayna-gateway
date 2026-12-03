@@ -1044,13 +1044,13 @@ describe("unified provider creation", () => {
     picker().focus();
     await user.keyboard("{Enter}");
     const options = within(await screen.findByRole("listbox"));
-    const marks = ["OpenAI","Anthropic","Azure Foundry","LiteLLM","Internal service"].map(name => {
+    const marks = ["OpenAI","Anthropic","Azure Foundry","vLLM","SGLang","Ollama","LiteLLM","Internal service"].map(name => {
       const image = options.getByRole("option",{name}).querySelector("img");
       expect(image?.alt).toBe("");
       return image?.src;
     });
     expect(marks.every(mark => mark?.startsWith("data:image/svg+xml"))).toBe(true);
-    expect(new Set(marks).size).toBe(5);
+    expect(new Set(marks).size).toBe(8);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(p.onClose).not.toHaveBeenCalled();
@@ -1059,8 +1059,27 @@ describe("unified provider creation", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).required).toBe(true);
     expect((screen.getByLabelText("Endpoint") as HTMLInputElement).required).toBe(true);
     common();await userEvent.setup().click(screen.getByLabelText("Enabled"));
-    await act(async()=>submit());expect(p.onSave).toHaveBeenCalledWith({provider:"litellm",name:"Production",base_url:"http://localhost:4000",enabled:false,credential_header_mode:"authorization_bearer",credential_header_name:null,credential_header_value_format:"raw"});
+    await act(async()=>submit());expect(p.onSave).toHaveBeenCalledWith({provider:"litellm",service_name:"litellm",name:"Production",base_url:"http://localhost:4000",enabled:false,credential_header_mode:"authorization_bearer",credential_header_name:null,credential_header_value_format:"raw"});
     expect(p.onClose).toHaveBeenCalledOnce();
+  });
+  it("previews deployment namespaces and passes an edited service name to Gateway", async () => {
+    const p = props();
+    const user = userEvent.setup();
+    render(<ProviderCreate {...p} />);
+    expect(screen.queryByLabelText("Service name")).toBeNull();
+    for (const [label, slug] of [["vLLM", "vllm"], ["SGLang", "sglang"], ["Ollama", "ollama"], ["LiteLLM", "litellm"]]) {
+      await choose(user, label);
+      expect((screen.getByLabelText("Service name") as HTMLInputElement).value).toBe(slug);
+      expect(screen.getByText(`/services/${slug}/*`)).toBeTruthy();
+    }
+    await choose(user, "Ollama");
+    common();
+    fill("Service name", "ollama-dev");
+    expect(screen.getByText("/services/ollama-dev/*")).toBeTruthy();
+    await act(async () => submit());
+    expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ provider: "ollama", service_name: "ollama-dev" }));
+    await choose(user, "OpenAI");
+    expect(screen.queryByLabelText("Service name")).toBeNull();
   });
   it("saves native upstreams with their own API keys and scopes passthrough to LiteLLM",async()=>{
     const p=props();const user=userEvent.setup();const onOpenLiteLlmSettings=vi.fn();

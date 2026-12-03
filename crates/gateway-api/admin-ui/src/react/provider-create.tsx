@@ -2,14 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import openAiLight from "../assets/providers/openai-light.svg?inline";
-import openAiDark from "../assets/providers/openai-dark.svg?inline";
-import anthropicLight from "../assets/providers/anthropic-light.svg?inline";
-import anthropicDark from "../assets/providers/anthropic-dark.svg?inline";
-import foundryIcon from "../assets/providers/azure-foundry.svg?inline";
-import liteLlmIcon from "../assets/providers/litellm.svg?inline";
-import relaynaLight from "../../../../../docs/assets/brand/logos/mark-small-light.svg?inline";
-import relaynaDark from "../../../../../docs/assets/brand/logos/mark-small-dark.svg?inline";
+import { providerCatalog } from "../provider-brand";
 import { Button, Dialog, Field, Input, NativeSelect, Select } from "../components/ui";
 import { FoundryIdentityFields } from "./foundry-editor";
 
@@ -19,18 +12,6 @@ type Props = {
   onOpenLiteLlmSettings?: () => void;
   restoreFocus?: HTMLElement | null;
 };
-
-const providerCatalog: Record<string, { label: string; light: string; dark?: string }> = {
-  "openai-compatible": { label: "OpenAI", light: openAiLight, dark: openAiDark },
-  anthropic: { label: "Anthropic", light: anthropicLight, dark: anthropicDark },
-  "azure-foundry": { label: "Azure Foundry", light: foundryIcon },
-  litellm: { label: "LiteLLM", light: liteLlmIcon },
-  "internal-service": { label: "Internal service", light: relaynaLight, dark: relaynaDark },
-};
-
-export function providerName(provider: string) {
-  return Object.hasOwn(providerCatalog, provider) ? providerCatalog[provider].label : provider;
-}
 
 const providerOptions = Object.entries(providerCatalog).map(([value, { label, light, dark }]) => ({
   value,
@@ -46,19 +27,29 @@ const nativeProviders = {
   anthropic: { endpoint: "https://api.anthropic.com", authentication: "Gateway sends the key in the x-api-key header." },
 };
 
+const serviceProviders = {
+  vllm: "http://vllm:8000",
+  sglang: "http://sglang:30000",
+  ollama: "http://ollama:11434",
+  litellm: "http://litellm:4000",
+};
+
 export function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }: Props) {
   const [provider, setProvider] = useState("");
+  const [serviceName, setServiceName] = useState("");
   const [headerMode, setHeaderMode] = useState("authorization_bearer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const foundry = provider === "azure-foundry";
   const native = nativeProviders[provider as keyof typeof nativeProviders];
+  const serviceEndpoint = serviceProviders[provider as keyof typeof serviceProviders];
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!provider) return;
     const data = new FormData(event.currentTarget);
     const value = (name: string) => String(data.get(name) || "").trim();
     const body: Record<string, unknown> = { provider, name: value("name"), base_url: value("base_url"), enabled: data.has("enabled") };
+    if (serviceEndpoint) body.service_name = value("service_name");
     if (foundry) {
       const method = value("foundry_method");
       body.foundry = { method, tenant_id: value("tenant_id") || null, client_id: value("client_id") || null };
@@ -80,14 +71,21 @@ export function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restore
     <form onSubmit={submit} className="grid gap-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         <Field label="Provider"><Select value={provider} options={providerOptions} placeholder="Select a provider" disabled={busy} required
-          onValueChange={value => { setProvider(value); setHeaderMode("authorization_bearer"); setError(""); }} /></Field>
+          onValueChange={value => { setProvider(value); setServiceName(value); setHeaderMode("authorization_bearer"); setError(""); }} /></Field>
         {provider && <div key={provider} className="grid gap-4">
           <div className="editor-section-heading"><i className="ti ti-server-2" aria-hidden="true" />Upstream connection</div>
           <Field label="Name"><Input name="name" required /></Field>
-          <Field label={foundry ? "Project endpoint" : "Endpoint"} help={foundry ? "Copy the project endpoint from Foundry: https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Use the project URL, not an agent or deployment URL." : native ? "Enter the upstream origin. Gateway adds the route path." : "The upstream base URL reachable from the gateway."}>
-            <Input name="base_url" required type="url" defaultValue={native?.endpoint} placeholder={foundry ? "https://account.services.ai.azure.com/api/projects/project" : "https://upstream.example.com"} />
+          <Field label={foundry ? "Project endpoint" : "Endpoint"} help={foundry ? "Copy the project endpoint from Foundry: https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Use the project URL, not an agent or deployment URL." : (native || serviceEndpoint) ? "Enter the upstream origin. Gateway adds the route path." : "The upstream base URL reachable from the gateway."}>
+            <Input name="base_url" required type="url" defaultValue={native?.endpoint} placeholder={foundry ? "https://account.services.ai.azure.com/api/projects/project" : serviceEndpoint || "https://upstream.example.com"} />
           </Field>
           <label className="flex items-center gap-2 text-xs text-muted-foreground"><input name="enabled" type="checkbox" defaultChecked />Enabled</label>
+          {serviceEndpoint && <>
+            <div className="editor-section-heading"><i className="ti ti-route" aria-hidden="true" />Service route</div>
+            <Field label="Service name" help="Gateway registers this route in Services. A virtual key needs an explicit grant for this service, including any upstream management APIs.">
+              <Input name="service_name" required maxLength={64} pattern="[a-z0-9](?:[a-z0-9\x2d]{0,62}[a-z0-9])?" value={serviceName} onChange={event => setServiceName(event.target.value)} />
+            </Field>
+            <code aria-live="polite">/services/{serviceName || provider}/*</code>
+          </>}
           {foundry ? <FoundryIdentityFields /> : native ? <>
             <div className="editor-section-heading"><i className="ti ti-key" aria-hidden="true" />Authentication</div>
             <Field label="API key" help={native.authentication}><Input name="credential" type="password" autoComplete="new-password" required /></Field>
@@ -103,7 +101,7 @@ export function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restore
         </div>}
         {provider === "litellm" && onOpenLiteLlmSettings && <section aria-label="Existing LiteLLM routing" className="grid gap-2 text-sm text-muted-foreground">
           <h3 className="editor-section-heading"><i className="ti ti-route" aria-hidden="true" />Existing LiteLLM routing</h3>
-          <p>Manage Gateway-wide passthrough and credential mappings for a saved or deployment-configured LiteLLM upstream.</p>
+          <p>Review legacy passthrough and credential mappings, plus the sensitive-path rules that apply to this connection.</p>
           <div><Button onClick={() => { onClose(); onOpenLiteLlmSettings(); }}>Open LiteLLM routing</Button></div>
         </section>}
       </fieldset>

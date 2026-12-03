@@ -1398,3 +1398,187 @@ async fn guardrail_lookup_failure_cannot_remove_required_policy() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn provider_services_bind_and_isolate_upstreams() {
+    use gateway_core::{
+        AdminProviderConfigStore, AdminServiceStore, ProviderConfigLookup, ServiceRouteLookup,
+    };
+
+    let Some(env) = integration_env().await else {
+        return;
+    };
+    let store = env.store;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let slug = |kind: &str| format!("{kind}-{suffix}");
+    let legacy = store
+        .create_provider_config(
+            serde_json::from_value(serde_json::json!({
+                "provider": "litellm", "name": slug("legacy"), "base_url": "http://legacy.internal",
+                "enabled": false
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    for kind in ["vllm", "sglang", "ollama", "litellm", "litellm"] {
+        let name = if kind == "litellm" && store.get_service(&slug(kind)).await.unwrap().is_some() {
+            slug("second-litellm")
+        } else {
+            slug(kind)
+        };
+        let provider = store
+            .create_provider_config(
+                serde_json::from_value(serde_json::json!({
+                    "provider": kind, "name": name, "base_url": "http://initial.internal",
+                    "service_name": name, "credential_header_mode": "custom_header",
+                    "credential_header_name": "x-upstream-key"
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(provider.service_name.as_deref(), Some(name.as_str()));
+        let service = store.get_service(&name).await.unwrap().unwrap();
+        assert_eq!(service.provider_config_id, Some(provider.id));
+        assert!(service.access.websocket.is_some());
+        assert!(service.missing_runtime_fields.is_empty());
+        assert!(!service.credential_configured);
+
+        let path = format!("/services/{name}/api/deployment-specific");
+        assert!(store
+            .service_registration_for_route(&http::Method::DELETE, &path)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(store
+            .service_registration_for_route(&http::Method::POST, "/v1/responses")
+            .await
+            .unwrap()
+            .is_none());
+        let conflicting = store
+            .create_service(
+                serde_json::from_value(serde_json::json!({
+                    "name": slug("overlap"), "route_pattern": path
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(conflicting, GatewayError::DuplicateService);
+
+        let duplicate = store.create_provider_config(serde_json::from_value(serde_json::json!({
+            "provider": kind, "name": slug("conflict"), "base_url": "http://second.internal", "service_name": name
+        })).unwrap()).await.unwrap_err();
+        assert_eq!(duplicate, GatewayError::DuplicateService);
+        assert!(!store
+            .list_provider_configs()
+            .await
+            .unwrap()
+            .iter()
+            .any(|row| row.name == slug("conflict")));
+        assert_eq!(
+            store.delete_service(&name).await.unwrap_err(),
+            GatewayError::ProviderManagedService
+        );
+
+        store
+            .patch_provider_config(
+                provider.id,
+                serde_json::from_value(serde_json::json!({
+                    "base_url": "http://updated.internal", "credential": "test-upstream-token"
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let updated = store
+            .service_registration_for_route(&http::Method::POST, &path)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            updated.upstream_base_url.as_deref(),
+            Some("http://updated.internal")
+        );
+        assert_eq!(
+            updated.credential_secret.as_deref(),
+            Some("test-upstream-token")
+        );
+        assert_eq!(
+            updated
+                .provider_binding
+                .unwrap()
+                .credential_header_name
+                .as_deref(),
+            Some("x-upstream-key")
+        );
+        store
+            .set_provider_config_enabled(provider.id, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!store.get_service(&name).await.unwrap().unwrap().enabled);
+        store
+            .set_provider_config_enabled(provider.id, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(store.get_service(&name).await.unwrap().unwrap().enabled);
+        assert!(!store
+            .active_legacy_litellm_config()
+            .await
+            .unwrap()
+            .is_some_and(|config| config.base_url == "http://updated.internal"));
+        // Keep each registration alive to exercise coexistence across providers.
+    }
+
+    let moved_name = slug("migrated");
+    store
+        .patch_provider_config(
+            legacy.id,
+            serde_json::from_value(serde_json::json!({
+                "service_name": moved_name
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        store
+            .set_provider_config_enabled(legacy.id, true)
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
+    assert!(!store
+        .active_legacy_litellm_config()
+        .await
+        .unwrap()
+        .is_some_and(|config| config.base_url == "http://legacy.internal"));
+    assert_eq!(
+        store
+            .get_service(&moved_name)
+            .await
+            .unwrap()
+            .unwrap()
+            .provider_config_id,
+        Some(legacy.id)
+    );
+
+    for provider in store
+        .list_provider_configs()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|provider| provider.name.ends_with(&suffix))
+    {
+        let name = provider.service_name.unwrap();
+        assert!(store.delete_provider_config(provider.id).await.unwrap());
+        assert!(store.get_service(&name).await.unwrap().is_none());
+    }
+}

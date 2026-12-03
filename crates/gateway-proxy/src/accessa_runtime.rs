@@ -620,6 +620,7 @@ mod tests {
     ) {
         let access=serde_json::from_value(serde_json::json!({"entra":{"audience":"accessa","required_scopes":["run"]},"accessa":{"app":"tara","channel":"web","idle_timeout_ms":1000,"max_connections":2,"max_connections_per_key":1,"max_frame_bytes":1024}})).unwrap();
         let registration = ServiceRegistration {
+            provider_binding: None,
             foundry: None,
             access,
             name: "accessa".into(),

@@ -1,4 +1,6 @@
-import { mountProviderCreate, providerName } from "./react/provider-create";
+import { keyProviderAccessCatalog, keyProviderGrant, keyProviderPolicyBlocker } from "./key-provider-access";
+import { mountProviderCreate } from "./react/provider-create";
+import { providerBrand, providerName } from "./provider-brand";
 import { mountFoundryCheck } from "./react/foundry-check";
 import { mountFoundryEditor } from "./react/foundry-editor";
 import { mountRouteConfiguration } from "./react/route-configuration";
@@ -1061,6 +1063,16 @@ async function keys() {
   ]);
   if (renderId !== renderGeneration) return;
   [state.keys, state.projects, state.services, state.guardrails, state.policyLayers] = loaded;
+  const [connections, routes] = await Promise.allSettled([
+    api("/admin-ui/admin/providers"),
+    api("/admin-ui/admin/provider-routes"),
+  ]);
+  if (renderId !== renderGeneration) return;
+  const accessCatalog = keyProviderAccessCatalog(
+    connections.status === "fulfilled" ? connections.value : [],
+    state.services,
+    routes.status === "fulfilled" ? routes.value : null,
+  );
   const editing = state.keys.find((key) => key.id === state.editingKeyId);
   const scopedKeys = state.projectScope ? state.keys.filter(key => key.project_id === state.projectScope) : state.keys;
   const visual = keyGovernanceSnapshot(scopedKeys, state.policyLayers);
@@ -1092,7 +1104,8 @@ async function keys() {
             <label>Rotation due<input name="rotation_due_at" type="datetime-local"></label>
             <label class="check"><input name="no_expires_at" type="checkbox"> No expiration</label>
           `, true)}
-          ${formSection("Access and limits", "Restrict routes, models, providers, rate, budget, and payload size.", policyFields())}
+          ${formSection("Provider access", "Choose the APIs this key should call.", keyProviderAccessFields(accessCatalog, routes.status === "rejected"), true)}
+          ${formSection("Access and limits", "Set model, rate, budget, and payload limits.", policyFields(null, { separateRouting: true }))}
           ${formSection("Guardrail policy", "Choose mandatory, optional, and forbidden safeguards.", guardrailPolicyFields())}
           <div class="form-actions sticky-form-actions wide-field">
             <button type="submit" class="primary">Create key</button>
@@ -1100,7 +1113,7 @@ async function keys() {
         </form>
       </section>
       <section class="panel ${editing ? "" : "muted-panel"}">
-        ${editing ? keyEditForm(editing) : `<div class="empty-state"><h3>No key selected</h3></div>`}
+        ${editing ? keyEditForm(editing, accessCatalog.policyOptions) : `<div class="empty-state"><h3>No key selected</h3></div>`}
       </section>
     </div>
     <section class="panel">
@@ -1122,7 +1135,7 @@ async function keys() {
           </select></label>
           <label>Scope<input name="scope_id" placeholder="project UUID, team, route, or model"></label>
         `, true)}
-        ${formSection("Inherited access and limits", "Neutral fields inherit unless you set an explicit value.", policyFields(null, true))}
+        ${formSection("Inherited access and limits", "Neutral fields inherit unless you set an explicit value.", policyFields(null, { neutral: true, providerOptions: accessCatalog.policyOptions }))}
         ${formSection("Inherited guardrails", "Apply guardrail requirements at this policy layer.", guardrailPolicyFields())}
         <div class="form-actions wide-field">
           <button type="submit" class="primary">Save layer</button>
@@ -1169,7 +1182,6 @@ async function keys() {
       <div id="policy-sim-result">${policySimulationResult()}</div>
     </section>
   `;
-  document.querySelector("#key-form").addEventListener("submit", handleAsync(createKey));
   document.querySelector("#key-edit-form")?.addEventListener("submit", handleAsync(patchKey));
   document.querySelector("#policy-sim-form").addEventListener("submit", handleAsync(simulatePolicy));
   document.querySelector("#policy-layer-form").addEventListener("submit", handleAsync(savePolicyLayer));
@@ -1185,15 +1197,126 @@ async function keys() {
     button.addEventListener("click", handleAsync(keyAction));
   });
   organizeView("keys");
+  const createForm = document.querySelector("#key-form");
+  const getProviderAccess = bindKeyProviderAccess(createForm, accessCatalog);
+  createForm.addEventListener("submit", handleAsync(event => createKey(event, getProviderAccess())));
 }
 
-function policyFields(key = null, neutral = false) {
+function keyProviderAccessFields(catalog, routesUnavailable) {
+  return `
+    <div class="wide-field form-grid" data-guided-key-access>
+      <fieldset class="policy-field-group wide-field" data-individual-key-access>
+        <legend>Deployments and services</legend>
+        <p class="field-hint">Each service grant covers all APIs it exposes, including any management endpoints.</p>
+        ${catalog.serviceOptions.length ? keyAccessOptions(catalog.serviceOptions) : '<p class="field-hint">No services configured.</p>'}
+      </fieldset>
+      <fieldset class="policy-field-group wide-field" data-project-key-access>
+        <legend>Project services</legend>
+        <p class="field-hint">Access follows the services linked to this project. Each service grant covers all APIs it exposes.</p>
+        <label class="check"><input type="checkbox" name="include_project_services"> Include linked project services</label>
+        <div data-project-service-list></div>
+      </fieldset>
+      <fieldset class="policy-field-group wide-field">
+        <legend>First-party APIs</legend>
+        ${catalog.operationOptions.length ? keyAccessOptions(catalog.operationOptions)
+          : `<p class="field-hint">${routesUnavailable ? "First-party route inventory is unavailable." : "No OpenAI or Anthropic routes configured."}</p>`}
+      </fieldset>
+      <div class="wide-field" role="status" data-key-access-review></div>
+    </div>
+    ${formSection("Advanced routing", "Enter policy routes and choose provider adapters directly.", `
+      <label class="check wide-field"><input name="manual_key_routing" type="checkbox"> Use manual routing policy</label>
+      <fieldset class="policy-field-group wide-field hidden" data-manual-key-fields disabled><legend>Routing policy</legend>
+        <div class="form-grid">${keyRoutePolicyFields({}, false, catalog.policyOptions)}</div>
+      </fieldset>
+    `)}
+  `;
+}
+
+function keyAccessOptions(options) {
+  return `<div class="checkbox-group service-checkboxes">
+    ${options.map(option => {
+      const group = option.service ? (option.kind ? providerName(option.kind) : "Service") : providerName(option.provider);
+      return `<label><input type="checkbox" name="key_provider_access" value="${attr(option.id)}" ${option.enabled ? "" : "disabled"}>
+        <span><span class="flex items-center gap-2">${providerMark(option.service ? option.kind || "internal-service" : option.provider)}
+        <strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong></span>
+        <span class="subtle block break-all">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
+      </label>`;
+    }).join("")}
+  </div>`;
+}
+
+function bindKeyProviderAccess(form, catalog) {
+  const guided = form.querySelector("[data-guided-key-access]");
+  const manualFields = form.querySelector("[data-manual-key-fields]");
+  const individualSection = form.querySelector("[data-individual-key-access]");
+  const projectSection = form.querySelector("[data-project-key-access]");
+  const projectServices = form.querySelector("[data-project-service-list]");
+  const review = form.querySelector("[data-key-access-review]");
+  const includeProjectServices = form.elements.namedItem("include_project_services");
+  const manualServiceSelection = form.querySelector("[data-owner-services]");
+  manualFields.append(manualServiceSelection);
+  let previousProject = "";
+  const selectedAccess = () => {
+    if (form.elements.namedItem("manual_key_routing").checked) return null;
+    const individual = form.elements.namedItem("owner_type").value === "individual";
+    const projectId = individual ? "" : form.elements.namedItem("project_id").value;
+    const project = state.projects.find(project => project.id === projectId);
+    const linked = catalog.serviceOptions.filter(option => project?.service_names?.includes(option.service));
+    const selected = new Set([...form.querySelectorAll('input[name="key_provider_access"]:checked')].map(input => input.value));
+    const services = individual ? catalog.serviceOptions.filter(option => selected.has(option.id) && option.enabled)
+      : includeProjectServices.checked && linked.some(option => option.enabled) ? linked : [];
+    const options = [...services, ...catalog.operationOptions.filter(option => selected.has(option.id) && option.enabled)];
+    const blocked = options.map(option => ({ option, reason: keyProviderPolicyBlocker(option, state.policyLayers, projectId) }))
+      .filter(entry => entry.reason);
+    return { projectId, linked, options, blocked, grant: keyProviderGrant(options, individual) };
+  };
+  const update = () => {
+    const manual = form.elements.namedItem("manual_key_routing").checked;
+    guided.classList.toggle("hidden", manual);
+    manualFields.classList.toggle("hidden", !manual);
+    manualFields.disabled = !manual;
+    const individual = form.elements.namedItem("owner_type").value === "individual";
+    individualSection.classList.toggle("hidden", !individual);
+    projectSection.classList.toggle("hidden", individual);
+    manualServiceSelection.classList.toggle("hidden", !individual);
+
+    const projectId = individual ? "" : form.elements.namedItem("project_id").value;
+    if (previousProject !== projectId) includeProjectServices.checked = false;
+    previousProject = projectId;
+    const access = selectedAccess();
+    if (!access) return;
+    includeProjectServices.disabled = !access.linked.some(option => option.enabled);
+    projectServices.innerHTML = access.linked.length
+      ? `<ul>${access.linked.map(option => `<li>${esc(option.label)} <code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</li>`).join("")}</ul>`
+      : `<p class="field-hint">${projectId ? "This project has no linked services." : "Select a project to see its linked services."}</p>`;
+    review.innerHTML = access.options.length
+      ? `<strong>Selected access</strong><ul>${access.options.map(option => {
+          const reason = access.blocked.find(item => item.option === option)?.reason;
+          return `<li><code>${esc(option.path)}</code>${reason ? ` <span class="badge warn">${esc(reason)}</span>` : ""}</li>`;
+        }).join("")}</ul>${access.blocked.some(item => item.option.enabled)
+          ? '<p class="field-hint">Review inherited policy layers before using this key. Request-specific policies can also apply.</p>' : ""}`
+      : '<p class="field-hint">Choose at least one service or API.</p>';
+  };
+  form.addEventListener("change", event => {
+    if (["owner_type", "project_id", "manual_key_routing", "include_project_services", "key_provider_access"].includes(event.target.name)) update();
+  });
+  update();
+  return selectedAccess;
+}
+
+function keyRoutePolicyFields(policy, neutral, providerOptions) {
+  return `
+    <label>Routes<input name="allowed_routes" value="${attr(listValue(policy.allowed_routes, neutral ? "" : "/v1/chat/completions,/v1/responses"))}"></label>
+    <div class="field"><span>Providers</span>${providerPolicySelect(providerOptions, policy.allowed_providers)}<small class="field-hint">Allowed provider adapters. No selection adds no restriction at this layer; inherited policies still apply.</small></div>
+  `;
+}
+
+function policyFields(key = null, { neutral = false, separateRouting = false, providerOptions = [] } = {}) {
   const policy = key?.policy || {};
   return `
-    <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-route" aria-hidden="true"></i> Routing access</legend><div class="form-grid">
-    <label>Routes<input name="allowed_routes" value="${attr(listValue(policy.allowed_routes, neutral ? "" : "/v1/chat/completions,/v1/responses"))}"></label>
+    <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-route" aria-hidden="true"></i> ${separateRouting ? "Models" : "Routing access"}</legend><div class="form-grid">
+    ${separateRouting ? "" : keyRoutePolicyFields(policy, neutral, providerOptions)}
     <label>Models<input name="allowed_models" value="${attr(listValue(policy.allowed_models, ""))}" placeholder="gpt-4o-mini"></label>
-    <div class="field"><span>Providers</span>${providerPolicySelect(policy.allowed_providers, neutral)}<small class="field-hint">Allowed provider adapters. No selection adds no restriction at this layer; inherited policies still apply.</small></div>
     </div></fieldset>
     <fieldset class="policy-field-group wide-field"><legend><i class="ti ti-gauge" aria-hidden="true"></i> Throughput & budgets</legend><div class="form-grid">
     <label>RPM limit<input name="rpm_limit" type="number" min="0" value="${attr(policy.rpm_limit ?? "")}"></label>
@@ -1278,7 +1401,7 @@ function keyOwnershipFields(key = null) {
   `;
 }
 
-function keyEditForm(key) {
+function keyEditForm(key, providerOptions) {
   return `
     <div class="panel-heading">
       <h3>Edit virtual key</h3>
@@ -1293,7 +1416,7 @@ function keyEditForm(key) {
         <label class="check"><input name="disabled" type="checkbox" ${key.disabled ? "checked" : ""}> Disabled</label>
       `, true)}
       <div class="wide-field"><button type="button" data-key-profile-bindings="${attr(key.id)}">Inspect and assign route authentication profiles</button><p class="help">Assignments are per route and do not grant additional route permissions. The raw key is never needed.</p></div>
-      ${formSection("Access and limits", "Edit the effective key policy.", policyFields(key))}
+      ${formSection("Access and limits", "Edit the effective key policy.", policyFields(key, { providerOptions }))}
       ${formSection("Guardrail policy", "Edit mandatory, optional, and forbidden safeguards.", guardrailPolicyFields(key))}
       <div class="form-actions sticky-form-actions wide-field">
         <button type="submit" class="primary">Save changes</button>
@@ -1339,9 +1462,13 @@ function keyLifecycleActions(key) {
       </div>`;
 }
 
-async function createKey(event) {
+async function createKey(event, providerAccess = null) {
   event.preventDefault();
   const form = new FormData(event.target);
+  if (providerAccess && !providerAccess.options.length) {
+    setNotice("Choose at least one service or API under Provider access.");
+    return;
+  }
   let guardrailPolicy;
   try {
     guardrailPolicy = guardrailPolicyBody(form);
@@ -1353,16 +1480,23 @@ async function createKey(event) {
     name: String(form.get("key_name") || "").trim() || null,
     owner_type: form.get("owner_type"),
     project_id: form.get("owner_type") === "project" ? form.get("project_id") : null,
-    service_names: form.get("owner_type") === "individual" ? form.getAll("service_names") : [],
+    service_names: providerAccess?.grant.service_names ?? (form.get("owner_type") === "individual" ? form.getAll("service_names") : []),
     preset: form.get("preset") || null,
     expires_at: form.has("no_expires_at") ? null : isoDate(form.get("expires_at")),
     rotation_due_at: isoDate(form.get("rotation_due_at")),
     policy: policyBody(form),
     guardrail_policy: guardrailPolicy,
   };
+  if (providerAccess) {
+    body.policy.allowed_routes = providerAccess.grant.allowed_routes;
+    body.policy.allowed_providers = providerAccess.grant.allowed_providers;
+  }
   if (!form.has("no_expires_at") && !body.expires_at) delete body.expires_at;
   if (!body.rotation_due_at) delete body.rotation_due_at;
-  if (!(await confirmAction("Review virtual key", `Issue a ${body.preset || "custom"} key for ${body.project_id ? projectName(body.project_id) : "the selected individual services"}? Expiration: ${body.expires_at === null ? "none" : body.expires_at || "server default (may be non-expiring)"}. The credential will be shown once after creation.`))) return;
+  const accessReview = providerAccess
+    ? ` Access: ${providerAccess.options.map(option => option.path).join(", ")}.${providerAccess.blocked.length ? " Some selections are blocked by inherited policy or are unavailable." : ""}`
+    : "";
+  if (!(await confirmAction("Review virtual key", `Issue a ${body.preset || "custom"} key for ${body.project_id ? projectName(body.project_id) : "the selected individual services"}? Expiration: ${body.expires_at === null ? "none" : body.expires_at || "server default (may be non-expiring)"}.${accessReview} The credential will be shown once after creation.`))) return;
   const response = await api("/admin-ui/admin/keys", { method: "POST", body: JSON.stringify(body) });
   closeContentDrawer?.();
   state.editingKeyId = null;
@@ -1698,7 +1832,8 @@ function openProviderSettings(row, trigger) {
   const body = document.createElement("div");
   const foundry = row.provider === "azure-foundry";
   const litellm = row.provider === "litellm";
-  const inference = litellm || isNativeProvider(row.provider);
+  const serviceName = row.service_name;
+  const inference = !serviceName && (litellm || isNativeProvider(row.provider));
   body.innerHTML = `
     <section class="panel">
       <div class="panel-heading"><h3>Connection</h3><span class="subtle">${esc(providerName(row.provider))}</span></div>
@@ -1709,7 +1844,11 @@ function openProviderSettings(row, trigger) {
     </section>
     <section class="panel">
       <div class="panel-heading"><h3>Routing</h3></div>
-      <p class="field-hint">${litellm ? "Manage Gateway-wide LiteLLM passthrough and credential mappings, or edit canonical route settings." : inference ? "Review the inference routes for this upstream." : "Configure routes for this upstream through registered services."}</p>
+      ${serviceName ? `<p><code>/services/${esc(serviceName)}/*</code></p><p class="field-hint">Grant this service to the virtual keys that should use it. Allow /services/* and internal-service in the global policy.</p>` : `<p class="field-hint">${litellm ? "This connection can serve legacy Gateway routes. Move it to a service namespace to isolate its routes." : inference ? "Review the inference routes for this upstream." : "Configure routes for this upstream through registered services."}</p>`}
+      ${litellm && !serviceName ? `<form class="form-grid" data-move-provider-route>
+        <label>Service name<input name="service_name" value="litellm" required maxlength="64" pattern="[a-z0-9](?:[a-z0-9\\x2d]{0,62}[a-z0-9])?"></label>
+        <div class="form-actions"><button type="submit">Move to service routes</button></div>
+      </form>` : ""}
       <div class="actions">
         ${litellm ? '<button type="button" data-open-litellm-settings>Open LiteLLM routing</button>' : ""}
         <button type="button" data-open-provider-routes>${inference ? "Open Routes" : "Open Services"}</button>
@@ -1736,6 +1875,15 @@ function openProviderSettings(row, trigger) {
     if (hasDirtyForms() && !(await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits."))) return;
     await openLiteLlmSettings(trigger);
   });
+  body.querySelector("[data-move-provider-route]")?.addEventListener("submit", handleAsync(async (event) => {
+    event.preventDefault();
+    const name = new FormData(event.currentTarget).get("service_name");
+    if (!(await confirmAction("Move LiteLLM to service routes?", `Clients will need to use /services/${name} and a virtual key with access to that service. Gateway will stop selecting this connection on legacy routes.`))) return;
+    await api(`/admin-ui/admin/providers/${encodeURIComponent(row.id)}`, { method: "PATCH", body: JSON.stringify({ service_name: name }) });
+    close();
+    setNotice("LiteLLM moved to service routes.", "success");
+    await providers();
+  }));
   body.querySelector("[data-provider-config-form]")?.addEventListener("submit", handleAsync(updateProviderAuthSettings));
   body.querySelectorAll("[data-provider-action]").forEach((button) => button.addEventListener("click", handleAsync(providerAction)));
 }
@@ -1756,7 +1904,7 @@ async function openLiteLlmSettings(trigger) {
     state.keys = keys;
     state.projects = projects;
     body.innerHTML = `
-      <p class="field-hint">These settings apply Gateway-wide to traffic routed through LiteLLM.</p>
+      <p class="field-hint">Legacy routes use these allowlists and credential mappings. Namespaced LiteLLM service routes also enforce blocked paths and sensitive-path exposure.</p>
       <details class="catalog-disclosure" open>
         <summary><i class="ti ti-arrows-split" aria-hidden="true"></i> Wildcard passthrough</summary>
         ${litellmPassthroughForm(settings)}
@@ -1821,13 +1969,14 @@ function litellmPassthroughForm(settings) {
 
 function providerTable(rows) {
   return table(
-    ["Connection", "Provider", "Endpoint", "State", "Credential", "Actions"],
+    ["Connection", "Provider", "Endpoint", "Route", "State", "Credential", "Actions"],
     rows.map((row) => {
       const credential = catalogCredentialState(row);
       return [
         `<strong><i class="ti ti-cloud" aria-hidden="true"></i> ${esc(row.name)}</strong>`,
         esc(providerName(row.provider)),
         `<code>${esc(row.base_url)}</code>`,
+        row.service_name ? `<code>/services/${esc(row.service_name)}/*</code>` : "—",
         badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
         badge(credential.label, credential.tone),
         `<button type="button" data-provider-settings="${attr(row.id)}" aria-label="Configure ${attr(row.name)}">Configure</button>`,
@@ -2094,16 +2243,16 @@ function serviceRouteTable(rows) {
   return table(
     ["Service", "Route", "Protocol", "Identity", "State", "Methods", "Upstream", "Timeout", "Health check", "Credential"],
     rows.map((row) => [
-      `<strong class="service-name"><i class="ti ti-apps" aria-hidden="true"></i><span>${esc(row.name)}</span></strong><div class="subtle">${esc(row.source)}</div>`,
+      `<strong class="service-name"><i class="ti ti-apps" aria-hidden="true"></i><span>${esc(row.name)}</span></strong><div class="subtle">${row.provider_config_id ? "Managed by provider" : esc(row.source)}</div>`,
       `<code>${esc(row.route_pattern)}</code>`,
       `<i class="ti ti-plug-connected" aria-hidden="true"></i> ${serviceProtocolSummary(row)}`,
       endpointIdentityBadge(row.access),
       serviceBadges(row),
       esc(listValue(row.allowed_methods, "none")),
       esc(row.foundry ? `Azure Foundry · ${row.foundry.mode === "registered_agent" ? row.foundry.agent_name : "Responses passthrough"}` : row.upstream_base_url || "missing"),
-      serviceRouteTimeoutForm(row),
+      row.provider_config_id ? esc(row.timeout_ms) : serviceRouteTimeoutForm(row),
       esc(row.foundry ? "Not probed" : healthCheckLabel(row)),
-      row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : '<span class="badge bad">missing</span>',
+      row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : row.provider_config_id ? '<span class="badge">none</span>' : '<span class="badge bad">missing</span>',
     ]),
   );
 }
@@ -2352,6 +2501,9 @@ async function services() {
     for (const name of ["upstream_base_url", "credential", "clear_credential", "fallback_services", "health_check_path", "health_check_method", "studio_service_id", "sync_status"]) form.elements.namedItem(name).closest("label").hidden = true;
     form.querySelectorAll('[name="allowed_methods"]').forEach(input => { input.disabled = input.value !== "POST"; });
   }
+  content.querySelectorAll("[data-service-open-providers]").forEach((button) => {
+    button.addEventListener("click", () => navigateToView("providers"));
+  });
   document.querySelectorAll("[data-service-action]").forEach((button) => {
     button.addEventListener("click", handleAsync(serviceAction));
   });
@@ -3093,16 +3245,16 @@ function serviceTable(rows) {
   return table(
     ["Name", "State", "Route", "Protocol", "Identity", "Upstream", "Health check", "Credential", "Cost", "Actions"],
     rows.map((row) => [
-      `<strong class="service-name"><i class="ti ti-apps" aria-hidden="true"></i><span>${esc(row.name)}</span></strong><div class="subtle">${esc(row.source)}</div>`,
+      `<strong class="service-name"><i class="ti ti-apps" aria-hidden="true"></i><span>${esc(row.name)}</span></strong><div class="subtle">${row.provider_config_id ? "Managed by provider" : esc(row.source)}</div>`,
       serviceBadges(row),
       `<code>${esc(row.route_pattern)}</code>`,
       `<i class="ti ti-plug-connected" aria-hidden="true"></i> ${serviceProtocolSummary(row)}`,
       endpointIdentityBadge(row.access),
       esc(row.foundry ? `Azure Foundry · ${row.foundry.mode === "registered_agent" ? row.foundry.agent_name : "Responses passthrough"}` : row.upstream_base_url || "missing"),
       esc(row.foundry ? "Not probed" : healthCheckLabel(row)),
-      row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : '<span class="badge bad">missing</span>',
+      row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : row.provider_config_id ? '<span class="badge">none</span>' : '<span class="badge bad">missing</span>',
       `${esc(row.cost_mode)} ${row.estimated_cost_usd == null ? "" : money(row.estimated_cost_usd)}`,
-      `<div class="actions">
+      row.provider_config_id ? '<button type="button" data-service-open-providers>Open Providers</button>' : `<div class="actions">
         <button data-service-action="edit" data-service-name="${attr(row.name)}" aria-label="Edit service ${attr(row.name)}">Edit</button>
         <button data-service-action="sync-status" data-service-name="${attr(row.name)}" aria-label="View sync status for service ${attr(row.name)}">Status</button>
         <button data-service-action="${row.enabled ? "disable" : "enable"}" data-service-name="${attr(row.name)}" aria-label="${row.enabled ? "Disable" : "Enable"} service ${attr(row.name)}">${row.enabled ? "Disable" : "Enable"}</button>
@@ -4856,7 +5008,8 @@ function bindKeyOwnerControls() {
     const update = () => {
       const project = select.value === "project";
       projectField?.classList.toggle("hidden", !project);
-      serviceField?.classList.toggle("hidden", project);
+      const manualRouting = form?.querySelector('input[name="manual_key_routing"]');
+      serviceField?.classList.toggle("hidden", project || (manualRouting && !manualRouting.checked));
       const projectInput = projectField?.querySelector('select[name="project_id"]');
       if (projectInput) projectInput.required = project;
     };
@@ -5063,10 +5216,30 @@ function mappingTargetName(mapping) {
   return mapping.scope === "project" ? projectName(mapping.target_id) : keyName(mapping.target_id);
 }
 
-function providerPolicySelect(selected = [], neutral = false) {
-  const values = new Set(Array.isArray(selected) && selected.length ? selected : neutral ? [] : ["litellm"]);
-  return `<div class="checkbox-group" role="group" aria-label="Providers">
-    ${["litellm", "openai-compatible", "anthropic", "internal-service"].map((value) => `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}> ${esc(value)}</label>`).join("")}
+function providerMark(provider) {
+  const { light, dark } = providerBrand(provider);
+  return `<span class="provider-mark" aria-hidden="true">
+    <img src="${attr(light)}" alt=""${dark ? ' class="provider-mark-light"' : ""}>
+    ${dark ? `<img src="${attr(dark)}" alt="" class="provider-mark-dark">` : ""}
+  </span>`;
+}
+
+function providerPolicySelect(options = [], selected = []) {
+  const values = new Set(selected);
+  const available = new Set(options.map(option => option.value));
+  const choices = [...options, ...[...values].filter(value => !available.has(value)).map(value => ({ value }))];
+  if (!choices.length) return '<p class="field-hint">No configured providers are available.</p>';
+  return `<div class="checkbox-group service-checkboxes" role="group" aria-label="Providers">
+    ${choices.map(({ value, serviceKinds }) => {
+      const label = value === "internal-service" ? "Service routes" : providerName(value);
+      return `<label><input name="allowed_providers" type="checkbox" value="${attr(value)}" ${values.has(value) ? "checked" : ""}>
+        <span><span class="flex items-center gap-2">${providerMark(value)} ${esc(label)}</span>
+        ${!available.has(value) ? '<span class="subtle block">Saved selection</span>' : ""}
+        ${serviceKinds ? `<span class="subtle block">Applies to all eligible services</span>
+          <span class="flex flex-wrap gap-2">${serviceKinds.filter(kind => kind !== value).map(kind =>
+            `<span class="flex items-center">${providerMark(kind)}${esc(providerName(kind))}</span>`).join("")}</span>` : ""}</span>
+      </label>`;
+    }).join("")}
   </div>`;
 }
 

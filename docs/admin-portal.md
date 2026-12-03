@@ -266,11 +266,52 @@ Open **Providers → Add provider** and select your upstream. The page lists sav
 connections. The add drawer shows the selected provider's setup. For
 **OpenAI** or **Anthropic**, enter an upstream origin and a write-only
 API key. Gateway adds the API route path and manages the provider's authentication
-header. The connection's **Configure** drawer links to **Routes**. For LiteLLM,
-enter the upstream base URL and write-only service credential for your installation.
+header. The connection's **Configure** drawer links to **Routes**.
 
 What to check: after saving, the provider row should show `enabled` and
 `configured`. The portal should never show the credential value again.
+
+#### vLLM, SGLang, Ollama, and LiteLLM service routes
+
+Choose a provider, enter its upstream origin, and set a service name. Gateway
+previews the wildcard route and registers it automatically when you save.
+
+| Provider | Default route | Example request path |
+| --- | --- | --- |
+| vLLM | `/services/vllm/*` | `/services/vllm/v1/responses` |
+| SGLang | `/services/sglang/*` | `/services/sglang/generate` |
+| Ollama | `/services/ollama/*` | `/services/ollama/api/chat` |
+| LiteLLM | `/services/litellm/*` | `/services/litellm/v1/chat/completions` |
+
+Choose a distinct service name for each deployment. The upstream origin uses
+HTTP or HTTPS and includes the port when needed. Gateway removes the
+`/services/<name>` prefix and forwards the path and query string unchanged.
+The deployment decides which endpoints, API versions, and models it serves.
+Gateway supports GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, and bounded
+WebSocket connections where the upstream and key policy support them.
+
+For a compatible OpenAI SDK, point the SDK at
+`https://gateway.example.com/services/vllm/v1` and supply a Relayna virtual
+key. For native Ollama, send POST
+`https://gateway.example.com/services/ollama/api/chat` with the same form of
+Gateway credential. Grant access to the deployment in **Virtual keys → Create virtual key →
+Provider access**. The picker derives the service grant and routing policy.
+The provider's optional write-only credential is injected upstream when
+configured. A service grant can reach upstream management APIs, so reserve
+it for trusted callers.
+
+Provider-managed routes appear in **Services** and **Routes**. Change their
+upstream, credential, and enablement from **Providers**. Deleting the provider
+removes its service registration. Creating or changing a linked connection
+requires both provider-update and service-update permission.
+
+Existing saved LiteLLM connections can be moved from their **Configure**
+drawer using **Move to service routes**. Move clients to the new path and
+grant their keys access for the switch. Gateway then stops selecting that
+saved connection for its legacy inference and fallback routes. Separate
+deployment-configured legacy routing remains available. See
+[LiteLLM passthrough](litellm-passthrough.md#litellm-service-routes) for sensitive
+path and credential behavior.
 
 #### LiteLLM custom header and virtual-key mapping
 
@@ -468,7 +509,8 @@ Studio imports, preview changes before importing or syncing.
 
 ### 6. Confirm exposed routes
 
-Open **Routes** to review registered service routes and inference routes grouped
+Open **Routes** to review registered service routes, including provider-managed
+routes, and inference routes grouped
 by their configured upstream provider. On a fresh Gateway, **Provider routes**
 prompts you to open **Providers**. Saved inference route settings become
 visible here when Gateway can select a native or LiteLLM upstream for them.
@@ -485,8 +527,8 @@ show the expected route pattern, allowed methods, upstream, and credential
 state.
 
 Each registered service row also shows its effective `Timeout ms`. Operators
-with service-update permission can change and save that value inline. Routes
-and Services both edit the same persisted `service_registrations.timeout_ms`
+with service-update permission can edit that value inline for independently
+registered services. Routes and Services both edit the same persisted `service_registrations.timeout_ms`
 field, so reloading either view shows the saved value. The accepted range is
 `1..=600000` milliseconds, and Studio re-import or sync preserves this
 Gateway-owned runtime override.
@@ -553,11 +595,27 @@ for temporary testing.
 
 ### 9. Configure policy before issuing the key
 
-Open **Virtual keys**. Configure the policy directly on the key, or create an inherited
-policy layer first when the same limits should apply to many keys. For a first
-project key, set the routes, models, providers, rate limits, token limits,
-budgets, request/response byte limits, streaming/tools settings, allowed UTC
-hours, and guardrails that the application needs.
+Open **Virtual keys → Create virtual key → Provider access**. Individual keys
+can select a deployment or registered service by name. For project keys,
+**Include linked project services** applies to the project's service links as
+they change. Manage those links on **Projects**. OpenAI and Anthropic are
+listed by Gateway API, with the request path under each operation. Disabled
+operations are unavailable for selection.
+
+The form derives route and provider allowlists from the selection and shows
+which endpoints are blocked by inherited policy. Review **Inherited policy
+layers** if necessary. A fresh Gateway's built-in policy allows only LiteLLM
+inference. To use provider service routes, the applicable policies must
+permit `/services/*` and `internal-service`. Use the simulator after issuing
+the key to check model-specific limits and other request-specific policy.
+
+Use **Advanced routing → Use manual routing policy** to enter raw route
+policy values or configure legacy LiteLLM access. The Providers field shows
+configured routing options. **Service routes** permits the shared service
+adapter, and **Provider access** grants individual deployments. An adapter
+already saved on a policy remains visible and can be removed. Use **Access and limits**
+and **Guardrail policy** to configure model restrictions, rate and budget
+limits, streaming, tool access, and guardrails.
 
 ![Key policy controls](assets/screenshots/admin-first-time-setup/09-policy-layer-or-key-policy.png)
 

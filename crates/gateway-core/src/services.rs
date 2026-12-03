@@ -38,6 +38,7 @@ pub enum ServiceCostMode {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServiceRegistration {
+    pub provider_binding: Option<ServiceProviderBinding>,
     pub foundry: Option<crate::foundry::FoundryBinding>,
     pub access: crate::EndpointAccess,
     pub name: String,
@@ -67,6 +68,15 @@ pub struct ServiceRegistration {
     pub disabled_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceProviderBinding {
+    pub id: Uuid,
+    pub kind: crate::ProviderConfigKind,
+    pub credential_header_mode: crate::provider_configs::CredentialHeaderMode,
+    pub credential_header_name: Option<String>,
+    pub credential_header_value_format: crate::provider_configs::CredentialHeaderValueFormat,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -307,6 +317,8 @@ pub struct StudioServiceImportPreview {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ServiceResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_config_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub historical_usage_repricing: Option<HistoricalUsageRepricing>,
     pub foundry: Option<crate::foundry::FoundryBinding>,
@@ -700,7 +712,9 @@ impl ServiceRegistration {
         if self.upstream_base_url.as_deref().is_none_or(str::is_empty) {
             fields.push("upstream_base_url".to_owned());
         }
-        if self.credential_secret.as_deref().is_none_or(str::is_empty) {
+        if self.provider_binding.is_none()
+            && self.credential_secret.as_deref().is_none_or(str::is_empty)
+        {
             fields.push("credential".to_owned());
         }
         fields
@@ -734,6 +748,7 @@ impl ServiceRegistration {
 
     pub fn to_response(&self) -> ServiceResponse {
         ServiceResponse {
+            provider_config_id: self.provider_binding.as_ref().map(|binding| binding.id),
             historical_usage_repricing: None,
             foundry: self.foundry.clone(),
             access: self.access.clone(),
@@ -1613,6 +1628,7 @@ mod tests {
     fn redacts_service_credentials_in_response() {
         let now = Utc::now();
         let registration = ServiceRegistration {
+            provider_binding: None,
             foundry: None,
             access: Default::default(),
             name: "summary".to_owned(),
@@ -2522,6 +2538,7 @@ mod tests {
     ) -> ServiceRegistration {
         let now = Utc::now();
         ServiceRegistration {
+            provider_binding: None,
             foundry: None,
             access: Default::default(),
             name: "summary".to_owned(),

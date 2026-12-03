@@ -304,6 +304,14 @@ PostgreSQL is the source of truth for durable state:
 
 Registered service routes support wildcard paths under `/services/<service-name>/*`. The route resolver can match `GET` for service wildcard traffic, but forwarding still requires the service registration to include `GET` in its allowed method set. OpenAI-compatible routes, LiteLLM rerank aliases, direct provider routes, and legacy named service routes remain `POST` routes.
 
+Adding a vLLM, SGLang, Ollama, or namespaced LiteLLM connection creates a
+linked service wildcard that forwards the upstream path and query. The
+virtual key needs an explicit grant for that service. Provider registrations
+own the connection URL, credential, enablement, and lifecycle. OpenAI and
+Anthropic continue to use their canonical provider routes, and namespaced
+LiteLLM is excluded from legacy route selection. See
+[provider setup](admin-portal.md#vllm-sglang-ollama-and-litellm-service-routes).
+
 [Relayna task services](relayna-task-services.md) use this wildcard to expose
 SDK discovery, submission, cancellation, status, history, and SSE. Gateway
 serves task usage from its own ledger. The registration opts in to task

@@ -15,7 +15,7 @@ const { workflowIcon } = await import(`data:text/javascript;base64,${Buffer.from
 
 const source = readFileSync(new URL("../crates/gateway-api/admin-ui/src/main.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("main.ts", source, ts.ScriptTarget.Latest, true);
-const names = ["services", "serviceEditForm", "normalizedPriceDecimal", "validateServicePriceInput", "servicePriceInputs", "bindServicePriceValidation", "validateServicePriceForm", "pricingRulesEditor", "pricingRuleRow", "bindPricingRuleEditors", "syncPricingRuleEditor", "pricingRuleFromRow", "openApiEndpointPricingEditor", "bindEndpointPricingEditors", "syncEndpointPricingEditor", "serviceBody", "pricingRulesFromForm", "endpointPricingRulesFromForm", "submitService", "patchService", "policyFields", "usage", "formSection", "option", "attr", "esc", "listValue", "csv", "blankToUndefined", "nullableString", "nullableNumber", "money"];
+const names = ["services", "serviceEditForm", "normalizedPriceDecimal", "validateServicePriceInput", "servicePriceInputs", "bindServicePriceValidation", "validateServicePriceForm", "pricingRulesEditor", "pricingRuleRow", "bindPricingRuleEditors", "syncPricingRuleEditor", "pricingRuleFromRow", "openApiEndpointPricingEditor", "bindEndpointPricingEditors", "syncEndpointPricingEditor", "serviceBody", "pricingRulesFromForm", "endpointPricingRulesFromForm", "submitService", "patchService", "keyRoutePolicyFields", "policyFields", "usage", "formSection", "option", "attr", "esc", "listValue", "csv", "blankToUndefined", "nullableString", "nullableNumber", "money"];
 const functions = names.map(name => {
   const node = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   assert.ok(node, `missing function ${name}`);

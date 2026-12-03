@@ -100,6 +100,9 @@ where
                 )
                 .await?;
             let policy = effective.policy;
+            if ctx.provider_managed_service {
+                super::require_service_grant(&policy, &route)?;
+            }
             evaluate_policy(
                 &policy,
                 route.route,

@@ -122,6 +122,8 @@ pub enum GatewayError {
     FoundryCredentialUnavailable,
     #[error("service registration already exists")]
     DuplicateService,
+    #[error("provider managed service")]
+    ProviderManagedService,
     #[error("service registration was not found")]
     MissingService,
     #[error("service registration is disabled")]
@@ -225,9 +227,10 @@ impl GatewayError {
             Self::GuardrailBlocked | Self::GuardrailForbidden => StatusCode::FORBIDDEN,
             Self::GuardrailUnavailable => StatusCode::BAD_GATEWAY,
             Self::InvalidGuardrailRequest | Self::InvalidKeyPayload => StatusCode::BAD_REQUEST,
-            Self::DuplicateProject | Self::DuplicateProviderConfig | Self::DuplicateService => {
-                StatusCode::CONFLICT
-            }
+            Self::DuplicateProject
+            | Self::DuplicateProviderConfig
+            | Self::DuplicateService
+            | Self::ProviderManagedService => StatusCode::CONFLICT,
             Self::ProjectInUse | Self::ProviderConfigInUse => StatusCode::CONFLICT,
             Self::MissingProject | Self::MissingProviderConfig => StatusCode::NOT_FOUND,
             Self::FoundryCredentialUnavailable => StatusCode::BAD_GATEWAY,
@@ -318,6 +321,7 @@ impl GatewayError {
             Self::FoundryCredentialUnavailable => "foundry_credential_unavailable",
             Self::InvalidProviderConfigPayload => "invalid_provider_config_payload",
             Self::DuplicateService => "duplicate_service",
+            Self::ProviderManagedService => "provider_managed_service",
             Self::MissingService => "missing_service",
             Self::DisabledService => "disabled_service",
             Self::IncompleteService => "incomplete_service",
@@ -404,6 +408,7 @@ impl GatewayError {
             Self::FoundryCredentialUnavailable => "The gateway could not obtain an Azure token. Ask an administrator to check the Foundry identity credentials and Azure connectivity.",
             Self::InvalidProviderConfigPayload => "Provider configuration payload is invalid.",
             Self::DuplicateService => "Service registration already exists.",
+            Self::ProviderManagedService => "Manage this service from its provider connection.",
             Self::MissingService => "Service registration was not found.",
             Self::DisabledService => "Service registration is disabled.",
             Self::IncompleteService => "Service registration is incomplete.",

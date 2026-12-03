@@ -3517,6 +3517,12 @@ impl AdminProviderConfigStore for PostgresStore {
         }) {
             request.credential = None;
         }
+        let service_name = request.service_name().map(str::to_owned);
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| GatewayError::StoreUnavailable)?;
         let row = sqlx::query(
             r#"
             INSERT INTO provider_configs (
@@ -3528,9 +3534,10 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_mode,
                 credential_header_name,
                 credential_header_value_format,
-                foundry
+                foundry,
+                service_name
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING
                 id,
                 provider,
@@ -3543,7 +3550,8 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_value_format,
                 foundry,
                 created_at,
-                updated_at
+                updated_at,
+                service_name
             "#,
         )
         .bind(provider_config_kind_str(request.provider))
@@ -3561,7 +3569,8 @@ impl AdminProviderConfigStore for PostgresStore {
             request.credential_header_value_format,
         ))
         .bind(request.foundry.map(Json))
-        .fetch_one(&self.pool)
+        .bind(&service_name)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|error| {
             if is_unique_violation(&error) {
@@ -3570,7 +3579,14 @@ impl AdminProviderConfigStore for PostgresStore {
                 GatewayError::StoreUnavailable
             }
         })?;
-        provider_config_response_from_row(&row)
+        let response = provider_config_response_from_row(&row)?;
+        if let Some(name) = service_name.as_deref() {
+            register_provider_service(&mut tx, response.id, name).await?;
+        }
+        tx.commit()
+            .await
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        Ok(response)
     }
 
     async fn list_provider_configs(&self) -> GatewayResult<Vec<ProviderConfigResponse>> {
@@ -3588,7 +3604,8 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_value_format,
                 foundry,
                 created_at,
-                updated_at
+                updated_at,
+                service_name
             FROM provider_configs
             ORDER BY provider ASC, name ASC
             "#,
@@ -3621,7 +3638,8 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_value_format,
                 foundry,
                 created_at,
-                updated_at
+                updated_at,
+                service_name
             FROM provider_configs
             WHERE id = $1
             "#,
@@ -3663,7 +3681,8 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_value_format,
                 foundry,
                 created_at,
-                updated_at
+                updated_at,
+                service_name
             FROM provider_configs
             WHERE id = $1
             FOR UPDATE
@@ -3716,6 +3735,17 @@ impl AdminProviderConfigStore for PostgresStore {
                     value.as_ref().is_some_and(|v| !v.trim().is_empty())
                 }),
         )?;
+        if let Some(name) = patch.service_name.as_deref() {
+            if response.provider != gateway_core::ProviderConfigKind::LiteLlm
+                || response.service_name.is_some()
+            {
+                return Err(GatewayError::InvalidProviderConfigPayload);
+            }
+            response.service_name = Some(name.to_owned());
+        }
+        if response.service_name.is_some() {
+            gateway_core::provider_configs::validate_service_provider_url(&response.base_url)?;
+        }
         if response.provider.is_native() {
             let current: Option<String> = row
                 .try_get("credential_secret")
@@ -3740,6 +3770,7 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_name = $8,
                 credential_header_value_format = $9,
                 foundry = $10,
+                service_name = $11,
                 updated_at = now()
             WHERE id = $1
             RETURNING
@@ -3754,7 +3785,8 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_value_format,
                 foundry,
                 created_at,
-                updated_at
+                updated_at,
+                service_name
             "#,
         )
         .bind(provider_id)
@@ -3769,6 +3801,7 @@ impl AdminProviderConfigStore for PostgresStore {
             response.credential_header_value_format,
         ))
         .bind(response.foundry.map(Json))
+        .bind(response.service_name)
         .fetch_optional(&mut *tx)
         .await
         .map(|row| {
@@ -3782,6 +3815,9 @@ impl AdminProviderConfigStore for PostgresStore {
                 GatewayError::StoreUnavailable
             }
         })??;
+        if let Some(name) = patch.service_name.as_deref() {
+            register_provider_service(&mut tx, provider_id, name).await?;
+        }
         tx.commit()
             .await
             .map_err(|_| GatewayError::StoreUnavailable)?;
@@ -3825,7 +3861,8 @@ impl AdminProviderConfigStore for PostgresStore {
                 credential_header_value_format,
                 foundry,
                 created_at,
-                updated_at
+                updated_at,
+                service_name
             "#,
         )
         .bind(provider_id)
@@ -4017,6 +4054,7 @@ impl PostgresStore {
     async fn active_provider_config(
         &self,
         provider: Provider,
+        include_service_connections: bool,
     ) -> GatewayResult<Option<ProviderRuntimeConfig>> {
         let row = sqlx::query(
             r#"
@@ -4029,11 +4067,13 @@ impl PostgresStore {
             FROM provider_configs
             WHERE provider = $1
               AND enabled
-            ORDER BY updated_at DESC
+              AND ($2 OR service_name IS NULL)
+            ORDER BY service_name IS NOT NULL, updated_at DESC
             LIMIT 1
             "#,
         )
         .bind(provider.as_str())
+        .bind(include_service_connections)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| GatewayError::StoreUnavailable)?;
@@ -4071,7 +4111,11 @@ impl ProviderConfigLookup for PostgresStore {
     }
 
     async fn active_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
-        self.active_provider_config(Provider::LiteLlm).await
+        self.active_provider_config(Provider::LiteLlm, true).await
+    }
+
+    async fn active_legacy_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        self.active_provider_config(Provider::LiteLlm, false).await
     }
 
     async fn active_native_config(
@@ -4080,7 +4124,7 @@ impl ProviderConfigLookup for PostgresStore {
     ) -> GatewayResult<Option<ProviderRuntimeConfig>> {
         match provider {
             Provider::OpenAiCompatible | Provider::Anthropic => {
-                self.active_provider_config(provider).await
+                self.active_provider_config(provider, false).await
             }
             _ => Ok(None),
         }
@@ -4428,7 +4472,7 @@ impl AdminServiceStore for PostgresStore {
     }
 
     async fn list_services(&self) -> GatewayResult<Vec<ServiceResponse>> {
-        sqlx::query("SELECT * FROM service_registrations ORDER BY name ASC")
+        sqlx::query("SELECT * FROM effective_service_registrations ORDER BY name ASC")
             .fetch_all(&self.pool)
             .await
             .map(|rows| {
@@ -4462,6 +4506,11 @@ impl AdminServiceStore for PostgresStore {
             .execute(&mut *tx)
             .await
             .map_err(|_| GatewayError::StoreUnavailable)?;
+        // Serialize route edits with provider registration before taking the transaction snapshot.
+        sqlx::query("LOCK TABLE service_registrations IN ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| GatewayError::StoreUnavailable)?;
         let Some(row) =
             sqlx::query("SELECT * FROM service_registrations WHERE name = $1 FOR UPDATE")
                 .bind(name)
@@ -4471,6 +4520,13 @@ impl AdminServiceStore for PostgresStore {
         else {
             return Ok(None);
         };
+        if row
+            .try_get::<Option<Uuid>, _>("provider_config_id")
+            .map_err(|_| GatewayError::StoreUnavailable)?
+            .is_some()
+        {
+            return Err(GatewayError::ProviderManagedService);
+        }
         let mut registration =
             service_registration_from_row(&row).map_err(|_| GatewayError::StoreUnavailable)?;
         let before = registration.clone();
@@ -4670,12 +4726,23 @@ impl AdminServiceStore for PostgresStore {
 
     async fn delete_service(&self, name: &str) -> GatewayResult<bool> {
         gateway_core::validate_service_name(name)?;
-        sqlx::query("DELETE FROM service_registrations WHERE name = $1")
-            .bind(name)
-            .execute(&self.pool)
-            .await
-            .map(|result| result.rows_affected() > 0)
-            .map_err(|_| GatewayError::StoreUnavailable)
+        let result = sqlx::query(
+            "DELETE FROM service_registrations WHERE name = $1 AND provider_config_id IS NULL",
+        )
+        .bind(name)
+        .execute(&self.pool)
+        .await
+        .map(|result| result.rows_affected() > 0)
+        .map_err(|_| GatewayError::StoreUnavailable)?;
+        if !result
+            && self
+                .get_service(name)
+                .await?
+                .is_some_and(|service| service.provider_config_id.is_some())
+        {
+            return Err(GatewayError::ProviderManagedService);
+        }
+        Ok(result)
     }
 
     async fn set_service_enabled(
@@ -4690,7 +4757,7 @@ impl AdminServiceStore for PostgresStore {
             SET enabled = $2,
                 disabled_at = CASE WHEN $2 THEN NULL ELSE COALESCE(disabled_at, now()) END,
                 updated_at = now()
-            WHERE name = $1
+            WHERE name = $1 AND provider_config_id IS NULL
             "#,
         )
         .bind(name)
@@ -4700,10 +4767,15 @@ impl AdminServiceStore for PostgresStore {
         .map_err(|_| GatewayError::StoreUnavailable)?
         .rows_affected();
 
-        if rows == 0 {
-            return Ok(None);
+        let service = self.get_service(name).await?;
+        if rows == 0
+            && service
+                .as_ref()
+                .is_some_and(|service| service.provider_config_id.is_some())
+        {
+            return Err(GatewayError::ProviderManagedService);
         }
-        self.get_service(name).await
+        Ok(service.filter(|_| rows > 0))
     }
 
     async fn import_studio_service(
@@ -4734,7 +4806,7 @@ impl AdminServiceStore for PostgresStore {
 impl ServiceRegistryLookup for PostgresStore {
     async fn service_registration(&self, name: &str) -> GatewayResult<Option<ServiceRegistration>> {
         gateway_core::validate_service_name(name)?;
-        sqlx::query("SELECT * FROM service_registrations WHERE name = $1")
+        sqlx::query("SELECT * FROM effective_service_registrations WHERE name = $1")
             .bind(name)
             .fetch_optional(&self.pool)
             .await
@@ -4755,7 +4827,7 @@ impl ServiceRouteLookup for PostgresStore {
         path: &str,
     ) -> GatewayResult<Option<ServiceRegistration>> {
         let rows =
-            sqlx::query("SELECT * FROM service_registrations ORDER BY length(route_pattern) DESC")
+            sqlx::query("SELECT * FROM effective_service_registrations ORDER BY provider_config_id IS NOT NULL DESC, length(route_pattern) DESC")
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|_| GatewayError::StoreUnavailable)?;
@@ -4767,10 +4839,11 @@ impl ServiceRouteLookup for PostgresStore {
             .map(|services| {
                 services.into_iter().find(|service| {
                     route_pattern_matches(&service.route_pattern, path)
-                        && service
-                            .allowed_methods
-                            .iter()
-                            .any(|allowed| allowed.eq_ignore_ascii_case(method.as_str()))
+                        && (service.provider_binding.is_some()
+                            || service
+                                .allowed_methods
+                                .iter()
+                                .any(|allowed| allowed.eq_ignore_ascii_case(method.as_str())))
                 })
             })
     }
@@ -5408,7 +5481,10 @@ impl ProviderIntelligenceStore for PostgresStore {
                     }
                     gateway_core::ProviderConfigKind::Anthropic => Provider::Anthropic,
                     gateway_core::ProviderConfigKind::InternalService
-                    | gateway_core::ProviderConfigKind::AzureFoundry => Provider::InternalService,
+                    | gateway_core::ProviderConfigKind::AzureFoundry
+                    | gateway_core::ProviderConfigKind::Vllm
+                    | gateway_core::ProviderConfigKind::Sglang
+                    | gateway_core::ProviderConfigKind::Ollama => Provider::InternalService,
                 },
                 base_url: row.try_get("base_url").ok(),
                 health_check_path: None,
@@ -6350,6 +6426,54 @@ fn project_response_from_row(row: sqlx::postgres::PgRow) -> GatewayResult<Projec
     })
 }
 
+async fn register_provider_service(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    provider_id: Uuid,
+    name: &str,
+) -> GatewayResult<()> {
+    let prefix = format!("/services/{name}");
+    let pattern = format!("{prefix}/*");
+    sqlx::query("LOCK TABLE service_registrations IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| GatewayError::StoreUnavailable)?;
+    let occupied: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM service_registrations WHERE name = $1 OR route_pattern = $2 OR starts_with(route_pattern, $2 || '/'))",
+    )
+    .bind(name)
+    .bind(&prefix)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| GatewayError::StoreUnavailable)?;
+    if occupied {
+        return Err(GatewayError::DuplicateService);
+    }
+
+    sqlx::query(
+        r#"
+        INSERT INTO service_registrations (name, route_pattern, allowed_methods, provider_config_id, access)
+        VALUES ($1, $2, ARRAY['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'], $3, $4)
+        "#,
+    )
+    .bind(name)
+    .bind(pattern)
+    .bind(provider_id)
+    .bind(Json(gateway_core::EndpointAccess {
+        websocket: Some(gateway_core::endpoint_access::WebSocketSettings::default()),
+        ..Default::default()
+    }))
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        if is_unique_violation(&error) {
+            GatewayError::DuplicateService
+        } else {
+            GatewayError::StoreUnavailable
+        }
+    })?;
+    Ok(())
+}
+
 fn provider_config_response_from_row(
     row: &sqlx::postgres::PgRow,
 ) -> GatewayResult<ProviderConfigResponse> {
@@ -6366,6 +6490,9 @@ fn provider_config_response_from_row(
         .try_get("credential_secret")
         .map_err(|_| GatewayError::StoreUnavailable)?;
     Ok(ProviderConfigResponse {
+        service_name: row
+            .try_get("service_name")
+            .map_err(|_| GatewayError::StoreUnavailable)?,
         foundry: row
             .try_get::<Option<Json<gateway_core::foundry::FoundryIdentity>>, _>("foundry")
             .map_err(|_| GatewayError::StoreUnavailable)?
@@ -6691,7 +6818,27 @@ fn service_registration_from_row(
     let endpoint_pricing_rules = row
         .try_get::<Json<Vec<ServiceEndpointPricingRule>>, _>("endpoint_pricing_rules")?
         .0;
+    let provider_binding = row
+        .try_get::<Option<Uuid>, _>("provider_config_id")?
+        .map(|id| -> Result<_, sqlx::Error> {
+            Ok(gateway_core::services::ServiceProviderBinding {
+                id,
+                kind: parse_provider_config_kind(&row.try_get::<String, _>("connection_kind")?)
+                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                credential_header_mode: parse_credential_header_mode(
+                    &row.try_get::<String, _>("credential_header_mode")?,
+                )
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                credential_header_name: row.try_get("credential_header_name")?,
+                credential_header_value_format: parse_credential_header_value_format(
+                    &row.try_get::<String, _>("credential_header_value_format")?,
+                )
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            })
+        })
+        .transpose()?;
     Ok(ServiceRegistration {
+        provider_binding,
         foundry: row
             .try_get::<Option<Json<gateway_core::foundry::FoundryBinding>>, _>("foundry")?
             .map(|v| v.0),

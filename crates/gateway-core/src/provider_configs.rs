@@ -16,9 +16,21 @@ pub enum ProviderConfigKind {
     #[serde(rename = "internal-service")]
     InternalService,
     AzureFoundry,
+    Vllm,
+    Sglang,
+    Ollama,
 }
 
 impl ProviderConfigKind {
+    pub fn default_service_name(self) -> Option<&'static str> {
+        match self {
+            Self::Vllm => Some("vllm"),
+            Self::Sglang => Some("sglang"),
+            Self::Ollama => Some("ollama"),
+            _ => None,
+        }
+    }
+
     pub fn is_native(self) -> bool {
         matches!(self, Self::OpenAiCompatible | Self::Anthropic)
     }
@@ -42,6 +54,7 @@ pub enum CredentialHeaderValueFormat {
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct ProviderConfigCreateRequest {
+    pub service_name: Option<String>,
     pub foundry: Option<crate::foundry::FoundryIdentity>,
     pub provider: ProviderConfigKind,
     pub name: String,
@@ -60,6 +73,7 @@ pub struct ProviderConfigCreateRequest {
 
 #[derive(Debug, Clone, Deserialize, Default, PartialEq)]
 pub struct ProviderConfigPatchRequest {
+    pub service_name: Option<String>,
     pub foundry: Option<crate::foundry::FoundryIdentity>,
     pub name: Option<String>,
     pub base_url: Option<String>,
@@ -72,6 +86,8 @@ pub struct ProviderConfigPatchRequest {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProviderConfigResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_name: Option<String>,
     pub foundry: Option<crate::foundry::FoundryIdentity>,
     pub id: Uuid,
     pub provider: ProviderConfigKind,
@@ -263,6 +279,9 @@ pub trait ProviderConfigLookup: Send + Sync {
         Ok(None)
     }
     async fn active_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>>;
+    async fn active_legacy_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        self.active_litellm_config().await
+    }
     async fn active_native_config(
         &self,
         _provider: Provider,
@@ -292,6 +311,10 @@ where
         (**self).active_litellm_config().await
     }
 
+    async fn active_legacy_litellm_config(&self) -> GatewayResult<Option<ProviderRuntimeConfig>> {
+        (**self).active_legacy_litellm_config().await
+    }
+
     async fn active_native_config(
         &self,
         provider: Provider,
@@ -311,6 +334,12 @@ where
 }
 
 impl ProviderConfigCreateRequest {
+    pub fn service_name(&self) -> Option<&str> {
+        self.service_name
+            .as_deref()
+            .or(self.provider.default_service_name())
+    }
+
     pub fn validate(&self) -> GatewayResult<()> {
         validate_foundry_config(
             self.provider,
@@ -322,6 +351,15 @@ impl ProviderConfigCreateRequest {
             && self.credential_header_mode != CredentialHeaderMode::AuthorizationBearer
         {
             return Err(GatewayError::InvalidFoundryConfiguration);
+        }
+        if let Some(name) = self.service_name() {
+            if self.provider.default_service_name().is_none()
+                && self.provider != ProviderConfigKind::LiteLlm
+            {
+                return Err(GatewayError::InvalidProviderConfigPayload);
+            }
+            crate::validate_service_name(name)?;
+            validate_service_provider_url(&self.base_url)?;
         }
         validate_name(&self.name)?;
         validate_base_url(&self.base_url)?;
@@ -341,6 +379,9 @@ impl ProviderConfigCreateRequest {
 
 impl ProviderConfigPatchRequest {
     pub fn validate(&self) -> GatewayResult<()> {
+        if let Some(name) = self.service_name.as_deref() {
+            crate::validate_service_name(name)?;
+        }
         if let Some(name) = self.name.as_deref() {
             validate_name(name)?;
         }
@@ -383,6 +424,9 @@ pub fn provider_config_kind_str(provider: ProviderConfigKind) -> &'static str {
         ProviderConfigKind::Anthropic => "anthropic",
         ProviderConfigKind::InternalService => "internal-service",
         ProviderConfigKind::AzureFoundry => "azure-foundry",
+        ProviderConfigKind::Vllm => "vllm",
+        ProviderConfigKind::Sglang => "sglang",
+        ProviderConfigKind::Ollama => "ollama",
     }
 }
 
@@ -393,6 +437,9 @@ pub fn parse_provider_config_kind(value: &str) -> GatewayResult<ProviderConfigKi
         "anthropic" => Ok(ProviderConfigKind::Anthropic),
         "internal-service" => Ok(ProviderConfigKind::InternalService),
         "azure-foundry" => Ok(ProviderConfigKind::AzureFoundry),
+        "vllm" => Ok(ProviderConfigKind::Vllm),
+        "sglang" => Ok(ProviderConfigKind::Sglang),
+        "ollama" => Ok(ProviderConfigKind::Ollama),
         _ => Err(GatewayError::InvalidProviderConfigPayload),
     }
 }
@@ -434,6 +481,20 @@ fn validate_name(name: &str) -> GatewayResult<()> {
     Ok(())
 }
 
+pub fn validate_service_provider_url(base_url: &str) -> GatewayResult<()> {
+    validate_base_url(base_url)?;
+    let url = url::Url::parse(base_url).map_err(|_| GatewayError::InvalidProviderConfigPayload)?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(GatewayError::InvalidProviderConfigPayload);
+    }
+    Ok(())
+}
+
 fn validate_base_url(base_url: &str) -> GatewayResult<()> {
     let url = url::Url::parse(base_url).map_err(|_| GatewayError::InvalidProviderConfigPayload)?;
     match url.scheme() {
@@ -444,7 +505,9 @@ fn validate_base_url(base_url: &str) -> GatewayResult<()> {
 
 fn validate_optional_secret(secret: Option<&str>) -> GatewayResult<()> {
     match secret {
-        Some(value) if value.trim().is_empty() => Err(GatewayError::InvalidProviderConfigPayload),
+        Some(value) if value.trim().is_empty() || HeaderValue::try_from(value).is_err() => {
+            Err(GatewayError::InvalidProviderConfigPayload)
+        }
         _ => Ok(()),
     }
 }
@@ -621,6 +684,7 @@ mod tests {
             "Azure token must use Authorization"
         );
         let response = ProviderConfigResponse {
+            service_name: None,
             id: Uuid::nil(),
             provider: request.provider,
             foundry: request.foundry,

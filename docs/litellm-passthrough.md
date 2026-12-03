@@ -8,6 +8,31 @@ internal LiteLLM credential selected by operator configuration.
 
 This page covers the `0.1.48` behavior. Governed forwarding validates complete request policy and admission before body forwarding; see [operations](operations.md) for budget rollout and recovery.
 
+## LiteLLM service routes
+
+The Admin provider drawer registers new LiteLLM connections at
+`/services/litellm/*` by default. Use a different service name for an
+additional connection. The admin API accepts `service_name` when creating a
+LiteLLM connection. Omitting it preserves the released API's legacy routing.
+An existing saved legacy connection can set `service_name` once using
+`PATCH /admin-ui/admin/providers/{id}`.
+
+Service routes require a Relayna virtual key with an explicit service grant.
+Gateway uses that provider's saved credential and header settings. Legacy
+virtual-key mappings, caller-key passthrough, and environment fallback are
+specific to legacy inference and wildcard routes. The service namespace
+forwards the deployment's available paths and methods without the legacy
+wildcard allowlist. Gateway still applies LiteLLM's `blocked_paths` and
+sensitive-path exposure settings to the upstream path. Disabled exposure
+denies the path, explicitly exposed paths still require a service grant, and
+operator-only paths also require verified Entra identity. Trusted-ingress
+exposure stays on legacy paths. Give access to management APIs only to keys
+that should have the authority of the configured upstream credential.
+
+OpenAI and Anthropic retain their canonical routes. For example,
+`/v1/responses` uses the first-party routing configuration and
+`/services/litellm/v1/responses` selects the saved LiteLLM service.
+
 ## Caller-key APIs with the dashboard disabled (0.1.40)
 
 In **Providers → Add provider → LiteLLM → Open LiteLLM routing**, select **Caller LiteLLM key**, disable UI exposure, and explicitly expose the admin API paths you need.

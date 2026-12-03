@@ -4,7 +4,11 @@ export function catalogCredentialState(row) {
     return { label: "Azure identity", tone: "neutral", configured: true };
   }
   if (row.credential_configured === true) return { label: "configured", tone: "good", configured: true };
-  if (row.credential_configured === false) return { label: "missing", tone: "bad", configured: false };
+  if (row.credential_configured === false) {
+    return row.service_name
+      ? { label: "none", tone: "neutral", configured: false }
+      : { label: "missing", tone: "bad", configured: false };
+  }
   return { label: "unknown", tone: "neutral", configured: null };
 }
 
