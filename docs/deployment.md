@@ -30,10 +30,10 @@ image; see the
    API, new task IDs use the `<registration>~<task-id>` format. Clients with
    existing unqualified IDs can continue using the service-scoped routes.
 
-Before rolling back, return clients to the routes and credentials supported by
-the previous version. Preserve the current database for recovery and use the
-pre-upgrade snapshot if the previous binary requires the earlier migration
-history. Plan for any writes made after the backup before restoring it.
+The v1.7.1 binary rejects the newer PostgreSQL migration history on startup.
+For rollback, return clients to the routes and credentials supported by v1.7.1
+and restore the pre-upgrade database snapshot. Preserve the upgraded database
+for recovery and account for writes made since the snapshot before restoring it.
 [Task API](relayna-task-services.md) · [Release validation](benchmarks/v1.8.0.md).
 
 ## Upgrade to 1.7.1
