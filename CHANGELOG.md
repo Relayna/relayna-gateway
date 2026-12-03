@@ -4,6 +4,45 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-03
+
+### Added
+
+- Configure OpenAI and Anthropic directly from Gateway Admin or run Gateway
+  with registered services and no LLM provider. LiteLLM is optional.
+- Register service routes automatically for vLLM, SGLang, Ollama, and LiteLLM.
+  Use **Provider access** to grant configured endpoints when creating a virtual
+  key. See [provider configuration](docs/admin-portal.md#4-create-the-provider-configuration).
+- Govern registered Relayna SDK task services with virtual key grants and
+  service-scoped usage. Submit and track tasks through `/v1/tasks`, retrieve
+  terminal results, and list or download artifacts. Inspect status, results,
+  and artifacts in Gateway Admin. See [Relayna task services](docs/relayna-task-services.md).
+- Report and export Gateway customer usage using `x-customer-id`. LiteLLM
+  customer cost reporting continues to use `x-litellm-customer-id`. See
+  [customer usage](docs/admin-portal.md#customer-usage).
+
+### Fixed
+
+- Share in-flight verification across concurrent requests with the same
+  operator token to reduce authentication overload during Admin navigation.
+- Ship the updated `libzstd1` package in the Debian 13 runtime image.
+- Replace the yanked `pin-project-lite` 0.2.17 with 0.2.19. See the
+  [upstream release notes](https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.19).
+
+### Compatibility
+
+- Gateway applies PostgreSQL migrations for task usage, saved provider
+  connections, customer attribution, and provider-managed services at startup.
+  Existing LiteLLM connections keep their legacy paths until an operator
+  explicitly moves them to service routes. See the
+  [upgrade guide](https://sarattha.github.io/relayna-gateway/deployment/#upgrade-to-180).
+
+### Release validation
+
+- Completed 226 audited native amd64 trials across 5, 10, 20, 40, 80, and
+  100 MiB JSON, with three resource-stable confirmations per size. See the
+  [benchmark results](https://sarattha.github.io/relayna-gateway/benchmarks/v1.8.0/).
+
 ## 1.7.1 - 2026-11-24
 
 ### Fixed

@@ -1,5 +1,23 @@
 # Releases
 
+## 1.8.0 Provider routing, task results, and customer usage
+
+Gateway can route directly to OpenAI and Anthropic. Adding vLLM, SGLang,
+Ollama, or LiteLLM in Gateway Admin registers a `/services/<name>/*` route.
+The virtual key **Provider access** picker grants access to configured
+deployments and first-party endpoints.
+
+`/v1/tasks` exposes submission, tracking, result retrieval, and artifact
+downloads for registered Relayna SDK task services. Open **Usage & cost →
+Task drilldown** to inspect a task or download an artifact. **Usage & cost →
+Customer usage** also reports Gateway requests tagged with `x-customer-id`,
+including deployments that run without LiteLLM.
+
+[Upgrade guide](deployment.md#upgrade-to-180) ·
+[Provider configuration](admin-portal.md#4-create-the-provider-configuration) ·
+[Task API and Admin inspection](relayna-task-services.md) ·
+[Release benchmark results](benchmarks/v1.8.0.md).
+
 ## 1.7.1 Optional endpoint Entra audience
 
 In **Require Entra** mode, a blank endpoint audience uses the Gateway audience
@@ -319,6 +337,14 @@ Local verification and CI/release checks use Rust `1.98.0`, pinned in
 together and run the verification stack when upgrading the compiler. This
 avoids changing the required lint baseline whenever the stable channel moves.
 
+GitHub CI checks formatting, Clippy, Rust unit and integration tests with
+PostgreSQL and Redis, doctests, and Admin UI tests and type checks. It uploads
+Rust LCOV and Admin UI coverage reports. The initial workspace Rust line
+coverage floor is 94%, and the Admin UI uses its existing 98% thresholds.
+Dependency and security checks include Cargo Audit,
+Cargo Deny, npm's production-dependency audit, Trivy's filesystem and runtime
+image scans, Gitleaks, and Semgrep.
+
 1. Update workspace crate versions.
 
 2. Update `CHANGELOG.md` with release notes.
@@ -349,30 +375,56 @@ avoids changing the required lint baseline whenever the stable channel moves.
    runs; they are not CI, PR or release gates.
    Results/documentation commits may follow an unchanged measured runtime.
 6. Merge the approved PR only after these gates pass.
-7. Create and push the tag at the merged release commit:
+7. Optionally run **Release** with `workflow_dispatch` on the candidate branch.
+   Use the workspace version or supply a matching tag such as `v1.8.0`. The
+   preview runs preflight and CI and saves the checked image and SBOM as a
+   workflow artifact.
+8. Create and push a stable `vMAJOR.MINOR.PATCH` tag at the merged release commit:
 
    ```bash
    git tag -a v1.5.0 -m "Release v1.5.0"
    git push origin v1.5.0
    ```
 
-The GitHub release workflow validates that the tag version, workspace package
-version, and matching `CHANGELOG.md` section agree before it builds or
-publishes anything. It then extracts release notes from the matching changelog
-section, publishes the Docker image to GitHub Container Registry, scans the
-image, generates an SBOM, signs the image digest with Cosign keyless signing,
-and attaches provenance.
+The release workflow verifies that the tag points to the default branch and
+matches the workspace version and changelog. The versioned benchmark page
+must link to the immutable evidence commit. The workflow checks the archived
+files against their SHA-256 manifest, validates the six native searches and
+their resource caps, and compares the measured runtime and harness inputs to
+the tagged source. It retrieves the pinned measured commit when a squash
+merge leaves it outside the release ancestry. Results and workflow
+documentation can follow the measured runtime commit.
 
-For `v1.5.0`, the workflow publishes:
+The release runs the same jobs as PR CI. The image job builds the production
+`linux/amd64` image with OCI source, revision, and version labels. It runs the
+compatibility test and vulnerability scan, generates the SPDX SBOM from the
+checked image, and archives both with SHA-256 checksums. The publish job
+verifies the archive, stages that image under a `build-<run>-<attempt>` tag in
+GHCR, and checks its config digest against the saved image. It signs the
+staged digest with Cosign, attaches GitHub provenance, and promotes it to the
+version tag. The newest tag in each minor series may also move the minor
+alias, and the newest stable release may move `latest`.
+
+If publication fails after staging, rerun the failed jobs to reuse the checked
+image archive. A version tag that already resolves to a different image digest
+blocks publication.
+
+The `v1.8.0` release would publish these tags in the Relayna organization:
 
 ```text
-ghcr.io/sarattha/relayna-gateway:1.5.0
-ghcr.io/sarattha/relayna-gateway:1.5
-ghcr.io/sarattha/relayna-gateway:latest
+ghcr.io/relayna/relayna-gateway:1.8.0
+ghcr.io/relayna/relayna-gateway:1.8
+ghcr.io/relayna/relayna-gateway:latest
 ```
+
+New GHCR packages start private. For anonymous pulls like Studio's, a package
+admin sets the Gateway package to **Public** after its first push. If the
+package already exists, verify that the Gateway repository has Actions access.
+[GitHub package visibility and workflow access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
 
 Release artifacts include `CHANGELOG.md` and an SPDX JSON SBOM named
 `relayna-gateway-<tag>.spdx.json`, alongside GitHub's automatic source archives.
+The GitHub release notes include the pull command with the signed image digest.
 Use the Git tag as the release title. Keep benchmark reports, supporting evidence
 and screenshots in documentation hosting, outside the release asset list.
 Verify image signatures with Cosign against the GHCR image digest published by

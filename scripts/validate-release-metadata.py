@@ -22,9 +22,18 @@ def workspace_version(cargo_toml: pathlib.Path) -> str:
     raise ValueError("missing [workspace.package] version in Cargo.toml")
 
 
-def changelog_has_version(changelog: pathlib.Path, version: str) -> bool:
+def release_notes(changelog: pathlib.Path, version: str) -> str | None:
     heading = re.compile(rf"^##\s+{re.escape(version)}\s+-")
-    return any(heading.match(line) for line in changelog.read_text().splitlines())
+    found = False
+    body = []
+    for line in changelog.read_text().splitlines():
+        if line.startswith("## "):
+            if found:
+                break
+            found = bool(heading.match(line))
+        elif found:
+            body.append(line)
+    return "\n".join(body).strip() if found else None
 
 
 def normalize_tag(tag: str) -> str:
@@ -43,6 +52,7 @@ def main() -> int:
         nargs="?",
         help="Release tag, for example v0.0.3. Omit to validate the current workspace version.",
     )
+    parser.add_argument("--notes", type=pathlib.Path, help="Write the matching changelog section to this file.")
     args = parser.parse_args()
 
     cargo_version = workspace_version(ROOT / "Cargo.toml")
@@ -54,9 +64,16 @@ def main() -> int:
         )
         return 1
 
-    if not changelog_has_version(ROOT / "CHANGELOG.md", version):
+    notes = release_notes(ROOT / "CHANGELOG.md", version)
+    if notes is None:
         print(f"CHANGELOG.md is missing a section for {version}", file=sys.stderr)
         return 1
+
+    if args.notes:
+        if not notes:
+            print(f"CHANGELOG.md has an empty section for {version}", file=sys.stderr)
+            return 1
+        args.notes.write_text(notes + "\n")
 
     print(f"release metadata validated for {version}")
     return 0

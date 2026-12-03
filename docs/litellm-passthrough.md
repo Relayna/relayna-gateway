@@ -6,7 +6,9 @@ ownership for governed traffic. Clients normally authenticate to Gateway with
 Relayna credentials. Gateway then strips client credentials and injects the
 internal LiteLLM credential selected by operator configuration.
 
-This page covers the `0.1.48` behavior. Governed forwarding validates complete request policy and admission before body forwarding; see [operations](operations.md) for budget rollout and recovery.
+Gateway evaluates request policy and admission before forwarding governed
+requests. See the [operations guide](operations.md) for budget rollout and
+recovery.
 
 ## LiteLLM service routes
 

@@ -2,7 +2,16 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
+    inputs:
+      release-image-version:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
 
 jobs:
   rust:
@@ -34,20 +43,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Detect Cargo workspace
-        id: cargo
-        run: |
-          if [ -f Cargo.toml ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Set up Rust
-        if: steps.cargo.outputs.present == 'true'
         uses: dtolnay/rust-toolchain@1.98.0
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
 
       - name: Set up Node.js for integration tests
         uses: actions/setup-node@v4
@@ -56,43 +55,66 @@ jobs:
           check-latest: true
 
       - name: Cache Cargo registry and build output
-        if: steps.cargo.outputs.present == 'true'
         uses: Swatinem/rust-cache@v2
 
       - name: Check Rust formatting
-        if: steps.cargo.outputs.present == 'true'
         run: cargo fmt --all --check
 
       - name: Run Clippy
-        if: steps.cargo.outputs.present == 'true'
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
-      - name: Run Rust tests
-        if: steps.cargo.outputs.present == 'true'
+      - name: Install Rust test and coverage tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest,cargo-llvm-cov@0.8.7
+
+      - name: Run Rust unit and integration tests with coverage
+        env:
+          # Instrumented Gateway processes contend for CPU on hosted runners.
+          # Keep integration tests within their real authentication deadlines.
+          NEXTEST_TEST_THREADS: "1"
         run: |
-          cargo test --workspace --all-features
+          mkdir -p target/rust-coverage
+          cargo llvm-cov nextest --workspace --all-features --locked \
+            --fail-under-lines 94 --lcov --output-path target/rust-coverage/lcov.info
+
+      - name: Upload Rust coverage
+        if: ${{ !cancelled() && (success() || hashFiles('target/rust-coverage/lcov.info') != '') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-coverage
+          path: target/rust-coverage/lcov.info
+          if-no-files-found: error
+
+      - name: Run doctests and vendored codec tests
+        run: |
+          cargo test --workspace --all-features --locked --doc
           cargo test --manifest-path vendor/pingora-header-serde/Cargo.toml
 
       - name: Build workspace
-        if: steps.cargo.outputs.present == 'true'
-        run: cargo build --workspace --all-features
-
-      - name: Skip Rust checks
-        if: steps.cargo.outputs.present != 'true'
-        run: echo "No Cargo.toml found yet; skipping Rust workspace checks."
+        run: cargo build --workspace --all-features --locked
 
   runtime-image:
     name: runtime image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read the checked-out source revision
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - name: Build production runtime
         uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/amd64
           load: true
+          provenance: false
           tags: relayna-gateway:ci
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.commit }}
+            ${{ inputs.release-image-version && format('org.opencontainers.image.version={0}', inputs.release-image-version) || '' }}
           cache-from: type=gha,scope=runtime-image
           cache-to: type=gha,mode=max,scope=runtime-image
       - name: Verify runtime compatibility
@@ -109,12 +131,43 @@ jobs:
           exit-code: "1"
           ignore-unfixed: false
 
+      - name: Install Syft
+        if: inputs.release-image-version
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Save the checked image and its SPDX SBOM
+        if: inputs.release-image-version
+        env:
+          RELEASE_VERSION: ${{ inputs.release-image-version }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/checked-image"
+          cd "$RUNNER_TEMP/checked-image"
+          printf '%s\n' "$SOURCE_COMMIT" > source-sha.txt
+          version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' relayna-gateway:ci)"
+          test "$version" = "$RELEASE_VERSION"
+          sbom="relayna-gateway-v$RELEASE_VERSION.spdx.json"
+          syft docker:relayna-gateway:ci --output "spdx-json=$sbom"
+          docker image save --output image.tar relayna-gateway:ci
+          config_path="$(tar -xOf image.tar manifest.json | jq -er '.[] | select(.RepoTags | index("relayna-gateway:ci")) | .Config')"
+          config_hash="$(tar -xOf image.tar -- "$config_path" | sha256sum)"
+          printf 'sha256:%s\n' "${config_hash%% *}" > config-digest.txt
+          sha256sum image.tar config-digest.txt source-sha.txt "$sbom" > SHA256SUMS
+
+      - name: Upload the checked image and its SPDX SBOM
+        if: inputs.release-image-version
+        uses: actions/upload-artifact@v4
+        with:
+          name: checked-release-image
+          path: ${{ runner.temp }}/checked-image/
+          compression-level: 1
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   security:
     name: security
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -124,11 +177,10 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@1.98.0
 
-      - name: Set up Node.js for integration tests
+      - name: Set up Node.js for the dependency audit
         uses: actions/setup-node@v4
         with:
           node-version: "^24.22.1"
-          check-latest: true
 
       - name: Cache Cargo registry and build output
         uses: Swatinem/rust-cache@v2
@@ -138,9 +190,6 @@ jobs:
           cargo install cargo-audit --locked
           cargo install cargo-deny --locked
           cargo install cargo-machete --locked
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@nextest
 
       - name: Audit Rust advisories
         # webpki-roots 0.26.11 only reexports 1.x; the next step bans unpatched root data.
@@ -152,17 +201,18 @@ jobs:
       - name: Check unused Rust dependencies
         run: cargo machete
 
-      - name: Run nextest
-        run: cargo nextest run --workspace --all-features
+      - name: Audit Admin UI production dependencies
+        run: npm audit --package-lock-only --omit=dev --audit-level=high
 
       - name: Scan repository filesystem with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
+          scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: "1"
-          ignore-unfixed: true
+          ignore-unfixed: false
 
       - name: Detect committed secrets
         run: |
@@ -208,6 +258,14 @@ jobs:
           npm test
           npm run typecheck:admin-ui
           npm run test:react:coverage
+
+      - name: Upload Admin UI coverage
+        if: ${{ !cancelled() && (success() || hashFiles('target/admin-ui-coverage/coverage-summary.json') != '') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-ui-coverage
+          path: target/admin-ui-coverage/
+          if-no-files-found: error
 
   benchmark-cli:
     name: benchmark CLI
@@ -284,6 +342,9 @@ jobs:
 
       - name: Validate release metadata
         run: python3 scripts/validate-release-metadata.py
+
+      - name: Test release validation
+        run: python3 -B -m unittest discover -s tests/release -p 'test_*.py'
 
   docs:
     name: docs
