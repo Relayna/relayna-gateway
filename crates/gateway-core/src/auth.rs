@@ -21,7 +21,7 @@ mod verification_cache;
 mod verification_flight;
 use verification_cache::CredentialKind;
 
-const RELAYNA_KEY_PREFIX: &str = "rk_live_";
+pub(crate) const RELAYNA_KEY_PREFIX: &str = "rk_live_";
 const LOOKUP_PREFIX_LEN: usize = 16;
 // Argon2 is CPU/memory intensive. Share this bound across both Gateway
 // runtimes, independently of the number of outstanding authentication futures.

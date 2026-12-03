@@ -612,7 +612,8 @@ Service `cost_mode: passthrough` means reading upstream cost and is separate fro
 LiteLLM passthrough routing; it does not receive this unmetered label.
 
 For managed requests using a mapped LiteLLM credential, **Usage & cost** can also
-show LiteLLM costs per recorded customer ID. Select a virtual key, then load the
+show LiteLLM costs per recorded customer ID. Select a virtual key, choose the
+LiteLLM customer usage source, then load the
 **LiteLLM customer costs** table for explicit UTC days. This reads the mapped
 key's daily activity from LiteLLM and includes any other traffic using that
 credential. See [customer usage and costs](litellm-customer-usage.md)

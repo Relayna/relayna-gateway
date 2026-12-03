@@ -36,7 +36,8 @@ function harness(respond) {
     const handleAsync=fn=>fn, organizeView=()=>{}, syncUsageExportControls=()=>{};
     const showContentDrawer=(title,markup)=>{const drawer=document.createElement('div');drawer.dataset.chartData='true';drawer.innerHTML=title+markup;document.body.appendChild(drawer);};
     const applyUsageFilters=()=>{}, loadTaskUsage=()=>{}, openUsageTaskDetail=()=>{}, usageExportAction=()=>{}, showLiteLlmSpend=()=>{}, openDebugRequest=()=>{};
-    const mountLiteLlmCustomerSpend=(host,props)=>{ host.textContent='LiteLLM customer costs'; host.dataset.keyId=props.keyId; host.dataset.from=props.from||''; host.dataset.to=props.to||''; return ()=>{ host.dataset.disposed='true'; }; };
+    const downloadCustomerUsageExport=()=>{}, copyCustomerUsageExport=()=>{};
+    const mountCustomerUsage=(host,props)=>{ host.textContent='Customer usage'; host.dataset.projectId=props.projectId||''; host.dataset.keyId=props.keyId||''; host.dataset.from=props.from||''; host.dataset.to=props.to||''; return ()=>{ host.dataset.disposed='true'; }; };
     const usageEventsTable=rows=>'<div data-events>'+rows.map(row=>row.request_id).join(',')+'</div>';
     const usageBreakdownTable=rows=>JSON.stringify(rows), usageTimeseriesTable=usageBreakdownTable, usageServiceTimeseriesTable=usageBreakdownTable;
     const usageProjectKeyServiceHierarchy=usageBreakdownTable, unusedKeysTable=usageBreakdownTable;
@@ -201,7 +202,8 @@ console.log('ok - chart failures preserve Usage results, bounded chart retries r
   assert.equal(h.document.querySelector('[name=key_id]').value,'saved-key');
   assert.equal(h.ui.usageQueryFromForm().get('key_id'),'saved-key');
   assert.equal(h.ui.usageQueryFromForm().has('from'),false);
-  const customerPanel = h.document.querySelector('[data-usage-litellm-customers]');
+  const customerPanel = h.document.querySelector('[data-usage-customers]');
+  assert.equal(customerPanel.dataset.projectId, 'saved-project');
   assert.equal(customerPanel.dataset.keyId, 'saved-key');
   assert.equal(customerPanel.dataset.from, '');
   [...h.document.querySelectorAll('.result-tabs button')].find(button => button.textContent === 'Recent requests').click();
@@ -216,13 +218,13 @@ console.log('ok - explicit all time and saved project/key filters survive progre
 {
   const h = harness(path => path.includes('/summary?') ? {request_count:0} : {rows:[],has_more:false});
   await h.ui.usage();
-  assert.equal(h.document.querySelector('[data-usage-litellm-customers]'), null);
-  assert.match(h.document.querySelector('#usage-results').textContent, /Select a virtual key/);
+  assert.equal(h.document.querySelector('[data-usage-customers]').dataset.keyId, '');
+  assert.match(h.document.querySelector('#usage-results').textContent, /Customer usage/);
   const key = h.document.querySelector('#usage-form [name=key_id]');
   key.add(new h.dom.window.Option('Mapped key', 'mapped-key'));
   key.value = 'mapped-key';
   await h.ui.loadUsage();
-  const customerPanel = h.document.querySelector('[data-usage-litellm-customers]');
+  const customerPanel = h.document.querySelector('[data-usage-customers]');
   assert.equal(customerPanel.dataset.keyId, 'mapped-key');
   const query = new URL(h.calls.findLast(call => call.path.includes('/summary?')).path, 'http://test').searchParams;
   assert.equal(customerPanel.dataset.from, query.get('from'));
@@ -230,7 +232,7 @@ console.log('ok - explicit all time and saved project/key filters survive progre
   key.value = '';
   await h.ui.loadUsage();
   assert.equal(customerPanel.dataset.disposed, 'true');
-  assert.equal(h.document.querySelector('[data-usage-litellm-customers]'), null);
+  assert.equal(h.document.querySelector('[data-usage-customers]').dataset.keyId, '');
   h.dom.window.close();
 }
 console.log('ok - mapped-key customer panel follows applied key and dates and disposes before filters change');
@@ -348,8 +350,8 @@ console.log('ok - All rows export pipes response chunks to disk without accumula
     return {ok:true,body:new ReadableStream({start(controller) {controller.enqueue(new TextEncoder().encode('header\n'));controller.enqueue(new TextEncoder().encode('customer\n'));controller.close();}})};
   };
   const dates = {start_date:'2026-11-01',end_date:'2026-11-13'};
-  const download = new Function('window','viewController','fetch','usageExportHeaders', `${extract('customerUsageExportPath')}\n${extract('downloadCustomerUsageExport')}; return downloadCustomerUsageExport;`)(window,viewController,fetch,()=>({authorization:'synthetic-fixture'}));
-  await download('mapped-key',dates,new AbortController().signal);
+  const download = new Function('window','viewController','fetch','usageExportHeaders', `${extract('downloadCustomerUsageExport')}; return downloadCustomerUsageExport;`)(window,viewController,fetch,()=>({authorization:'synthetic-fixture'}));
+  await download('/admin-ui/admin/keys/mapped-key/litellm-customer-spend/export.csv?'+new URLSearchParams(dates),dates,new AbortController().signal);
   assert.equal(request.path,'/admin-ui/admin/keys/mapped-key/litellm-customer-spend/export.csv?start_date=2026-11-01&end_date=2026-11-13');
   assert.equal(request.options.headers.authorization,'synthetic-fixture');
   assert.equal(chunks.length,2);
@@ -372,8 +374,8 @@ console.log('ok - all-customer export streams chunks directly to disk with prote
         if(reason==='upstream')controller.error(new Error('synthetic interrupted stream'));
       }})};
     };
-    const download = new Function('window','viewController','fetch','usageExportHeaders', `${extract('customerUsageExportPath')}\n${extract('downloadCustomerUsageExport')}; return downloadCustomerUsageExport;`)(window,viewController,fetch,()=>({}));
-    const finished = download('key',{start_date:'2026-11-01',end_date:'2026-11-13'},caller.signal);
+    const download = new Function('window','viewController','fetch','usageExportHeaders', `${extract('downloadCustomerUsageExport')}; return downloadCustomerUsageExport;`)(window,viewController,fetch,()=>({}));
+    const finished = download('/admin-ui/admin/usage/customers/export.csv',{start_date:'2026-11-01',end_date:'2026-11-13'},caller.signal);
     const rejected = assert.rejects(finished);
     await tick();
     if(reason==='navigation')viewController.abort();
@@ -388,8 +390,8 @@ console.log('ok - interrupted, cancelled and navigated-away customer exports abo
 
 {
   let copied;
-  const copy = new Function('location','navigator', `${extract('customerUsageExportPath')}\n${extract('copyCustomerUsageExport')}; return copyCustomerUsageExport;`)({origin:'http://localhost:18472'},{clipboard:{writeText:async text=>{copied=text;}}});
-  await copy('key',{start_date:'2026-11-01',end_date:'2026-11-13'});
+  const copy = new Function('location','navigator', `${extract('copyCustomerUsageExport')}; return copyCustomerUsageExport;`)({origin:'http://localhost:18472'},{clipboard:{writeText:async text=>{copied=text;}}});
+  await copy('/admin-ui/admin/keys/key/litellm-customer-spend/export.csv?start_date=2026-11-01&end_date=2026-11-13');
   assert.match(copied,/curl --fail --show-error/);
   assert.match(copied,/\$GATEWAY_OPERATOR_TOKEN/);
   assert.doesNotMatch(copied,/customer_id=|page=/);

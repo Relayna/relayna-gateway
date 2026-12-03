@@ -40,6 +40,10 @@ flowchart LR
    header derived from the selected upstream.
 8. A usage event is written for success and failure paths with request, project, route, provider, latency, status, token, and cost fields when available.
 
+Authenticated clients can tag Gateway usage with `x-customer-id`. Gateway
+records the tag alongside the usage row's project and virtual key and consumes
+it before forwarding. LiteLLM's customer tag remains `x-litellm-customer-id`.
+
 Before routing or store access, both HTTP listeners share an admission limit of
 64 active requests per process. At most 128 additional requests may wait, FIFO,
 for up to 250 ms. The source limiter runs before joining this queue; queued

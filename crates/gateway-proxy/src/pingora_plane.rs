@@ -592,6 +592,7 @@ pub struct PingoraContext {
     route: Option<Route>,
     route_match: Option<RouteMatch>,
     key: Option<AuthenticatedKey>,
+    customer_id: Option<String>,
     entra_identity: Option<EntraIdentityContext>,
     relayna_key_header: String,
     request_content_type: Option<String>,
@@ -699,6 +700,7 @@ where
             route: None,
             route_match: None,
             key: None,
+            customer_id: None,
             entra_identity: None,
             relayna_key_header: self.config.relayna_key_header().to_owned(),
             request_content_type: None,
@@ -1501,6 +1503,14 @@ where
         };
         match key_result {
             Ok(key) => {
+                match request_customer_id(&req.headers, &ctx.relayna_key_header) {
+                    Ok(customer_id) => ctx.customer_id = customer_id,
+                    Err(error) => {
+                        ctx.key = Some(key);
+                        respond_error(session, error, ctx).await?;
+                        return Ok(true);
+                    }
+                }
                 if governed_batch_lifecycle_denied(&req.method, req.uri.path()) {
                     ctx.key = Some(key);
                     respond_error(session, GatewayError::PolicyDenied, ctx).await?;
@@ -3313,6 +3323,7 @@ where
                 latency_ms,
                 ctx.budget_reserved_at.unwrap_or_else(Utc::now),
             )
+            .with_customer_id(ctx.customer_id.clone())
             .with_provider(provider)
             .with_usage_tokens(input_tokens, output_tokens, total_tokens)
             .with_estimated_cost_usd(estimated_cost_usd)
@@ -4069,6 +4080,7 @@ where
             latency_ms,
             now,
         )
+        .with_customer_id(ctx.customer_id.clone())
         .with_provider(provider)
         .with_estimated_cost_usd(estimated_cost_usd)
         .with_cost_metadata(
@@ -4203,12 +4215,34 @@ fn require_unverified_bearer(authorization: Option<&str>) -> GatewayResult<()> {
     Ok(())
 }
 
+fn request_customer_id(
+    headers: &http::HeaderMap,
+    relayna_key_header: &str,
+) -> GatewayResult<Option<String>> {
+    use gateway_core::usage::{valid_customer_id, CUSTOMER_ID_HEADER};
+
+    if relayna_key_header.eq_ignore_ascii_case(CUSTOMER_ID_HEADER) {
+        return Ok(None);
+    }
+    let mut values = headers.get_all(CUSTOMER_ID_HEADER).iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    value
+        .to_str()
+        .ok()
+        .filter(|value| valid_customer_id(value) && values.next().is_none())
+        .map(|value| Some(value.to_owned()))
+        .ok_or(GatewayError::InvalidCustomerId)
+}
+
 fn prepare_upstream_authority_and_credentials(
     upstream_request: &mut RequestHeader,
     upstream: &PingoraUpstreamConfig,
     relayna_key_header: Option<&str>,
 ) -> PingoraResult<()> {
     upstream_request.remove_header(ADMISSION_CONTEXT_HEADER);
+    upstream_request.remove_header(gateway_core::usage::CUSTOMER_ID_HEADER);
     upstream_request.remove_header("authorization");
     upstream_request.remove_header("host");
     upstream_request.remove_header("x-apigee-entra-identity");
@@ -5524,6 +5558,7 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         route: None,
         route_match: None,
         key: None,
+        customer_id: None,
         entra_identity: None,
         relayna_key_header: ENTRA_DEFAULT_RELAYNA_KEY_HEADER.to_owned(),
         request_content_type: None,
@@ -6647,6 +6682,37 @@ mod tests {
     }
 
     #[test]
+    fn customer_header_requires_one_opaque_id_and_preserves_credential_collisions() {
+        let mut headers = http::HeaderMap::new();
+        headers.insert("x-litellm-customer-id", "legacy-id".parse().unwrap());
+        assert_eq!(request_customer_id(&headers, "x-relayna-key"), Ok(None));
+        headers.insert("x-customer-id", "tenant.a:42".parse().unwrap());
+        assert_eq!(
+            request_customer_id(&headers, "x-relayna-key"),
+            Ok(Some("tenant.a:42".into()))
+        );
+        assert_eq!(request_customer_id(&headers, "X-Customer-Id"), Ok(None));
+        for invalid in [
+            "",
+            "tenant,other",
+            "tenant other",
+            "rk_live_fixture",
+            "op_live_fixture",
+        ] {
+            headers.insert("x-customer-id", invalid.parse().unwrap());
+            assert_eq!(
+                request_customer_id(&headers, "x-relayna-key"),
+                Err(GatewayError::InvalidCustomerId)
+            );
+        }
+        headers.insert("x-customer-id", "a".repeat(129).parse().unwrap());
+        assert_eq!(
+            request_customer_id(&headers, "x-relayna-key"),
+            Err(GatewayError::InvalidCustomerId)
+        );
+    }
+
+    #[test]
     fn upstream_header_preparation_replaces_downstream_host() {
         let upstream = PingoraUpstreamConfig::from_base_url(
             "http://document-upload-api-service.default.svc.cluster.local:8886",
@@ -6692,6 +6758,10 @@ mod tests {
         request
             .insert_header(ADMISSION_CONTEXT_HEADER, "caller-controlled-context")
             .unwrap();
+        request.insert_header("x-customer-id", "native-id").unwrap();
+        request
+            .insert_header("x-litellm-customer-id", "legacy-id")
+            .unwrap();
         prepare_upstream_authority_and_credentials(&mut request, &upstream, Some("x-relayna-key"))
             .expect("prepared upstream headers");
 
@@ -6710,6 +6780,8 @@ mod tests {
             Some("Bearer internal-service-key")
         );
         assert!(!request.headers.contains_key(ADMISSION_CONTEXT_HEADER));
+        assert!(!request.headers.contains_key("x-customer-id"));
+        assert_eq!(request.headers["x-litellm-customer-id"], "legacy-id");
         assert!(!request.headers.contains_key("x-relayna-key"));
         assert!(!request.headers.contains_key("proxy-authorization"));
         assert!(!request.headers.contains_key("cookie"));

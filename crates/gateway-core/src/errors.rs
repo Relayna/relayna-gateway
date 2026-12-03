@@ -148,6 +148,8 @@ pub enum GatewayError {
     MissingTaskOutput,
     #[error("usage query is invalid")]
     InvalidUsageQuery,
+    #[error("invalid customer ID")]
+    InvalidCustomerId,
     #[error("debug bundle was not found")]
     MissingDebugBundle,
     #[error("request was not found")]
@@ -244,6 +246,7 @@ impl GatewayError {
             | Self::InvalidServiceUpstream
             | Self::InvalidServiceOpenApi
             | Self::InvalidUsageQuery
+            | Self::InvalidCustomerId
             | Self::InvalidStudioConnectionPayload => StatusCode::BAD_REQUEST,
             Self::ServiceOpenApiChanged | Self::KeyProfileProjectConflict => StatusCode::CONFLICT,
             Self::StudioUnavailable => StatusCode::BAD_GATEWAY,
@@ -325,6 +328,7 @@ impl GatewayError {
             Self::InvalidServiceOpenApi => "invalid_service_openapi",
             Self::ServiceOpenApiChanged => "service_openapi_changed",
             Self::InvalidUsageQuery => "invalid_usage_query",
+            Self::InvalidCustomerId => "invalid_customer_id",
             Self::InvalidTaskSubmission => "invalid_task_submission",
             Self::TaskResultPending => "task_result_pending",
             Self::MissingTaskOutput => "task_output_not_found",
@@ -415,6 +419,7 @@ impl GatewayError {
             Self::TaskResultPending => "The task has not reached a terminal state.",
             Self::MissingTaskOutput => "The task output was not found.",
             Self::InvalidUsageQuery => "Usage query is invalid.",
+            Self::InvalidCustomerId => "Send one x-customer-id header with an opaque ID of 1 to 128 characters. Start with an ASCII letter or digit and use only letters, digits, periods, underscores, colons, or hyphens. Credential prefixes are reserved.",
             Self::MissingDebugBundle => {
                 "No debug bundle was captured for this request. Try a proxy request that records debug traces."
             }

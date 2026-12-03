@@ -2070,12 +2070,14 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
                     "/v1/chat/completions" => {
                         assert_eq!(headers["authorization"], "Bearer native-openai");
                         assert!(!headers.contains_key("x-api-key"));
-                        return Json(json!({"native": "openai", "choices": []})).into_response();
+                        assert!(!headers.contains_key("x-customer-id"));
+                        return Json(json!({"native": "openai", "choices": [], "usage": {"total_tokens": 7}})).into_response();
                     }
                     "/v1/messages" => {
                         assert_eq!(headers["x-api-key"], "native-anthropic");
                         assert_eq!(headers["anthropic-version"], "2023-06-01");
                         assert!(!headers.contains_key("authorization"));
+                        assert!(!headers.contains_key("x-customer-id"));
                         return Json(json!({"native": "anthropic", "content": []})).into_response();
                     }
                     "/tasks" => {
@@ -2245,6 +2247,8 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
             .post(format!("{proxy}{path}"))
             .bearer_auth(key)
             .header("x-api-key", "client-supplied-key")
+            .header("x-customer-id", "tenant-a")
+            .header("x-litellm-customer-id", "separate-litellm-id")
             .json(&json!({"model": "test-model", "messages": [], "max_tokens": 12}))
             .send()
             .await
@@ -2252,6 +2256,38 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         assert_eq!(response.json::<Value>().await.unwrap()["native"], provider);
     }
+    let invalid = client
+        .post(format!("{proxy}/v1/chat/completions"))
+        .bearer_auth(key)
+        .header("x-customer-id", "tenant-a")
+        .header("x-customer-id", "tenant-b")
+        .json(&json!({"model": "test-model", "messages": []}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        invalid.json::<Value>().await.unwrap()["error"]["code"],
+        "invalid_customer_id"
+    );
+    time::timeout(Duration::from_secs(5), async {
+        loop {
+            let usage = sqlx::query_as::<_, (String, String, Option<i64>)>(
+                "SELECT provider, customer_id, total_tokens FROM usage_events WHERE project_id = $1 AND customer_id IS NOT NULL ORDER BY provider",
+            )
+            .bind(project.id)
+            .fetch_all(store.pool())
+            .await.unwrap();
+            if usage.len() >= 2 {
+                assert_eq!(usage, [
+                    ("anthropic".into(), "tenant-a".into(), None),
+                    ("openai-compatible".into(), "tenant-a".into(), Some(7)),
+                ]);
+                break;
+            }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("Gateway customer attribution persisted for native providers");
     store
         .set_provider_config_enabled(connections[0], false)
         .await
