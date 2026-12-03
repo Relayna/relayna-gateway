@@ -389,8 +389,9 @@ matches the workspace version and changelog. The versioned benchmark page
 must link to the immutable evidence commit. The workflow checks the archived
 files against their SHA-256 manifest, validates the six native searches and
 their resource caps, and compares the measured runtime and harness inputs to
-the tagged source. Results and workflow documentation can follow the measured
-runtime commit.
+the tagged source. It retrieves the pinned measured commit when a squash
+merge leaves it outside the release ancestry. Results and workflow
+documentation can follow the measured runtime commit.
 
 The release runs the same jobs as PR CI. The image job builds the production
 `linux/amd64` image, runs the compatibility test and vulnerability scan, and

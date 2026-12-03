@@ -51,7 +51,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
         }
 
     def link_archive(self, report=None, corrupt=False):
-        self.git("checkout", "-qb", "archive")
+        self.git("checkout", "--orphan", "archive")
+        self.git("rm", "-q", "-f", "--", "Dockerfile")
         files = {
             "gateway-1.8.0-audit.json": json.dumps(self.report() if report is None else report),
             "gateway-1.8.0-benchmarks.html": "report",
@@ -75,6 +76,15 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_validates_archive_and_accepts_follow_up_documentation(self):
         archive = self.link_archive()
         self.assertEqual(evidence.validate_evidence(self.root, "v1.8.0"), (archive, self.runtime))
+
+    def test_fetches_measured_source_after_a_squash_merge(self):
+        archive = self.link_archive()
+        self.git("checkout", "--orphan", "squashed")
+        self.commit("Squashed release")
+        checkout = self.root / "checkout"
+        self.git("clone", "-q", "--no-local", "--no-tags", "--single-branch", "--branch", "squashed", ".", str(checkout))
+        evidence.git(checkout, "fetch", "--no-tags", "origin", archive)
+        self.assertEqual(evidence.validate_evidence(checkout, "v1.8.0", fetch_source=True), (archive, self.runtime))
 
     def test_rejects_changed_runtime_inputs(self):
         self.link_archive()

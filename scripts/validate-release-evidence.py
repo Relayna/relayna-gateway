@@ -52,7 +52,7 @@ def validate_report(report: dict) -> str:
     return commit
 
 
-def validate_evidence(root: Path, tag: str) -> tuple[str, str]:
+def validate_evidence(root: Path, tag: str, fetch_source: bool = False) -> tuple[str, str]:
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("Expected a stable release tag such as v1.8.0.")
     page = root / "docs" / "benchmarks" / f"{tag}.md"
@@ -83,6 +83,11 @@ def validate_evidence(root: Path, tag: str) -> tuple[str, str]:
     if not required <= files:
         raise ValueError("Release benchmark archive is missing required reports or raw evidence.")
     runtime = validate_report(audit)
+    if fetch_source and subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{runtime}^{{commit}}"],
+        stderr=subprocess.DEVNULL,
+    ).returncode:
+        git(root, "fetch", "--no-tags", "origin", runtime)
     if git(root, "diff", "--name-only", runtime, "HEAD", "--", *MEASURED_PATHS).strip():
         raise ValueError(f"Runtime or benchmark inputs differ from measured commit {runtime}.")
     return archive, runtime
@@ -91,9 +96,10 @@ def validate_evidence(root: Path, tag: str) -> tuple[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
+    parser.add_argument("--fetch-source", action="store_true", help="Fetch the pinned source commit from origin if absent.")
     args = parser.parse_args()
     try:
-        archive, runtime = validate_evidence(ROOT, args.tag)
+        archive, runtime = validate_evidence(ROOT, args.tag, fetch_source=args.fetch_source)
     except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Release evidence validation failed: {error}", file=sys.stderr)
         return 1
