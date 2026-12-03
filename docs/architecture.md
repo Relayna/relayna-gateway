@@ -161,6 +161,9 @@ spans the entire provider operation. See [mixed-body operation and limits](opera
 
 LiteLLM is an optional upstream. Canonical OpenAI-compatible and
 Anthropic-compatible routes can use separately configured native credentials.
+An enabled saved native connection takes precedence for its supported routes,
+followed by the existing deployment configuration and route selection rules.
+Gateway reads the enabled saved connection when selecting the upstream.
 The proxy evaluates the selected provider against the effective policy and
 keeps the existing route enablement, limits, and request governance.
 Foundry uses the registered service and its configured identity.

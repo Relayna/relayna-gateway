@@ -51,7 +51,14 @@ Redis stores rate-limit and budget counters. Do not point local development at p
 PostgreSQL and Redis are required. Gateway can start with only task services,
 or with any combination of configured inference providers.
 
-For native OpenAI-compatible or Anthropic APIs:
+Open **Providers → Add provider** and choose **OpenAI** or **Anthropic**. Save
+its origin and API key. Gateway uses the enabled
+saved connection for supported routes and picks up changes without a restart.
+Only one saved connection per native provider kind can be enabled at a time.
+OpenAI-compatible requests use Bearer authentication, and Anthropic requests
+use `x-api-key`. Both upstream origins omit the API path.
+
+To supply native connections through deployment configuration:
 
 ```bash
 export DIRECT_OPENAI_BASE_URL="https://api.openai.com"
@@ -60,9 +67,10 @@ export DIRECT_ANTHROPIC_BASE_URL="https://api.anthropic.com"
 export DIRECT_ANTHROPIC_SERVICE_KEY="<Anthropic API key>"
 ```
 
-Supply the URL and credential for each provider you use. Native OpenAI
-handles Chat Completions, Responses, embeddings, and audio transcription
-when LiteLLM environment configuration is absent. Set
+Supply the URL and credential for each provider you use. An enabled saved
+connection takes precedence over its deployment counterpart. Native OpenAI
+supports Chat Completions, Responses, embeddings, and audio transcription
+where enabled. Without a saved OpenAI-compatible connection, set
 `GATEWAY_PREFER_DIRECT_OPENAI=true` to select it for those routes if both
 upstreams have environment configuration. Native Anthropic handles the
 Anthropic-compatible routes when its URL and key are configured. Grant

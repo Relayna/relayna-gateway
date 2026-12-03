@@ -211,6 +211,52 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     assert_eq!(status, StatusCode::OK);
     let (status, value) = call(app.clone(), Method::GET, "/admin-ui/readyz", None, None).await;
     expect_success(status, &value, "readiness");
+    let mut native_ids = Vec::new();
+    for kind in ["openai-compatible", "anthropic"] {
+        let (status, saved) = call(
+            app.clone(),
+            Method::POST,
+            "/admin-ui/admin/providers",
+            Some(&token),
+            Some(json!({
+                "provider": kind,
+                "name": format!("native-{kind}-{suffix}"),
+                "base_url": mock_url,
+                "credential": "synthetic-native-fixture",
+            })),
+        )
+        .await;
+        expect_success(status, &saved, "save native provider");
+        assert_eq!(saved["provider"], kind);
+        assert_eq!(saved["credential_configured"], true);
+        assert!(!saved.to_string().contains("synthetic-native-fixture"));
+        native_ids.push(saved["id"].as_str().unwrap().to_owned());
+    }
+    let (status, inventory) = call(
+        app.clone(),
+        Method::GET,
+        "/admin-ui/admin/provider-routes",
+        Some(&token),
+        None,
+    )
+    .await;
+    expect_success(status, &inventory, "load saved native routes");
+    assert_eq!(
+        inventory["upstreams"]["/v1/chat/completions"],
+        "openai-compatible"
+    );
+    assert_eq!(inventory["upstreams"]["/v1/messages"], "anthropic");
+    for id in native_ids {
+        let (status, deleted) = call(
+            app.clone(),
+            Method::DELETE,
+            &format!("/admin-ui/admin/providers/{id}"),
+            Some(&token),
+            None,
+        )
+        .await;
+        expect_success(status, &deleted, "clean up native provider");
+    }
     for path in [
         "/admin-ui/litellm-ui",
         "/admin-ui/litellm-ui/",

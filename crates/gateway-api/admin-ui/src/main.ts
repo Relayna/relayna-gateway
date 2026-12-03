@@ -1,4 +1,4 @@
-import { mountProviderCreate } from "./react/provider-create";
+import { mountProviderCreate, providerName } from "./react/provider-create";
 import { mountFoundryCheck } from "./react/foundry-check";
 import { mountFoundryEditor } from "./react/foundry-editor";
 import { mountRouteConfiguration } from "./react/route-configuration";
@@ -11,7 +11,7 @@ import { keyLifecycle, reliability, fetchComplete } from "./monitoring";
 import { mountTraffic, trafficDuration } from "./traffic";
 import { mountHealthGatewayStatus, mountTrafficGatewayStatus } from "./gateway-status";
 import { chartColor, installChartTheme, mountMonitorChart, usageChartsShell, usageRanking, usageSummaryView, usageTrendConfigs } from "./monitoring-visuals";
-import { accessaRunPath, catalogCredentialState, catalogServiceTransport, projectCatalogInsights, providerCatalogInsights, serviceCatalogInsights, routeCatalogInsights } from "./catalog-visuals";
+import { accessaRunPath, catalogCredentialState, catalogServiceTransport, projectCatalogInsights, serviceCatalogInsights, routeCatalogInsights, groupProviderRoutes } from "./catalog-visuals";
 import { keyGovernanceSnapshot, guardrailGovernanceSnapshot, memberAccessSnapshot, managedIdentitySnapshot, auditSampleSnapshot, settingsGovernanceSnapshot } from "./governance-visuals";
 import { ownerCatalogInsights, ownerDashboardInsights, ownerUsageDistribution, ownerRequestProfile, ownerIncidentSeries, ownerIncidentDescription } from "./owner-visuals";
 import { installComponentGuidance } from "./design-system/guidance";
@@ -51,10 +51,6 @@ const state = {
   keys: [],
   projects: [],
   providers: [],
-  litellmCredentialMappings: [],
-  litellmPassthroughSettings: null,
-  openaiRoutes: [],
-  anthropicRoutes: [],
   services: [],
   guardrails: [],
   guardrailExecutions: [],
@@ -1667,73 +1663,124 @@ async function openFoundryEditor(kind, record, trigger) {
 
 async function providers() {
   const renderId = ++renderGeneration;
-  const loaded = await Promise.all([
-    api("/admin-ui/admin/providers"),
-    api("/admin-ui/admin/providers/litellm-credentials"),
-    api("/admin-ui/admin/providers/litellm-passthrough"),
-    api("/admin-ui/admin/keys"),
-    api("/admin-ui/admin/projects"),
-  ]);
+  const rows = await api("/admin-ui/admin/providers");
   if (renderId !== renderGeneration) return;
-  [state.providers, state.litellmCredentialMappings, state.litellmPassthroughSettings, state.keys, state.projects] = loaded;
-  if (renderId !== renderGeneration) return;
-  const insights = providerCatalogInsights(state.providers, state.litellmCredentialMappings, state.litellmPassthroughSettings);
-  content.innerHTML = `
-    <section class="page-insights" aria-label="Provider authentication coverage">
-      <div class="page-insights-grid">
-        ${insightStrip(insights.items, { label: "Credential routing" })}
-        ${distributionBars("Provider setup", insights.distribution, { caption: insights.caption, empty: "No provider connections registered." })}
+  state.providers = rows;
+  content.innerHTML = panel("Provider connections",
+    rows.length ? providerTable(rows) : emptyState("No saved providers. Choose Add provider to connect an upstream."),
+    rows.length ? `${rows.length} total` : "",
+  );
+  content.querySelectorAll("[data-provider-settings]").forEach((button) => {
+    button.addEventListener("click", handleAsync(() => {
+      const row = state.providers.find((item) => item.id === button.dataset.providerSettings);
+      if (row) return openProviderSettings(row, button);
+    }));
+  });
+  organizeView("providers");
+  const actions = document.querySelector("#page-actions");
+  const routesButton = document.createElement("button");
+  routesButton.type = "button";
+  routesButton.textContent = "Open Routes";
+  routesButton.addEventListener("click", () => navigateToView("routes"));
+  const addButton = document.createElement("button");
+  addButton.type = "button";
+  addButton.className = "primary";
+  addButton.textContent = "Add provider";
+  addButton.addEventListener("click", () => mountProviderCreate({
+    restoreFocus: addButton,
+    onSave: createProvider,
+    onOpenLiteLlmSettings: () => openLiteLlmSettings(addButton),
+  }));
+  actions.append(routesButton, addButton);
+}
+
+function openProviderSettings(row, trigger) {
+  const body = document.createElement("div");
+  const foundry = row.provider === "azure-foundry";
+  const litellm = row.provider === "litellm";
+  const inference = litellm || isNativeProvider(row.provider);
+  body.innerHTML = `
+    <section class="panel">
+      <div class="panel-heading"><h3>Connection</h3><span class="subtle">${esc(providerName(row.provider))}</span></div>
+      ${foundry ? `<p><code>${esc(row.base_url)}</code></p><div class="actions">
+        <button type="button" data-foundry-provider>Configure Azure identity</button>
+        <button type="button" data-foundry-check>Verify connection</button>
+      </div>` : providerAuthSettingsForm(row)}
+    </section>
+    <section class="panel">
+      <div class="panel-heading"><h3>Routing</h3></div>
+      <p class="field-hint">${litellm ? "Manage Gateway-wide LiteLLM passthrough and credential mappings, or edit canonical route settings." : inference ? "Review the inference routes for this upstream." : "Configure routes for this upstream through registered services."}</p>
+      <div class="actions">
+        ${litellm ? '<button type="button" data-open-litellm-settings>Open LiteLLM routing</button>' : ""}
+        <button type="button" data-open-provider-routes>${inference ? "Open Routes" : "Open Services"}</button>
       </div>
     </section>
     <section class="panel">
-      <div class="panel-heading"><h3>Provider configuration</h3><span class="subtle">${state.providers.length} total</span></div>
-      ${providerTable(state.providers)}
-    </section>
-    <section class="panel">
-      <div class="panel-heading"><h3>LiteLLM credential mappings</h3><span class="subtle">${state.litellmCredentialMappings.length} total</span></div>
-      ${litellmCredentialMappingTable(state.litellmCredentialMappings)}
-      <details class="catalog-disclosure"><summary><i class="ti ti-key" aria-hidden="true"></i> Create or replace a credential mapping</summary>
-      <form id="litellm-credential-form" class="form-grid">
-        <label>Scope<select name="scope" data-litellm-mapping-scope>${option("key", "key")}${option("project", "")}</select></label>
-        <label>Key<select name="key_target_id" data-litellm-key-target>${keyOptions()}</select></label>
-        <label>Project<select name="project_target_id" data-litellm-project-target>${projectOptions()}</select></label>
-        <label>LiteLLM virtual key<input name="credential" type="password" autocomplete="new-password" required></label>
-        <label class="check"><input name="enabled" type="checkbox" checked> Enabled</label>
-        <div class="form-actions"><button class="primary">Save mapping</button></div>
-      </form>
-      </details>
-    </section>
-    <section class="panel">
-      <div class="panel-heading"><h3>LiteLLM passthrough</h3><span class="subtle">single ingress mode</span></div>
-      <details class="catalog-disclosure"><summary><i class="ti ti-arrows-split" aria-hidden="true"></i> Configure wildcard ingress</summary>${litellmPassthroughForm(state.litellmPassthroughSettings)}</details>
-    </section>
-  `;
-  document.querySelectorAll("[data-foundry-provider]").forEach(button => button.addEventListener("click", handleAsync(() => openFoundryEditor("provider", state.providers.find(p => p.id === button.dataset.foundryProvider), button))));
-  document.querySelectorAll("[data-foundry-check]").forEach(button => button.addEventListener("click", () => {
-    const provider = state.providers.find(p => p.id === button.dataset.foundryCheck);
-    mountFoundryCheck({ name: provider.name, restoreFocus: button, onCheck: () => api(`/admin-ui/admin/providers/${provider.id}/verify-connection`, { method: "POST" }) });
+      <div class="panel-heading"><h3>Connection status</h3></div>
+      <div class="actions">
+        <button type="button" data-provider-action="${row.enabled ? "disable" : "enable"}" data-provider-id="${attr(row.id)}" aria-label="${row.enabled ? "Disable" : "Enable"} provider ${attr(row.name)}">${row.enabled ? "Disable" : "Enable"}</button>
+        <button type="button" class="danger" data-provider-action="delete" data-provider-id="${attr(row.id)}" aria-label="Delete provider ${attr(row.name)}">Delete</button>
+      </div>
+    </section>`;
+  const close = showContentDrawer(row.name, body, undefined, trigger);
+  body.querySelector("[data-foundry-provider]")?.addEventListener("click", handleAsync(() => {
+    close();
+    return openFoundryEditor("provider", row, trigger);
   }));
-  document.querySelector("#litellm-credential-form").addEventListener("submit", handleAsync(saveLiteLlmCredentialMapping));
-  document.querySelector("#litellm-passthrough-form").addEventListener("submit", handleAsync(saveLiteLlmPassthroughSettings));
-  document.querySelector("[data-litellm-mapping-scope]").addEventListener("change", updateLiteLlmMappingTargetVisibility);
-  updateLiteLlmMappingTargetVisibility();
-  document.querySelectorAll("[data-provider-action]").forEach((button) => {
-    button.addEventListener("click", handleAsync(providerAction));
+  body.querySelector("[data-foundry-check]")?.addEventListener("click", () => {
+    close();
+    mountFoundryCheck({ name: row.name, restoreFocus: trigger, onCheck: () => api(`/admin-ui/admin/providers/${encodeURIComponent(row.id)}/verify-connection`, { method: "POST" }) });
   });
-  document.querySelectorAll("[data-provider-config-form]").forEach((form) => {
-    form.addEventListener("submit", handleAsync(updateProviderAuthSettings));
+  body.querySelector("[data-open-provider-routes]").addEventListener("click", () => navigateToView(inference ? "routes" : "services"));
+  body.querySelector("[data-open-litellm-settings]")?.addEventListener("click", async () => {
+    if (hasDirtyForms() && !(await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits."))) return;
+    await openLiteLlmSettings(trigger);
   });
-  document.querySelectorAll("[data-litellm-mapping-action]").forEach((button) => {
-    button.addEventListener("click", handleAsync(liteLlmCredentialMappingAction));
-  });
-  organizeView("providers");
-  content.prepend(content.querySelector(".page-insights"));
-  const createButton = document.createElement("button");
-  createButton.type = "button";
-  createButton.className = "primary";
-  createButton.textContent = "Create provider";
-  createButton.addEventListener("click", () => mountProviderCreate({ restoreFocus: createButton, onSave: createProvider }));
-  document.querySelector("#page-actions").appendChild(createButton);
+  body.querySelector("[data-provider-config-form]")?.addEventListener("submit", handleAsync(updateProviderAuthSettings));
+  body.querySelectorAll("[data-provider-action]").forEach((button) => button.addEventListener("click", handleAsync(providerAction)));
+}
+
+async function openLiteLlmSettings(trigger) {
+  const body = document.createElement("div");
+  body.innerHTML = '<p role="status">Loading LiteLLM routing…</p>';
+  const controller = new AbortController();
+  showContentDrawer("LiteLLM routing", body, () => controller.abort(), trigger);
+  try {
+    const [settings, mappings, keys, projects] = await Promise.all([
+      "/admin-ui/admin/providers/litellm-passthrough",
+      "/admin-ui/admin/providers/litellm-credentials",
+      "/admin-ui/admin/keys",
+      "/admin-ui/admin/projects",
+    ].map((path) => api(path, { signal: controller.signal })));
+    if (controller.signal.aborted) return;
+    state.keys = keys;
+    state.projects = projects;
+    body.innerHTML = `
+      <p class="field-hint">These settings apply Gateway-wide to traffic routed through LiteLLM.</p>
+      <details class="catalog-disclosure" open>
+        <summary><i class="ti ti-arrows-split" aria-hidden="true"></i> Wildcard passthrough</summary>
+        ${litellmPassthroughForm(settings)}
+      </details>
+      <details class="catalog-disclosure">
+        <summary><i class="ti ti-key" aria-hidden="true"></i> Credential mappings</summary>
+        ${litellmCredentialMappingTable(mappings)}
+        <form id="litellm-credential-form" class="form-grid">
+          <label>Scope<select name="scope" data-litellm-mapping-scope>${option("key", "key")}${option("project", "")}</select></label>
+          <label>Key<select name="key_target_id" data-litellm-key-target>${keyOptions()}</select></label>
+          <label>Project<select name="project_target_id" data-litellm-project-target>${projectOptions()}</select></label>
+          <label>LiteLLM virtual key<input name="credential" type="password" autocomplete="new-password" required></label>
+          <label class="check"><input name="enabled" type="checkbox" checked> Enabled</label>
+          <div class="form-actions"><button class="primary">Save mapping</button></div>
+        </form>
+      </details>`;
+    body.querySelector("#litellm-credential-form").addEventListener("submit", handleAsync(saveLiteLlmCredentialMapping));
+    body.querySelector("#litellm-passthrough-form").addEventListener("submit", handleAsync(saveLiteLlmPassthroughSettings));
+    body.querySelector("[data-litellm-mapping-scope]").addEventListener("change", updateLiteLlmMappingTargetVisibility);
+    updateLiteLlmMappingTargetVisibility();
+    body.querySelectorAll("[data-litellm-mapping-action]").forEach((button) => button.addEventListener("click", handleAsync(liteLlmCredentialMappingAction)));
+  } catch (error) {
+    if (!controller.signal.aborted) body.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+  }
 }
 
 function litellmPassthroughForm(settings) {
@@ -1774,40 +1821,41 @@ function litellmPassthroughForm(settings) {
 
 function providerTable(rows) {
   return table(
-    ["Provider", "Endpoint", "State", "Credential", "Authentication", "Updated", "Actions"],
-    rows.map((row) => [
-      `<strong><i class="ti ti-cloud" aria-hidden="true"></i> ${esc(row.name)}</strong><div class="subtle">${esc(row.provider)}</div>`,
-      `<code>${esc(row.base_url)}</code>`,
-      badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
-      badge(catalogCredentialState(row).label, catalogCredentialState(row).tone),
-      row.provider === "litellm" ? `<details class="catalog-disclosure"><summary><i class="ti ti-shield-lock" aria-hidden="true"></i> Credential settings</summary>${providerAuthSettingsForm(row)}</details>` : providerAuthSettingsForm(row),
-      time(row.updated_at),
-      `<div class="actions">
-        <button data-provider-action="${row.enabled ? "disable" : "enable"}" data-provider-id="${attr(row.id)}" aria-label="${row.enabled ? "Disable" : "Enable"} provider ${attr(row.name)}">${row.enabled ? "Disable" : "Enable"}</button>
-        <button class="danger" data-provider-action="delete" data-provider-id="${attr(row.id)}" aria-label="Delete provider ${attr(row.name)}">Delete</button>
-      </div>`,
-    ]),
+    ["Connection", "Provider", "Endpoint", "State", "Credential", "Actions"],
+    rows.map((row) => {
+      const credential = catalogCredentialState(row);
+      return [
+        `<strong><i class="ti ti-cloud" aria-hidden="true"></i> ${esc(row.name)}</strong>`,
+        esc(providerName(row.provider)),
+        `<code>${esc(row.base_url)}</code>`,
+        badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
+        badge(credential.label, credential.tone),
+        `<button type="button" data-provider-settings="${attr(row.id)}" aria-label="Configure ${attr(row.name)}">Configure</button>`,
+      ];
+    }),
   );
 }
 
+function isNativeProvider(provider) {
+  return provider === "openai-compatible" || provider === "anthropic";
+}
+
 function providerAuthSettingsForm(row) {
-  if (row.provider === "azure-foundry") return `<div class="actions"><button type="button" data-foundry-provider="${attr(row.id)}">Configure Azure identity</button><button type="button" data-foundry-check="${attr(row.id)}">Verify connection</button></div>`;
-  if (row.provider !== "litellm") {
-    return '<span class="subtle">not applicable</span>';
-  }
-  return `<form class="inline-form" data-provider-config-form data-provider-id="${attr(row.id)}" aria-label="Authentication settings for provider ${attr(row.name)}">
-    <label>Credential mode<select name="credential_header_mode">
-      ${option("authorization_bearer", row.credential_header_mode || "authorization_bearer")}
-      ${option("custom_header", row.credential_header_mode || "")}
+  const native = isNativeProvider(row.provider);
+  return `<form class="form-grid" data-provider-config-form data-provider-id="${attr(row.id)}" aria-label="Connection settings for ${attr(row.name)}">
+    <label>Name<input name="name" value="${attr(row.name)}" required></label>
+    <label>Endpoint<input name="base_url" type="url" value="${attr(row.base_url)}" required></label>
+    ${native ? `<p class="field-hint wide-field">${row.provider === "anthropic" ? "Gateway sends the API key in the x-api-key header." : "Gateway sends the API key as an Authorization bearer."}</p>` : `<label>Credential mode<select name="credential_header_mode">
+      ${option("authorization_bearer", row.credential_header_mode || "authorization_bearer", "Authorization bearer")}
+      ${option("custom_header", row.credential_header_mode || "", "Custom header")}
     </select></label>
-    <label>Custom header<input name="credential_header_name" placeholder="x-litellm-api-key" value="${attr(row.credential_header_name || "")}"></label>
+    <label>Custom header<input name="credential_header_name" placeholder="x-api-key" value="${attr(row.credential_header_name || "")}"></label>
     <label>Header value<select name="credential_header_value_format">
-      ${option("raw", row.credential_header_value_format || "raw")}
-      ${option("bearer", row.credential_header_value_format || "")}
-    </select></label>
-    <label>Replace credential<input name="credential" type="password" autocomplete="new-password" placeholder="Leave blank to keep current credential"></label>
-    <button type="submit" aria-label="Update authentication for provider ${attr(row.name)}">Update</button>
-    <span class="subtle">x-litellm-key usually needs bearer.</span>
+      ${option("raw", row.credential_header_value_format || "raw", "Raw credential")}
+      ${option("bearer", row.credential_header_value_format || "", "Bearer credential")}
+    </select></label>`}
+    <label>${native ? "Replace API key" : "Replace credential"}<input name="credential" type="password" autocomplete="new-password" placeholder="Leave blank to keep current credential"></label>
+    <div class="form-actions"><button type="submit" class="primary">Save connection</button></div>
   </form>`;
 }
 
@@ -1841,17 +1889,21 @@ async function updateProviderAuthSettings(event) {
   const form = new FormData(formElement);
   const credentialHeaderMode = form.get("credential_header_mode");
   const body = {
-    credential_header_mode: credentialHeaderMode,
-    credential_header_name: credentialHeaderMode === "custom_header" ? nullableString(form.get("credential_header_name")) : null,
-    credential_header_value_format: form.get("credential_header_value_format"),
+    name: form.get("name"),
+    base_url: form.get("base_url"),
   };
+  if (credentialHeaderMode) {
+    body.credential_header_mode = credentialHeaderMode;
+    body.credential_header_name = credentialHeaderMode === "custom_header" ? nullableString(form.get("credential_header_name")) : null;
+    body.credential_header_value_format = form.get("credential_header_value_format");
+  }
   const credential = blankToUndefined(form.get("credential"));
   if (credential) body.credential = credential;
   await api(`/admin-ui/admin/providers/${providerId}`, {
     method: "PATCH",
     body: JSON.stringify(body),
   });
-  setNotice("Provider auth settings updated.", "success");
+  setNotice("Provider connection updated.", "success");
   await providers();
 }
 
@@ -1927,47 +1979,34 @@ function updateLiteLlmMappingTargetVisibility() {
 
 async function routes() {
   const renderId = ++renderGeneration;
-  const loaded = await Promise.all([
-    api("/admin-ui/admin/openai-routes"),
-    api("/admin-ui/admin/anthropic-routes"),
+  const [inventory, services, identities] = await Promise.all([
+    api("/admin-ui/admin/provider-routes"),
     api("/admin-ui/admin/services"),
     api("/admin-ui/admin/route-identities"),
   ]);
   if (renderId !== renderGeneration) return;
-  [state.openaiRoutes, state.anthropicRoutes, state.services, state.routeIdentities] = loaded;
-  if (renderId !== renderGeneration) return;
-  const insights = routeCatalogInsights(state.openaiRoutes, state.anthropicRoutes, state.services, state.routeIdentities);
+  state.services = services;
+  state.routeIdentities = identities;
+  const { groups, additionalIdentities } = groupProviderRoutes(inventory, identities);
+  const litellmConfigured = inventory.upstreams["/litellm/*"] === "litellm";
+  const visibleIdentities = identities.filter(row => inventory.upstreams[row.route] || additionalIdentities.includes(row));
+  const insights = routeCatalogInsights(groups, services, visibleIdentities);
   content.innerHTML = `
     <section class="page-insights" aria-label="Route configuration and precedence">
       <div class="page-insights-grid">
         ${insightStrip(insights.items, { label: "Routing configuration" })}
-        ${distributionBars("Canonical forwarding modes", insights.distribution, { caption: insights.caption, empty: "No canonical route settings loaded." })}
+        ${insights.distribution.length ? distributionBars("Forwarding modes", insights.distribution, { caption: insights.caption }) : ""}
       </div>
-      ${flowSummary("Route precedence", insights.steps, "Control-plane routes are reserved. LiteLLM fallback applies only when configured and allowed.")}
+      ${flowSummary("Route precedence", insights.steps, "Requests are matched in this order.")}
     </section>
-    <section class="panel"><div class="panel-heading"><h3>Additional endpoint identity</h3></div>
-      <p class="field-hint">Per-endpoint requirements. Registered services use their own saved identity settings.</p>
-      ${table(["Route", "Protocol", "Identity", "Actions"], state.routeIdentities.filter((row) => ![...state.openaiRoutes, ...state.anthropicRoutes].some((item) => item.route === row.route)).map((row) => [`<code>${esc(row.route)}</code>`, row.access?.websocket ? '<span class="badge">HTTP + WS</span><div class="subtle">Caller-owned LiteLLM keys only</div>' : '<span class="badge">HTTP</span>', endpointIdentityBadge(row.access), routeIdentityButton(row.route)]))}
-    </section>
-    <section class="panel">
-      <div class="panel-heading">
-        <h3>${routeFamilyLogo("openai")} OpenAI-compatible and rerank routes</h3>
-        <span class="subtle">${state.openaiRoutes.length} total</span>
-      </div>
-      ${providerRouteTable(state.openaiRoutes, "openai")}
-    </section>
-    <section class="panel">
-      <div class="panel-heading">
-        <h3>${routeFamilyLogo("anthropic")} Anthropic Claude routes</h3>
-        <span class="subtle">${state.anthropicRoutes.length} total</span>
-      </div>
-      ${providerRouteTable(state.anthropicRoutes, "anthropic")}
-    </section>
-    <section class="panel">
-      <div class="panel-heading"><h3>Registered service routes</h3><span class="subtle">${state.services.length} total</span></div>
-      ${serviceRouteTable(state.services)}
-    </section>
+    ${panel("Registered service routes", serviceRouteTable(services), `${services.length} total`)}
+    ${groups.length ? groups.map(group => providerRoutePanel(group, litellmConfigured)).join("") : panel("Provider routes", `
+      ${emptyState("Connect a provider to configure its inference routes.")}
+      <div class="actions"><button type="button" data-open-route-providers>Open Providers</button></div>`)}
+    ${additionalIdentities.length ? panel("Additional endpoint identity",
+      `<p class="field-hint">Per-endpoint requirements. Registered services use their own saved identity settings.</p>${routeIdentityTable(additionalIdentities)}`) : ""}
   `;
+  content.querySelector("[data-open-route-providers]")?.addEventListener("click", () => navigateToView("providers"));
   document.querySelectorAll("[data-openai-route-action]").forEach((button) => {
     button.addEventListener("click", handleAsync(openaiRouteAction));
   });
@@ -1988,45 +2027,62 @@ async function routes() {
   content.prepend(content.querySelector(".page-insights"));
 }
 
-function routeFamilyLogo(family) {
-  const label = family === "anthropic" ? "A" : "OA";
-  const title = family === "anthropic" ? "Anthropic" : "OpenAI";
-  return `<span class="route-logo ${family}" title="${title}" aria-label="${title}">${label}</span>`;
+function providerRoutePanel(group, litellmConfigured) {
+  const { provider, openai, anthropic, aliases } = group;
+  const shared = openai.length && anthropic.length;
+  return panel(`${providerName(provider)} routes`, `
+    ${openai.length ? `${shared ? "<h4>OpenAI-compatible and rerank</h4>" : ""}${providerRouteTable(openai, "openai", provider, litellmConfigured)}` : ""}
+    ${anthropic.length ? `${shared ? "<h4>Anthropic-compatible</h4>" : ""}${providerRouteTable(anthropic, "anthropic", provider)}` : ""}
+    ${aliases.length ? `<h4>Additional endpoints</h4>${routeIdentityTable(aliases)}` : ""}
+  `, `${openai.length + anthropic.length + aliases.length} total`);
 }
 
-function providerRouteTable(rows, family) {
+function routeIdentityTable(rows) {
+  return table(["Route", "Protocol", "Identity", "Actions"], rows.map(row => [
+    `<code>${esc(row.route)}</code>`,
+    row.access?.websocket ? '<span class="badge">HTTP + WS</span>' : '<span class="badge">HTTP</span>',
+    endpointIdentityBadge(row.access),
+    routeIdentityButton(row.route),
+  ]));
+}
+
+function providerRouteTable(rows, family, provider = "litellm", litellmConfigured = false) {
   const actionAttr = family === "anthropic" ? "data-anthropic-route-action" : "data-openai-route-action";
   const modeForm = family === "anthropic" ? anthropicRouteModeForm : openaiRouteModeForm;
+  const native = provider !== "litellm";
   return table(
     ["Route", "Protocol", "Identity", "State", "Configuration", "Updated", "Actions"],
-    rows.map((row) => [
-      `<strong><i class="ti ti-route" aria-hidden="true"></i> ${esc(row.route_id)}</strong><div class="subtle"><code>${esc(row.route)}</code></div>`,
-      row.route === "/v1/responses" && row.mode === "direct_litellm_passthrough" && state.routeIdentities.some((setting) => setting.route === row.route && setting.access?.websocket) ? '<span class="badge">HTTP + WS</span><div class="subtle">Caller-owned LiteLLM keys only</div>' : '<span class="badge">HTTP</span>',
-      routeIdentityControl(row.route),
-      row.inherits_wildcard ? badge("Uses wildcard settings") : badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
-      modeForm(row),
-      time(row.updated_at),
-      `<div class="actions">
-        <button ${actionAttr}="${row.enabled ? "disable" : "enable"}" data-route-id="${attr(row.route_id)}"${row.inherits_wildcard ? " data-inherits-wildcard" : ""} aria-label="${row.enabled ? "Disable" : "Enable"} route ${attr(row.route)}">${row.enabled ? "Disable" : "Enable"}</button>
-      </div>`,
-    ]),
+    rows.map((row) => {
+      const liteLlmSocket = row.route === "/v1/responses" && (!native || litellmConfigured);
+      return [
+        `<strong><i class="ti ti-route" aria-hidden="true"></i> ${esc(row.route_id)}</strong><div class="subtle"><code>${esc(row.route)}</code></div>`,
+        liteLlmSocket && row.mode === "direct_litellm_passthrough" && state.routeIdentities.some((setting) => setting.route === row.route && setting.access?.websocket) ? '<span class="badge">HTTP + WS</span><div class="subtle">WebSocket uses caller-owned LiteLLM keys</div>' : '<span class="badge">HTTP</span>',
+        routeIdentityControl(row.route),
+        row.inherits_wildcard && provider === "litellm" ? badge("Uses wildcard settings") : badge(row.enabled === true ? "enabled" : row.enabled === false ? "disabled" : "unknown", row.enabled === true ? "good" : row.enabled === false ? "bad" : "neutral"),
+        modeForm(row, native, liteLlmSocket),
+        time(row.updated_at),
+        `<div class="actions">
+          <button ${actionAttr}="${row.enabled ? "disable" : "enable"}" data-route-id="${attr(row.route_id)}"${row.inherits_wildcard ? " data-inherits-wildcard" : ""} aria-label="${row.enabled ? "Disable" : "Enable"} route ${attr(row.route)}">${row.enabled ? "Disable" : "Enable"}</button>
+        </div>`,
+      ];
+    }),
   );
 }
 
-function openaiRouteModeForm(row) {
-  return routeConfigForm(row, "data-openai-route-mode-form");
+function openaiRouteModeForm(row, native, liteLlmSocket) {
+  return routeConfigForm(row, "data-openai-route-mode-form", native, liteLlmSocket);
 }
 
-function anthropicRouteModeForm(row) {
-  return routeConfigForm(row, "data-anthropic-route-mode-form");
+function anthropicRouteModeForm(row, native) {
+  return routeConfigForm(row, "data-anthropic-route-mode-form", native);
 }
 
-function routeConfigForm(row, dataAttrName) {
-  return `<form class="inline-form route-config-form" ${dataAttrName} data-route-id="${attr(row.route_id)}">
-    <label class="route-config-field">Mode<select name="mode">
+function routeConfigForm(row, dataAttrName, native = false, liteLlmSocket = false) {
+  return `<form class="inline-form route-config-form" ${dataAttrName} data-route-id="${attr(row.route_id)}"${native ? ' data-native-upstream="true"' : ""}>
+    ${native && !liteLlmSocket ? "" : `<label class="route-config-field">${native ? "LiteLLM WebSocket mode" : "Mode"}<select name="mode">
       ${row.route_id === "audio-transcriptions" ? "" : option("managed_by_gateway", row.mode || "managed_by_gateway")}
       ${option("direct_litellm_passthrough", row.mode || "")}
-    </select></label>
+    </select></label>`}
     <label class="route-config-field">Timeout ms<input name="timeout_ms" type="number" min="1" max="600000" value="${attr(row.timeout_ms ?? 120000)}" title="Timeout ms"></label>
     <label class="route-config-field">Max request bytes<input name="max_request_body_bytes" type="number" min="1" max="104857600" value="${attr(row.max_request_body_bytes ?? 1048576)}" title="Max request bytes"></label>
     <label class="route-config-field">Max response bytes<input name="max_response_body_bytes" type="number" min="1" max="104857600" value="${attr(row.max_response_body_bytes ?? 1048576)}" title="Max response bytes"></label>
@@ -5987,11 +6043,11 @@ function organizeView(view) {
     if (!visible.length) wrapper.hidden = true;
     else wrapper.classList.add("contextual-stack");
   });
-  const inventoryTitles = { projects: "Projects", keys: "Virtual keys", services: "Registered services", providers: "Provider configuration", managedIdentities: "Service bindings" };
+  const inventoryTitles = { projects: "Projects", keys: "Virtual keys", services: "Registered services", providers: "Provider connections", managedIdentities: "Service bindings" };
   const inventory = inventoryTitles[view] && [...content.querySelectorAll(".panel")].find((panel) => panel.querySelector("h3")?.textContent === inventoryTitles[view]);
   if (inventory) {
     content.prepend(inventory);
-    addInventorySearch(inventory);
+    if (view !== "providers" || inventory.querySelector("tbody")) addInventorySearch(inventory);
   }
   if (view === "keys" || view === "projects") {
     const rows = view === "keys" ? state.keys : state.projects;
@@ -6011,19 +6067,6 @@ function organizeView(view) {
     for (const title of ["Inherited policy layers", "Policy simulator"]) {
       const panel = [...content.querySelectorAll(".panel")].find((item) => item.querySelector("h3")?.textContent === title);
       if (panel) disclosePanel(panel, title);
-    }
-  }
-  if (view === "providers") {
-    for (const form of content.querySelectorAll("[data-provider-config-form]")) {
-      const disclosure = form.closest("details");
-      const name = form.closest("tr")?.querySelector("td strong")?.textContent || "Provider";
-      addFormDrawerAction(form, `Credential settings · ${name}`, "Configure credentials", disclosure.parentElement);
-      disclosure.hidden = true;
-    }
-    for (const [id, title] of [["litellm-credential-form", "Create or replace credential mapping"], ["litellm-passthrough-form", "Configure wildcard ingress"]]) {
-      const form = content.querySelector(`#${id}`), disclosure = form.closest("details");
-      addFormDrawerAction(form, title, title, disclosure.parentElement);
-      disclosure.hidden = true;
     }
   }
   if (view === "usage") {

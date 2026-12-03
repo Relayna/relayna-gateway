@@ -55,7 +55,7 @@ compatible modern agent before it can be registered here.
 
 ## 1. Add a connection
 
-Open **Providers → Create provider**, then choose **Azure Foundry** in the
+Open **Providers → Add provider**, then choose **Azure Foundry** in the
 **Provider** selector. Enter a recognizable name, the complete
 project endpoint, and an Azure identity method.
 

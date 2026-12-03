@@ -119,6 +119,9 @@ test("session controls distinguish both, owner, admin, login, pending and blocke
 test("every admin view gets its expected array or wrapped DTO contract", async () => {
   const arrays = ["projects", "services", "keys", "providers", "providers/litellm-credentials", "openai-routes", "anthropic-routes", "route-identities", "policy-layers", "members", "managed-identities", "managed-identity-projects", "audit-events", "provider-health", "provider-health/state", "services/import/versions", "studio/services", "traffic/history", "usage/timeseries", "usage/by-project"];
   for (const path of arrays) assert.ok(Array.isArray(await admin(path)), path);
+  const providerRoutes = await admin("provider-routes");
+  assert.ok(Array.isArray(providerRoutes.openai_routes));
+  assert.equal(providerRoutes.upstreams["/litellm/*"], "litellm");
   for (const [path, field] of [["guardrails", "guardrails"], ["guardrails/executions", "executions"], ["guardrails/summary", "summary"], ["traffic/cluster", "rows"], ["usage/events", "rows"]]) assert.ok(Array.isArray((await admin(path))[field]), path);
   for (const path of ["providers/litellm-passthrough", "studio/connection", "auth/front-door", "gateway/status", "usage/summary"]) assert.equal(typeof await admin(path), "object");
   for (const section of ["projects", "keys", "services", "project-key-services", "endpoints", "providers", "models", "tasks", "timeseries", "service-timeseries", "unused-keys"]) {

@@ -231,6 +231,12 @@ column and index on application rollback.
 
 `provider_configs` stores operator-managed upstream provider settings.
 
+`20261130000100_native_provider_connections.sql` adds `openai-compatible`
+and `anthropic` provider kinds. Both use the existing write-only
+`credential_secret` column and require an API key. A partial unique index
+allows one enabled saved connection per native provider kind. The migration
+preserves existing rows and requires no data backfill.
+
 `20260920000400_provider_config_revision.sql` adds `config_revision` (positive
 `bigint`, initially 1). A database trigger increments it on every row update,
 including direct SQL and enable/disable changes. Foundry token caches use this
@@ -249,9 +255,9 @@ for registration, permissions and rollout boundaries.
 | Key | Details |
 | --- | --- |
 | Primary key | `id uuid` generated with `gen_random_uuid()`. |
-| Unique keys | `(provider, name)` is unique. Only one enabled `litellm` config is allowed. |
-| Checks | `provider` must be `litellm`, `internal-service` or `azure-foundry`; `name` must be non-empty and at most 120 characters; `base_url` must start with `http://` or `https://`; LiteLLM credential header mode is `authorization_bearer` or `custom_header`; custom header value format is `raw` or `bearer`. |
-| Header fields | `credential_header_mode`, `credential_header_name`, and `credential_header_value_format` control whether LiteLLM receives `Authorization: Bearer <key>`, a raw custom credential header such as `x-litellm-api-key: <key>`, or a bearer-prefixed custom header such as `x-litellm-key: Bearer <key>`. |
+| Unique keys | `(provider, name)` is unique. One enabled connection is allowed per LiteLLM or native provider kind. |
+| Checks | `provider` must be `litellm`, `internal-service`, `azure-foundry`, `openai-compatible`, or `anthropic`. Names must be non-empty and at most 120 characters. Base URLs use HTTP or HTTPS. Saved native connections require an origin URL and API key. |
+| Header fields | `credential_header_mode`, `credential_header_name`, and `credential_header_value_format` control whether LiteLLM receives `Authorization: Bearer <key>`, a raw custom credential header such as `x-litellm-api-key: <key>`, or a bearer-prefixed custom header such as `x-litellm-key: Bearer <key>`. Native connections derive their header from the provider kind. |
 | Secret fields | `credential_secret` stores the internal upstream credential and is treated as write-only by API responses. |
 | Required data | Needed when operators configure runtime provider settings through the admin API or portal instead of environment fallback. |
 

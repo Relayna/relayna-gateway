@@ -13,7 +13,7 @@ use axum::{
     http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Redirect, Response},
     routing::{any, delete, get, patch, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use bytes::Bytes;
 use chrono::{Duration as ChronoDuration, Utc};
@@ -38,30 +38,30 @@ use gateway_core::{
     LiteLlmCredentialMappingUpsertRequest, LiteLlmPassthroughSettingsPatchRequest,
     ManagedIdentityCreateRequest, ManagedIdentityPatchRequest, ManagedIdentityProjectCreateRequest,
     ManagedIdentityProjectPatchRequest, MemberPatchRequest, MemberStatus, NewPortalSession,
-    OidcLoginTransaction, OpenAiRouteConfigPatchRequest, OpenAiRouteMode, OperatorAuthorization,
-    OperatorTokenMaterial, OperatorTokenStore, PolicyLookup, PortalAccessStore, PortalMember,
-    ProjectCreateRequest, ProjectMembership, ProjectMembershipUpsertRequest, ProjectPatchRequest,
-    ProjectResponse, Provider, ProviderConfigCreateRequest, ProviderConfigLookup,
-    ProviderConfigPatchRequest, ProviderConfigResponse, ProviderHealthState, ProviderHealthStatus,
-    ProviderIntelligenceStore, Route, ServiceCreateRequest, ServiceImportDiff,
-    ServiceImportValidationIssue, ServiceMemberRole, ServiceMembership,
-    ServiceMembershipUpsertRequest, ServiceOpenApiEndpoint, ServiceOpenApiPreview,
-    ServiceOpenApiPreviewRequest, ServiceOpenApiSyncRequest, ServicePatchRequest,
-    ServiceRegistryLookup, ServiceRegistrySnapshot, ServiceResponse, SharedGatewayAuthRuntime,
-    StudioConnectionEnv, StudioConnectionPatchRequest, StudioConnectionTestResponse,
-    StudioServiceCatalogResponse, StudioServiceImportPreview, StudioServiceImportRequest,
-    UsageBreakdownDimension, UsageEvent, UsageExport, UsageFilterValuesQuery, UsageQuery,
-    UsageQueryStore, VirtualKeyMaterial, SCOPE_AUDIT_READ, SCOPE_GUARDRAILS_UPDATE,
-    SCOPE_KEYS_CREATE, SCOPE_KEYS_DISABLE, SCOPE_OPERATORS_MANAGE, SCOPE_POLICIES_UPDATE,
-    SCOPE_PROVIDERS_UPDATE, SCOPE_SERVICES_UPDATE, SCOPE_SETTINGS_UPDATE, SCOPE_USAGE_EXPORT,
-    SCOPE_USAGE_READ,
+    OidcLoginTransaction, OpenAiRouteConfigPatchRequest, OpenAiRouteMode, OpenAiRouteSetting,
+    OperatorAuthorization, OperatorTokenMaterial, OperatorTokenStore, PolicyLookup,
+    PortalAccessStore, PortalMember, ProjectCreateRequest, ProjectMembership,
+    ProjectMembershipUpsertRequest, ProjectPatchRequest, ProjectResponse, Provider,
+    ProviderConfigCreateRequest, ProviderConfigLookup, ProviderConfigPatchRequest,
+    ProviderConfigResponse, ProviderHealthState, ProviderHealthStatus, ProviderIntelligenceStore,
+    Route, ServiceCreateRequest, ServiceImportDiff, ServiceImportValidationIssue,
+    ServiceMemberRole, ServiceMembership, ServiceMembershipUpsertRequest, ServiceOpenApiEndpoint,
+    ServiceOpenApiPreview, ServiceOpenApiPreviewRequest, ServiceOpenApiSyncRequest,
+    ServicePatchRequest, ServiceRegistryLookup, ServiceRegistrySnapshot, ServiceResponse,
+    SharedGatewayAuthRuntime, StudioConnectionEnv, StudioConnectionPatchRequest,
+    StudioConnectionTestResponse, StudioServiceCatalogResponse, StudioServiceImportPreview,
+    StudioServiceImportRequest, UsageBreakdownDimension, UsageEvent, UsageExport,
+    UsageFilterValuesQuery, UsageQuery, UsageQueryStore, VirtualKeyMaterial, SCOPE_AUDIT_READ,
+    SCOPE_GUARDRAILS_UPDATE, SCOPE_KEYS_CREATE, SCOPE_KEYS_DISABLE, SCOPE_OPERATORS_MANAGE,
+    SCOPE_POLICIES_UPDATE, SCOPE_PROVIDERS_UPDATE, SCOPE_SERVICES_UPDATE, SCOPE_SETTINGS_UPDATE,
+    SCOPE_USAGE_EXPORT, SCOPE_USAGE_READ,
 };
 use gateway_core::{authorization_debug_identity, EntraAuthDebugContext, EntraJwtVerifier};
 use gateway_store::{PostgresStore, RedisReadiness};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     trace::TraceLayer,
@@ -628,6 +628,7 @@ fn router_with_state_and_admission(
             get(list_route_identities).put(set_route_identity),
         )
         .route("/admin-ui/admin/openai-routes", get(list_openai_routes))
+        .route("/admin-ui/admin/provider-routes", get(list_provider_routes))
         .route(
             "/admin-ui/admin/anthropic-routes",
             get(list_anthropic_routes),
@@ -4235,6 +4236,70 @@ async fn list_anthropic_routes(State(state): State<AppState>, headers: HeaderMap
     .await
 }
 
+#[derive(Serialize)]
+struct ProviderRouteInventory {
+    openai_routes: Vec<OpenAiRouteSetting>,
+    anthropic_routes: Vec<OpenAiRouteSetting>,
+    upstreams: BTreeMap<String, &'static str>,
+}
+
+async fn list_provider_routes(
+    State(state): State<AppState>,
+    deployed: Option<Extension<gateway_proxy::InferenceUpstreams>>,
+    headers: HeaderMap,
+) -> Response {
+    let deployed = deployed.map_or_else(Default::default, |Extension(value)| value);
+    admin_query(headers, &state, SCOPE_USAGE_READ, |store| async move {
+        let (openai_routes, anthropic_routes, registered_litellm, openai, anthropic) = tokio::try_join!(
+            store.list_openai_route_settings(),
+            store.list_anthropic_route_settings(),
+            store.active_litellm_config(),
+            store.active_native_config(Provider::OpenAiCompatible),
+            store.active_native_config(Provider::Anthropic),
+        )?;
+        let deployed = deployed.with_saved_native(openai.is_some(), anthropic.is_some());
+        let litellm = deployed.litellm || registered_litellm.is_some();
+        let mut upstreams = BTreeMap::new();
+        for (routes, parse_route) in [
+            (
+                &openai_routes,
+                gateway_core::openai_route_from_id as fn(&str) -> Option<Route>,
+            ),
+            (&anthropic_routes, gateway_core::anthropic_route_from_id),
+        ] {
+            for setting in routes {
+                let Some(route) = parse_route(&setting.route_id) else {
+                    continue;
+                };
+                if let Some(provider) = deployed
+                    .native_provider_for(route)
+                    .or(litellm.then_some(Provider::LiteLlm))
+                {
+                    upstreams.insert(setting.route.clone(), provider.as_str());
+                }
+            }
+        }
+        if deployed.direct_openai {
+            upstreams.insert(
+                Route::DirectOpenAi.as_str().to_owned(),
+                Provider::OpenAiCompatible.as_str(),
+            );
+        }
+        if litellm {
+            upstreams.insert(
+                Route::LiteLlmPassthrough.as_str().to_owned(),
+                Provider::LiteLlm.as_str(),
+            );
+        }
+        Ok(ProviderRouteInventory {
+            openai_routes,
+            anthropic_routes,
+            upstreams,
+        })
+    })
+    .await
+}
+
 async fn disable_openai_route(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -5626,16 +5691,30 @@ async fn run_provider_health_checks(State(state): State<AppState>, headers: Head
                 .timeout(Duration::from_secs(3))
                 .build()
                 .map_err(|_| GatewayError::InvalidConfiguration)?;
+            let native_client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(3))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|_| GatewayError::InvalidConfiguration)?;
             let mut results = Vec::new();
 
             for target in targets {
+                let native = matches!(
+                    target.provider,
+                    Provider::OpenAiCompatible | Provider::Anthropic
+                );
                 let checked = active_health_check(
-                    &client,
+                    if native { &native_client } else { &client },
                     &target.name,
                     target.base_url.clone(),
-                    target.health_check_path.as_deref(),
+                    if native {
+                        Some("/v1/models")
+                    } else {
+                        target.health_check_path.as_deref()
+                    },
                     &target.health_check_method,
                     target.credential.as_deref(),
+                    target.provider,
                 )
                 .await;
                 let state = provider_health_state_from_check(target.name, target.provider, checked);
@@ -7087,6 +7166,7 @@ async fn active_health_check(
     health_check_path: Option<&str>,
     health_check_method: &str,
     credential: Option<&str>,
+    provider: Provider,
 ) -> ActiveHealthCheck {
     let checked_at = Utc::now();
     let Some(base_url) = base_url else {
@@ -7113,7 +7193,13 @@ async fn active_health_check(
     };
     let mut request = client.request(method, url);
     if let Some(credential) = credential.filter(|value| !value.trim().is_empty()) {
-        request = request.bearer_auth(credential);
+        request = if provider == Provider::Anthropic {
+            request
+                .header("x-api-key", credential)
+                .header("anthropic-version", "2023-06-01")
+        } else {
+            request.bearer_auth(credential)
+        };
     }
     match request.send().await {
         Ok(response) if response.status().is_success() => ActiveHealthCheck {
@@ -10727,6 +10813,73 @@ mod tests {
             test_route_setting("message-batch-cancel", "/v1/messages/batches/*/cancel", now),
             test_route_setting("models", "/v1/models", now),
         ]
+    }
+
+    #[tokio::test]
+    async fn provider_route_inventory_uses_effective_upstreams() {
+        use gateway_proxy::{PingoraLiteLlmConfig, PingoraUpstreamConfig};
+
+        let path = "/admin-ui/admin/provider-routes";
+        let app = router_with_state(test_state(default_store()));
+        assert_eq!(
+            admin_get(app.clone(), path, None).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let inventory = response_json(admin_get(app, path, Some(TEST_OPERATOR_TOKEN)).await).await;
+        assert_eq!(inventory["upstreams"], serde_json::json!({}));
+        assert_eq!(inventory["openai_routes"].as_array().unwrap().len(), 5);
+        assert_eq!(inventory["anthropic_routes"].as_array().unwrap().len(), 7);
+
+        let url = "http://127.0.0.1:1";
+        let upstream = || PingoraUpstreamConfig::from_base_url(url, "fixture-credential").unwrap();
+        let native = PingoraLiteLlmConfig::new(None)
+            .unwrap()
+            .with_direct_openai(Some(upstream()))
+            .with_prefer_direct_openai(true)
+            .with_direct_anthropic(url, "fixture-credential")
+            .unwrap();
+        let app = router_with_state(test_state(default_store()))
+            .layer(Extension(native.inference_upstreams()));
+        let inventory = response_json(admin_get(app, path, Some(TEST_OPERATOR_TOKEN)).await).await;
+        assert_eq!(
+            inventory["upstreams"]["/v1/chat/completions"],
+            "openai-compatible"
+        );
+        assert_eq!(inventory["upstreams"]["/v1/messages"], "anthropic");
+        assert_eq!(
+            inventory["upstreams"]["/providers/openai/*"],
+            "openai-compatible"
+        );
+        assert!(inventory["upstreams"].get("/v1/rerank").is_none());
+        assert!(inventory["upstreams"].get("/litellm/*").is_none());
+
+        let mut store = default_store();
+        store.spend_provider = Some(gateway_core::ProviderRuntimeConfig {
+            provider: Provider::LiteLlm,
+            base_url: url.to_owned(),
+            credential: None,
+            credential_header_mode: CredentialHeaderMode::AuthorizationBearer,
+            credential_header_name: None,
+            credential_header_value_format: CredentialHeaderValueFormat::Raw,
+        });
+        let app =
+            router_with_state(test_state(store)).layer(Extension(native.inference_upstreams()));
+        let inventory = response_json(admin_get(app, path, Some(TEST_OPERATOR_TOKEN)).await).await;
+        assert_eq!(inventory["upstreams"]["/v1/rerank"], "litellm");
+        assert_eq!(inventory["upstreams"]["/litellm/*"], "litellm");
+        assert_eq!(inventory["upstreams"]["/v1/messages"], "anthropic");
+        assert_eq!(
+            inventory["upstreams"]["/v1/chat/completions"],
+            "openai-compatible"
+        );
+
+        let deployment_litellm = PingoraLiteLlmConfig::new(Some(upstream())).unwrap();
+        let app = router_with_state(test_state(default_store()))
+            .layer(Extension(deployment_litellm.inference_upstreams()));
+        let inventory = response_json(admin_get(app, path, Some(TEST_OPERATOR_TOKEN)).await).await;
+        assert_eq!(inventory["upstreams"]["/v1/messages"], "litellm");
+        assert_eq!(inventory["upstreams"]["/v1/chat/completions"], "litellm");
+        assert!(!inventory.to_string().contains("fixture-credential"));
     }
 
     fn test_route_setting(
@@ -17470,7 +17623,16 @@ mod tests {
     #[tokio::test]
     async fn health_import_and_litellm_helpers_cover_failure_and_rewrite_edges() {
         let client = reqwest::Client::new();
-        let missing = active_health_check(&client, "missing", None, None, "GET", None).await;
+        let missing = active_health_check(
+            &client,
+            "missing",
+            None,
+            None,
+            "GET",
+            None,
+            Provider::InternalService,
+        )
+        .await;
         assert!(!missing.ok);
         assert_eq!(missing.error_code.as_deref(), Some("missing_upstream_url"));
         let invalid = active_health_check(
@@ -17480,6 +17642,7 @@ mod tests {
             None,
             "GET",
             None,
+            Provider::InternalService,
         )
         .await;
         assert_eq!(invalid.error_code.as_deref(), Some("invalid_upstream_url"));
@@ -17496,6 +17659,7 @@ mod tests {
             Some("/health"),
             "HEAD",
             Some("health-secret"),
+            Provider::LiteLlm,
         )
         .await;
         assert!(!failed.ok);
