@@ -2,211 +2,176 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
-  attestations: write
+  contents: read
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
+  prepare:
+    name: release preflight
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Validate release metadata
-        run: python3 scripts/validate-release-metadata.py "${{ github.ref_name }}"
-
-      - name: Determine latest stable image tag eligibility
-        id: latest_tag
+      - name: Verify release source and benchmark evidence
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          git fetch --force --tags
-
-          if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            latest_stable_tag="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)"
-            if [ "${latest_stable_tag}" = "${GITHUB_REF_NAME}" ]; then
-              echo "enabled=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          release_tag="$GITHUB_REF_NAME"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            release_tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          elif ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"; then
+            echo "::error::Release tags must point to a commit on the default branch."
+            exit 1
           fi
+          python3 scripts/validate-release-metadata.py "$release_tag" --notes "$RUNNER_TEMP/release-notes.md"
+          python3 scripts/validate-release-evidence.py "$release_tag"
 
-          echo "enabled=false" >> "$GITHUB_OUTPUT"
+  checks:
+    name: release CI
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      archive-release-image: ${{ github.event_name == 'push' }}
 
-      - name: Detect Cargo workspace
-        id: cargo
-        run: |
-          if [ -f Cargo.toml ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Set up Rust
-        if: steps.cargo.outputs.present == 'true'
-        uses: dtolnay/rust-toolchain@1.98.0
+  publish:
+    name: publish signed release
+    if: github.event_name == 'push'
+    needs: [prepare, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
         with:
-          components: rustfmt, clippy
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Cache Cargo registry and build output
-        if: steps.cargo.outputs.present == 'true'
-        uses: Swatinem/rust-cache@v2
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: "^24.22.1"
-          check-latest: true
+          name: checked-release-image
+          path: ${{ runner.temp }}/checked-image
 
-      - name: Run release checks
-        if: steps.cargo.outputs.present == 'true'
+      - name: Verify the checked image and prepare release notes
         run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --all-features -- -D warnings
-          cargo test --workspace --all-features
-          cargo test --manifest-path vendor/pingora-header-serde/Cargo.toml
-          cargo build --workspace --release --all-features
+          source_commit="$(git rev-parse HEAD)"
+          (
+            cd "$RUNNER_TEMP/checked-image"
+            sha256sum --check --strict SHA256SUMS
+            test "$(cat source-sha.txt)" = "$source_commit"
+            docker image load --input image.tar
+            test "$(docker image inspect --format '{{.Id}}' relayna-gateway:ci)" = "$(cat image-id.txt)"
+          )
+          python3 scripts/validate-release-metadata.py "$GITHUB_REF_NAME" --notes "$RUNNER_TEMP/release-notes.md"
 
-      - name: Install admin portal dependencies
-        run: npm ci
-
-      - name: Build admin portal
-        run: npm run build:admin-ui
-
-      - name: Verify generated admin portal assets
-        run: git diff --exit-code -- crates/gateway-api/src/static/admin-ui/
-
-      - name: Run admin portal tests
-        run: |
-          npm test
-          npm run typecheck:admin-ui
-          npm run test:react:coverage
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-
-      - name: Build documentation
-        run: |
-          pip install mkdocs-material
-          mkdocs build --strict
+      - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          flavor: |
-            latest=false
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ steps.latest_tag.outputs.enabled == 'true' }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push Docker image
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: true
-          sbom: false
+      - name: Stage the checked image by digest
+        id: image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          staging="$image:staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker image tag relayna-gateway:ci "$staging"
+          docker image push --platform linux/amd64 "$staging"
+          digest="$(docker buildx imagetools inspect "$staging" --format '{{json .Manifest}}' | jq -er '.digest')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          config="$(docker buildx imagetools inspect "$image@$digest" --raw | jq -er '.config.digest')"
+          test "$config" = "$(cat "$RUNNER_TEMP/checked-image/image-id.txt")"
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@v0
 
-      - name: Generate SBOM
-        run: |
-          syft "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}" \
-            --output spdx-json=relayna-gateway-${{ github.ref_name }}.spdx.json
-
-      - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Generate the SPDX SBOM
         env:
-          TRIVY_SHOW_SUPPRESSED: "true"
-        with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
-          trivyignores: .trivyignore-image.yaml
-          severity: HIGH,CRITICAL
-          exit-code: "1"
+          IMAGE: ${{ steps.image.outputs.name }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: syft "$IMAGE@$DIGEST" --output "spdx-json=relayna-gateway-$GITHUB_REF_NAME.spdx.json"
 
       - name: Set up Cosign
         uses: sigstore/cosign-installer@v3
 
-      - name: Sign image
+      - name: Sign the checked image digest
         env:
           COSIGN_YES: "true"
-        run: cosign sign "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}"
+          IMAGE: ${{ steps.image.outputs.name }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: cosign sign "$IMAGE@$DIGEST"
 
       - name: Attest image provenance
         uses: actions/attest-build-provenance@v2
         with:
-          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
 
-      - name: Extract release notes
+      - name: Promote the signed digest to release tags
+        id: promote
         env:
-          RELEASE_VERSION: ${{ github.ref_name }}
+          IMAGE: ${{ steps.image.outputs.name }}
+          DIGEST: ${{ steps.image.outputs.digest }}
         run: |
-          python3 - <<'PY'
-          import os
-          import pathlib
-          import subprocess
+          version="${GITHUB_REF_NAME#v}"
+          minor="${version%.*}"
+          exact="$IMAGE:$version"
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er '.digest'
+          }
+          inspect_error="$RUNNER_TEMP/existing-image-error"
+          if existing="$(inspect_digest "$exact" 2>"$inspect_error")"; then
+            if [ "$existing" != "$DIGEST" ]; then
+              echo "::error::The release image tag already points to a different digest."
+              exit 1
+            fi
+          elif ! grep -Eiq 'manifest unknown|not found' "$inspect_error"; then
+            cat "$inspect_error" >&2
+            exit 1
+          fi
 
-          version = os.environ["RELEASE_VERSION"].lstrip("v")
-          changelog = pathlib.Path("CHANGELOG.md")
-
-          if changelog.exists():
-              lines = changelog.read_text().splitlines()
-              target = f"## {version} -"
-              capture = False
-              body = []
-
-              for line in lines:
-                  if line.startswith("## "):
-                      if capture:
-                          break
-                      capture = line.startswith(target)
-                      continue
-                  if capture:
-                      body.append(line)
-
-              text = "\n".join(body).strip()
-          else:
-              text = ""
-
-          if not text:
-              raise SystemExit(f"missing CHANGELOG.md notes for {version}")
-
-          pathlib.Path("release-notes.md").write_text(text + "\n")
-          PY
+          tags=(--tag "$exact")
+          stable_tags="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$')"
+          latest_minor="$(awk -v prefix="v$minor." 'index($0, prefix) == 1 { print; exit }' <<< "$stable_tags")"
+          if [ "$latest_minor" = "$GITHUB_REF_NAME" ]; then
+            tags+=(--tag "$IMAGE:$minor")
+          fi
+          latest=false
+          if [ "${stable_tags%%$'\n'*}" = "$GITHUB_REF_NAME" ]; then
+            tags+=(--tag "$IMAGE:latest")
+            latest=true
+          fi
+          docker buildx imagetools create --prefer-index=false "${tags[@]}" "$IMAGE@$DIGEST"
+          for ((i = 1; i < ${#tags[@]}; i += 2)); do
+            test "$(inspect_digest "${tags[i]}")" = "$DIGEST"
+          done
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.ref_name }}
-          body_path: release-notes.md
+          body_path: ${{ runner.temp }}/release-notes.md
+          make_latest: ${{ steps.promote.outputs.latest }}
+          fail_on_unmatched_files: true
           files: |
             CHANGELOG.md
             relayna-gateway-${{ github.ref_name }}.spdx.json

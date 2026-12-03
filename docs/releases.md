@@ -337,6 +337,14 @@ Local verification and CI/release checks use Rust `1.98.0`, pinned in
 together and run the verification stack when upgrading the compiler. This
 avoids changing the required lint baseline whenever the stable channel moves.
 
+GitHub CI checks formatting, Clippy, Rust unit and integration tests with
+PostgreSQL and Redis, doctests, and Admin UI tests and type checks. It uploads
+Rust LCOV and Admin UI coverage reports. The initial workspace Rust line
+coverage floor is 94%, and the Admin UI uses its existing 98% thresholds.
+Dependency and security checks include Cargo Audit,
+Cargo Deny, npm's production-dependency audit, Trivy's filesystem and runtime
+image scans, Gitleaks, and Semgrep.
+
 1. Update workspace crate versions.
 
 2. Update `CHANGELOG.md` with release notes.
@@ -367,19 +375,34 @@ avoids changing the required lint baseline whenever the stable channel moves.
    runs; they are not CI, PR or release gates.
    Results/documentation commits may follow an unchanged measured runtime.
 6. Merge the approved PR only after these gates pass.
-7. Create and push the tag at the merged release commit:
+7. Optionally run **Release** with `workflow_dispatch` on the candidate branch
+   to run preflight and the same CI checks without registry or release writes.
+8. Create and push a stable `vMAJOR.MINOR.PATCH` tag at the merged release commit:
 
    ```bash
    git tag -a v1.5.0 -m "Release v1.5.0"
    git push origin v1.5.0
    ```
 
-The GitHub release workflow validates that the tag version, workspace package
-version, and matching `CHANGELOG.md` section agree before it builds or
-publishes anything. It then extracts release notes from the matching changelog
-section, publishes the Docker image to GitHub Container Registry, scans the
-image, generates an SBOM, signs the image digest with Cosign keyless signing,
-and attaches provenance.
+The release workflow verifies that the tag points to the default branch and
+matches the workspace version and changelog. The versioned benchmark page
+must link to the immutable evidence commit. The workflow checks the archived
+files against their SHA-256 manifest, validates the six native searches and
+their resource caps, and compares the measured runtime and harness inputs to
+the tagged source. Results and workflow documentation can follow the measured
+runtime commit.
+
+The release runs the same jobs as PR CI. The image job builds the production
+`linux/amd64` image, runs the compatibility test and vulnerability scan, and
+passes that checked image to the publish job. The publish job verifies the
+archive and image ID, stages the image in GHCR, generates the SPDX SBOM, signs
+the image with Cosign, and attaches GitHub provenance. It then promotes that
+digest to the version tag. The newest tag in each minor series may also move
+the minor alias, and the newest stable release may move `latest`.
+
+If publication fails after staging, rerun the failed jobs to reuse the checked
+image archive. A version tag that already resolves to a different image digest
+blocks publication.
 
 For `v1.5.0`, the workflow publishes:
 
