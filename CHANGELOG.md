@@ -26,6 +26,8 @@ All notable changes to Relayna Gateway are documented in this file.
 - Share in-flight verification across concurrent requests with the same
   operator token to reduce authentication overload during Admin navigation.
 - Ship the updated `libzstd1` package in the Debian 13 runtime image.
+- Replace the yanked `pin-project-lite` 0.2.17 with 0.2.19. See the
+  [upstream release notes](https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.19).
 
 ### Compatibility
 
