@@ -1,11 +1,69 @@
 """Focused harness checks; no Gateway, network, credentials or disk writes."""
 import asyncio
 from collections import Counter
+import json
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
 import soak
+
+
+class PerformanceTests(unittest.IsolatedAsyncioTestCase):
+    def test_payload_sizes_and_empty_or_sparse_latency(self):
+        self.assertEqual(soak.http_payloads("sample", False), [{"synthetic": "sample"}])
+        bodies = soak.http_payloads("sample", True)
+        self.assertEqual([len(json.dumps(b).encode()) for b in bodies[1:]], [8192, 262144])
+        self.assertEqual(soak.latency_summary(Counter()),
+                         {"samples": 0, "p50_ms": None, "p95_ms": None, "p99_ms": None})
+        self.assertEqual(soak.latency_summary(Counter({42: 5, 1: 50, 9: 45})),
+                         {"samples": 100, "p50_ms": 1, "p95_ms": 9, "p99_ms": 42})
+
+    def subject(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        args = SimpleNamespace(proxy=["http://localhost"], output=directory.name + "/data",
+                               workers=1, http_rate=10, mixed_http=True, sse_interval=0)
+        subject = soak.Soak(args, "test-only")
+        self.addCleanup(subject.evidence.close)
+        subject.prefix, subject.key = "/test", "test-only"
+        return subject
+
+    async def test_http_success_and_denial_have_separate_distributions(self):
+        subject = self.subject()
+        responses = [SimpleNamespace(status=200, body=AsyncMock(return_value=b'{"ok":true}'), close=AsyncMock()),
+                     SimpleNamespace(status=503, body=AsyncMock(return_value=b'{"error":{"code":"gateway_overloaded"}}'),
+                                     close=AsyncMock(side_effect=subject.stop.set))]
+        with patch.object(soak, "request", AsyncMock(side_effect=responses)), patch.object(asyncio, "sleep", AsyncMock()):
+            await subject.http_worker(0, 0)
+        report = subject.performance(2)
+        self.assertEqual(report["http_success_per_second"], .5)
+        self.assertEqual(report["latency"]["http_success"]["samples"], 1)
+        self.assertEqual(report["latency"]["http_denial"]["samples"], 1)
+        self.assertEqual(report["http_success_by_bytes"]["8192"]["samples"], 0)
+        subject.check_private(report)
+
+    async def test_first_token_requires_a_complete_event_and_successful_stream(self):
+        subject = self.subject()
+        async def chunks():
+            yield b'data: {"choices":[{"delta":{"cont'
+            yield b'ent":"synthetic"}}]}\n\n'
+            yield b'data: [DONE]\n\n'
+
+        async def incomplete():
+            yield b'data: {"choices":[{"delta":{"content":"synthetic"}}]}\n\n'
+
+        responses = [SimpleNamespace(status=200, chunks=chunks, close=AsyncMock()),
+                     SimpleNamespace(status=200, chunks=incomplete, close=AsyncMock(side_effect=subject.stop.set))]
+        with patch.object(soak, "request", AsyncMock(side_effect=responses)), \
+                patch.object(soak, "time", SimpleNamespace(monotonic=iter([1, 1.125, 2, 3, 3.25, 4]).__next__)):
+            await subject.sse_worker(0)
+        latencies = subject.performance(3)["latency"]
+        self.assertEqual(latencies["sse_first_token"]["samples"], 1)
+        self.assertEqual(latencies["sse_first_token"]["p95_ms"], 125)
+        self.assertEqual(latencies["sse_complete"]["p95_ms"], 1000)
+        self.assertEqual(subject.counts[0]["sse_failure"], 1)
 
 
 class SocketRenewalTests(unittest.IsolatedAsyncioTestCase):

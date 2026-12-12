@@ -198,8 +198,13 @@ concurrent readers, 24-hour/7-day/30-day ranges, all-project/project reads,
 per-request outcomes, and query plans. See its
 [run instructions](https://github.com/sarattha/relayna-gateway/blob/main/tests/e2e/monitoring/README.md) in the source repository.
 
-CI requires a continuous ten-minute mixed HTTP/SSE/WebSocket check. Longer
-24-hour soaks are optional, intentionally started manual runs and do not gate
+CI requires a continuous ten-minute mixed HTTP/SSE/WebSocket check. The
+[monitoring harness](https://github.com/Relayna/relayna-gateway/blob/main/tests/e2e/monitoring/README.md#mixed-request-latency-and-throughput)
+also accepts `--mixed-http` to compare successful throughput, first SSE content
+latency, completion percentiles and admission denials across two test processes.
+These client measurements include the synthetic upstream delay.
+
+Extended 24-hour soaks are optional, intentionally started manual runs and do not gate
 PRs or releases. Choose deployment-specific latency and endurance measurements
 before claiming production capacity; a short CI check does not establish a
 24-hour soak or a safe limit. Version bumps separately

@@ -8,6 +8,7 @@ import contextlib
 import datetime as dt
 import hashlib
 import json
+import math
 from pathlib import Path
 import platform
 import secrets
@@ -19,6 +20,30 @@ import uuid
 
 
 MAX_RESPONSE = 8 * 1024 * 1024
+
+
+def latency_summary(samples):
+    """Nearest rank from integer millisecond counts. Empty samples stay unknown."""
+    count = sum(samples.values())
+    result = {"samples": count, "p50_ms": None, "p95_ms": None, "p99_ms": None}
+    cumulative = 0
+    for ms, frequency in sorted(samples.items()):
+        cumulative += frequency
+        for rank in (50, 95, 99):
+            key = f"p{rank}_ms"
+            if result[key] is None and cumulative * 100 >= count * rank:
+                result[key] = ms
+    return result
+
+
+def http_payloads(canary, mixed):
+    small = {"synthetic": canary}
+    if not mixed:
+        return [small]
+    padded = {**small, "padding": ""}
+    overhead = len(json.dumps(padded).encode())
+    return [small, {**padded, "padding": "x" * (8192 - overhead)},
+            {**padded, "padding": "x" * (262144 - overhead)}]
 
 
 class ProtocolError(Exception):
@@ -242,6 +267,11 @@ class Soak:
         self.stop = asyncio.Event()
         self.counts = [Counter(), Counter()]
         self.failures = Counter()
+        self.payloads = http_payloads(self.canary, args.mixed_http)
+        # Only bounded buckets and fixed labels are retained, even in a 24-hour run.
+        self.latency = {name: Counter() for name in (
+            "http_success", "http_denial", "sse_first_token", "sse_complete", "sse_denial")}
+        self.payload_latency = [Counter() for _ in self.payloads]
         self.socket_ids = [f"soak-{self.run_id}-quiet-{i}" for i in range(2)]
         self.last_sse = [{}, {}]
         self.last_denial = [None, None]
@@ -299,20 +329,32 @@ class Soak:
         self.prefix = "/services/" + self.name
         await asyncio.sleep(2)  # Allow the other process's normal registry refresh.
 
+    def performance(self, duration):
+        return {
+            "http_success_per_second": (round(sum(self.latency["http_success"].values()) / duration, 3)
+                                        if duration else None),
+            "latency": {name: latency_summary(values) for name, values in self.latency.items()},
+            "http_success_by_bytes": {str(len(json.dumps(body).encode())): latency_summary(samples)
+                                      for body, samples in zip(self.payloads, self.payload_latency)},
+        }
+
     async def http_worker(self, index, worker):
         sequence = 0
         period = 2 * self.args.workers / self.args.http_rate
         while not self.stop.is_set():
+            payload_index = (worker + sequence) % len(self.payloads)
             began = time.monotonic()
             response = None
             request_id = f"soak-{self.run_id}-http-{index}-{worker}-{sequence}"
             try:
                 async with asyncio.timeout(10):
                     response = await request(self.args.proxy[index], self.prefix + "/http?canary=" + self.canary,
-                        self.key, "POST", {"synthetic": self.canary},
+                        self.key, "POST", self.payloads[payload_index],
                         {"x-request-id": request_id})
                     body = await response.body()
+                    ms = math.ceil((time.monotonic() - began) * 1000)
                     if admission_denied(response.status, body):
+                        self.latency["http_denial"][ms] += 1
                         self.counts[index]["http_admission_denied"] += 1
                         self.last_denial[index] = request_id
                     elif response.status != 200 or json.loads(body) != {"ok": True}:
@@ -320,6 +362,8 @@ class Soak:
                         raise ProtocolError("http_outcome")
                     else:
                         self.counts[index]["http_success"] += 1
+                        self.latency["http_success"][ms] += 1
+                        self.payload_latency[payload_index][ms] += 1
             except (OSError, EOFError, ValueError, asyncio.TimeoutError, ProtocolError) as error:
                 self.counts[index]["http_failure"] += 1
                 self.counts[index]["http_error_" + type(error).__name__] += 1
@@ -336,6 +380,8 @@ class Soak:
             kind = "interrupted" if interrupted else "success"
             request_id = f"soak-{self.run_id}-sse-{index}-{sequence}"
             response, data, transport_failed, denied = None, bytearray(), False, False
+            first_token_ms = None
+            began = time.monotonic()
             try:
                 async with asyncio.timeout(10):
                     response = await request(self.args.proxy[index], self.prefix +
@@ -348,23 +394,33 @@ class Soak:
                     else:
                         async for chunk in response.chunks():
                             data.extend(chunk)
+                            # This fixture emits only content events followed by [DONE].
+                            # Wait for a complete first event, even across HTTP chunks.
+                            if first_token_ms is None and b"\n\n" in data:
+                                if b'"content":"synthetic"' in data.split(b"\n\n", 1)[0]:
+                                    first_token_ms = math.ceil((time.monotonic() - began) * 1000)
                             if len(data) > 65536:
                                 raise ProtocolError("sse_bound")
             except (OSError, EOFError, ValueError, asyncio.TimeoutError, ProtocolError) as error:
                 transport_failed = True
                 self.counts[index]["sse_transport_" + type(error).__name__] += 1
             finally:
+                elapsed_ms = math.ceil((time.monotonic() - began) * 1000)
                 if response:
                     await response.close()
-            valid = response and response.status == 200 and b"data: " in data
+            valid = response and response.status == 200 and first_token_ms is not None and b"data: " in data
             valid = valid and ((b"[DONE]" not in data) if interrupted else
                                (b"[DONE]" in data and not transport_failed))
             if denied:
                 self.counts[index]["sse_admission_denied"] += 1
+                self.latency["sse_denial"][elapsed_ms] += 1
                 self.last_denial[index] = request_id
             elif valid:
                 self.counts[index]["sse_" + kind] += 1
                 self.last_sse[index][kind] = request_id
+                if not interrupted:
+                    self.latency["sse_first_token"][first_token_ms] += 1
+                    self.latency["sse_complete"][elapsed_ms] += 1
             else:
                 self.counts[index]["sse_failure"] += 1
             sequence += 1
@@ -621,6 +677,7 @@ class Soak:
                     self.checkpoints.append(checkpoint)
                     next_probe = time.monotonic() + self.args.quiet_seconds
             report["load_elapsed_seconds"] = round(time.monotonic() - load_start, 3)
+            report["performance"] = self.performance(report["load_elapsed_seconds"])
             self.stop.set()
             done, pending = await asyncio.wait(tasks, timeout=15)
             for task in pending:
@@ -737,6 +794,8 @@ def main():
     parser.add_argument("--control", nargs=2, default=["http://127.0.0.1:58081", "http://127.0.0.1:58181"])
     parser.add_argument("--seconds", type=int, default=300)
     parser.add_argument("--http-rate", type=float, default=20)
+    parser.add_argument("--mixed-http", action="store_true",
+                        help="cycle small, 8 KiB and 256 KiB JSON requests")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--quiet-seconds", type=int, default=240)
     parser.add_argument("--socket-renew-seconds", type=int, default=82800,
