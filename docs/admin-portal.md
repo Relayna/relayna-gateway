@@ -1363,6 +1363,17 @@ unavailable or explicitly labeled cached data. Select **Retry sources** to
 refresh without waiting for pending reads to finish.
 The 24-hour and seven-day graphs include both partially filled boundary hours.
 
+Select **View all** when there are more than three alerts. **View reliability**
+opens the affected row in Health with the same project and rolling 24-hour,
+seven-day or 30-day range. The live gateway pulse and current availability
+remain gateway-wide. Opening Health directly shows 24 hours of gateway history.
+
+Select **Failed requests** to review failures in **Usage & cost**, then open
+a request for diagnostics. For a row with no failures, **View requests** shows
+all outcomes, including successful fallbacks. When a provider and a service
+can share a name, choose the provider or service filter. The provider filter
+includes requests from every service that used that provider.
+
 Under **Virtual keys**, select **LiteLLM spend** for a key. The same snapshot is
 available from **Usage & cost** when a key filter is applied. **Refresh spend**
 reads the current LiteLLM counter; the dialog shows its retrieval time and whether

@@ -77,6 +77,7 @@ const state = {
     serviceTimeseriesOffset: 0,
   },
   overviewWindow: "7d",
+  reliabilityName: "",
   projectScope: "",
   usageFilters: {},
   usageTab: "Recent requests",
@@ -473,15 +474,17 @@ function configurePortalShell() {
   document.querySelector("#session-role").textContent = token() ? "Operator token" : admin ? "Admin member" : "Scoped member";
 }
 
-async function navigateToView(view, { replace = false, focus = true, workspace = state.workspace, monitoring = null } = {}) {
+async function navigateToView(view, { replace = false, focus = true, workspace = state.workspace, monitoring = null, reliabilityName = "" } = {}) {
   if (pendingWrites) { setNotice("Wait for the current change to finish before leaving this view."); return; }
   if (hasDirtyForms() && !(await confirmAction("Discard unsaved changes?", "Leaving this view replaces its forms. Choose Cancel to keep editing."))) return;
   clearDirtyForms();
   if (!viewIds.has(view) || !viewAllowed(view)) return;
   state.workspace = workspace;
+  state.reliabilityName = view === "health" ? reliabilityName : "";
   if (monitoring) {
     synchronizeProjectScope(monitoring.projectScope);
     state.usageFilters = monitoring.usageFilters;
+    if (monitoring.usageTab) state.usageTab = monitoring.usageTab;
     resetUsagePagination();
   }
   configurePortalShell();
@@ -735,7 +738,9 @@ async function refresh({ focus = false } = {}) {
     if (view === "project-dashboard") await projectDashboard();
     if (generation !== viewGeneration) return;
     document.querySelector("#last-refreshed").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-    if (focus) content.focus({ preventScroll: true });
+    const investigation = view === "health" && state.reliabilityName && content.querySelector("[data-reliability-filter], [data-reliability-missing]");
+    if (investigation) investigation.focus();
+    else if (focus) content.focus({ preventScroll: true });
   } catch (error) {
     if (generation !== viewGeneration || error.name === "AbortError") return;
     document.querySelector("#last-refreshed").textContent = "Refresh failed";
@@ -853,7 +858,9 @@ async function overview() {
       return `
         <div class="panel-heading"><h3>Gateway attention</h3><span class="badge warn">${missing ? "Unavailable" : `${risks.length} elevated rates`}</span></div>
         <p class="help">${esc(overviewWindowLabel())} · minimum 20 requests · elevated at 5%</p>
-        <div class="attention-list">${missing ? emptyState("Reliability observations are unavailable.") : risks.length ? risks.slice(0, 3).map(overviewRiskRow).join("") : emptyState("No elevated rates in the recorded sample.")}</div>`;
+        <div class="attention-list">${missing ? emptyState("Reliability observations are unavailable.") : risks.length ? risks.slice(0, 3).map(overviewRiskRow).join("") : emptyState("No elevated rates in the recorded sample.")}
+          ${risks.length > 3 ? `<details class="more-alerts"><summary>View all ${risks.length} alerts</summary>${risks.slice(3).map(overviewRiskRow).join("")}</details>` : ""}
+        </div>`;
     }),
     fill("keys", keys, rows => {
       const missing = unavailable("keys");
@@ -880,7 +887,7 @@ async function overview() {
 }
 
 function openOverviewDestination(button) {
-  navigateToView(button.dataset.overviewNav);
+  navigateToView(button.dataset.overviewNav, { reliabilityName: button.dataset.reliabilityName });
 }
 
 function overviewProjectActivity(projectUsage, projectsRows, issues) {
@@ -930,8 +937,8 @@ function overviewRisks(rows) {
 function overviewRiskRow(row) {
   return `<div class="attention-row">
     ${badge(row.tone === "bad" ? "High" : "Review", row.tone)}
-    <span><strong>${esc(row.label)}</strong><small>${esc(row.name)} · ${percent(row.signal)}</small></span>
-    <button type="button" data-overview-nav="health">View reliability</button>
+    <span><strong>${esc(row.name)}</strong><small>${esc(row.label)} · ${percent(row.signal)}</small></span>
+    <button type="button" data-overview-nav="health" data-reliability-name="${attr(row.name)}" aria-label="View reliability for ${attr(row.name)}">View reliability</button>
   </div>`;
 }
 
@@ -942,7 +949,7 @@ function overviewOperationsTable(healthRows, keysRows) {
     healthBadge(row),
     `<strong>${esc(row.error_count || 0)} errors · ${esc(row.fallback_count || 0)} fallbacks</strong><div class="subtle">${averageLatency(row)}</div>`,
     "Recorded usage",
-    `<button type="button" class="icon-button" data-overview-nav="health" aria-label="Inspect health for ${attr(row.name)}"><i class="ti ti-dots" aria-hidden="true"></i></button>`,
+    `<button type="button" class="icon-button" data-overview-nav="health" data-reliability-name="${attr(row.name)}" aria-label="Inspect health for ${attr(row.name)}"><i class="ti ti-dots" aria-hidden="true"></i></button>`,
   ]);
   const key = keysRows.find((row) => !row.revoked_at) || keysRows[0];
   if (key) {
@@ -4368,7 +4375,10 @@ async function health() {
   stopGatewayStatus = mountHealthGatewayStatus({ content: gatewayHost, api, esc, attr, badge, table, Chart });
   const issues = [];
   const historyIssues = [];
-  const recentWindow = new URLSearchParams({ from: new Date(Date.now() - 86400000).toISOString(), to: new Date().toISOString() });
+  const selected = state.reliabilityName;
+  const recentWindow = selected
+    ? overviewUsageQuery()
+    : new URLSearchParams({ from: new Date(Date.now() - 86400000).toISOString(), to: new Date().toISOString() });
   const [ready, rows, healthState, importVersions] = await Promise.all([
     readiness(),
     monitoringPanel(`/admin-ui/admin/provider-health?${recentWindow}`, null, historyIssues),
@@ -4378,10 +4388,14 @@ async function health() {
   if (renderId !== renderGeneration) return;
   state.providerHealthState = healthState;
   state.serviceImportVersions = importVersions;
+  const match = selected && rows?.find(row => row.name === selected);
+  const period = selected ? `${scopeLabel()} · ${overviewWindowLabel()}` : "Last 24 hours";
   content.innerHTML = `
     ${monitoringIssues([...historyIssues, ...issues])}
     <section class="panel">
-      <div class="panel-heading"><h3>Recorded reliability</h3><span class="subtle">Last 24 hours · minimum 20 requests · elevated at 5%</span></div>
+      <div class="panel-heading"><h3>Recorded reliability</h3><span class="subtle">${esc(period)} · minimum 20 requests · elevated at 5%</span></div>
+      ${selected ? `<button type="button" class="link-button" data-clear-reliability>Show gateway-wide history for the last 24 hours</button>` : ""}
+      ${selected && !match ? `<p tabindex="-1" data-reliability-missing>${esc(selected)} · ${rows ? "No requests in this window" : "Reliability unavailable"}</p>` : ""}
       ${recordedReliability(rows, ready.status, historyIssues.length > 0)}
     </section>
     <section class="panel">
@@ -4450,6 +4464,18 @@ async function health() {
   });
   content.prepend(gatewayHost);
   organizeView("health");
+  content.querySelector("[data-clear-reliability]")?.addEventListener("click", () => navigateToView("health"));
+  content.querySelectorAll("[data-reliability-filter]").forEach(button => {
+    button.addEventListener("click", () => navigateToView("usage", { monitoring: {
+      projectScope: state.projectScope,
+      usageTab: "Recent requests",
+      usageFilters: {
+        time_preset: `last_${state.overviewWindow}`,
+        [button.dataset.reliabilityFilter]: selected,
+        status: match.error_count ? "failure" : "",
+      },
+    } }));
+  });
   content.querySelector("[data-retry-monitoring]")?.addEventListener("click", () => refresh());
 }
 
@@ -4469,7 +4495,7 @@ function healthTable(rows) {
   return table(
     ["Name", "Status", "Requests", "Errors", "Timeouts", "Fallbacks", "Avg latency"],
     rows.map((row) => [
-      esc(row.name),
+      row.name === state.reliabilityName ? reliabilityActions(row) : esc(row.name),
       healthBadge(row),
       row.request_count,
       row.error_count,
@@ -4478,6 +4504,18 @@ function healthTable(rows) {
       `${averageLatency(row)} ms`,
     ]),
   );
+}
+
+function reliabilityActions(row) {
+  // Recorded reliability groups by service name, falling back to the provider.
+  // A service can also have the provider's name, so offer both scopes there.
+  const provider = ["litellm", "openai-compatible", "anthropic", "internal-service"].includes(row.name);
+  const filters = provider ? ["provider", "service"] : ["service"];
+  const action = row.error_count ? "Failed requests" : "View requests";
+  return `<strong>${esc(row.name)}</strong>${filters.map(filter => {
+    const label = provider ? `${action} by ${filter}` : action;
+    return `<div><button type="button" class="link-button" data-reliability-filter="${filter}" aria-label="${label} for ${attr(row.name)}">${label}</button></div>`;
+  }).join("")}`;
 }
 
 function healthBadge(row) {
@@ -6196,6 +6234,7 @@ function monitoringHash() {
   const query = new URLSearchParams();
   if (state.projectScope) query.set("project", state.projectScope);
   if (state.overviewWindow !== "7d") query.set("range", state.overviewWindow);
+  if (state.reliabilityName) query.set("reliability", state.reliabilityName);
   for (const [name, value] of Object.entries(state.usageFilters)) {
     if (value && name !== "project_id") query.set(`usage.${name}`, String(value));
   }
@@ -6210,6 +6249,7 @@ function restoreMonitoringHash() {
   const query = new URLSearchParams(location.hash.split("?")[1] || "");
   synchronizeProjectScope(query.get("project") || "");
   state.overviewWindow = ["24h", "7d", "30d"].includes(query.get("range")) ? query.get("range") : "7d";
+  state.reliabilityName = viewFromHash() === "health" ? query.get("reliability") || "" : "";
   state.usageFilters = Object.fromEntries([...query].filter(([key]) => key.startsWith("usage.")).map(([key, value]) => [key.slice(6), value]));
   resetUsagePagination();
 }

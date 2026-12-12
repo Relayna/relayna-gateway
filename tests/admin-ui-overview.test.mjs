@@ -8,9 +8,12 @@ const { window } = new JSDOM('<div id="root"></div>', {
   url: "https://gateway.example/admin-ui#/overview?project=sample",
 });
 window.matchMedia = () => ({ matches: false, addEventListener() {} });
+window.scrollTo = () => {};
+// Exercise the console's no-canvas fallback in jsdom.
+window.HTMLCanvasElement.prototype.getContext = undefined;
 for (const name of [
   "window", "document", "location", "history", "sessionStorage", "MutationObserver", "CustomEvent",
-  "HTMLElement", "HTMLButtonElement", "HTMLCanvasElement", "Node", "Element", "AbortController",
+  "HTMLElement", "HTMLButtonElement", "HTMLCanvasElement", "Node", "Element", "AbortController", "FormData", "Option",
 ]) {
   Object.defineProperty(globalThis, name, { configurable: true, value: window[name] });
 }
@@ -110,6 +113,80 @@ try {
   assert.match(find("[data-overview-issues]").textContent, /summary: .*unavailable/);
   assert.equal(find("#content").getAttribute("aria-busy"), "false");
   console.log("ok - shipped Overview loads panels independently, retries, and isolates superseded and stale data");
+
+  const navigate = async action => {
+    const changed = new Promise(resolve => window.addEventListener("hashchange", resolve, { once: true }));
+    action();
+    await changed;
+    await settle();
+  };
+  const services = ["alpha", "bravo", "charlie", "anthropic", "catalog & search"].map(name => ({
+    name, request_count: 24, error_count: 4, fallback_count: 0, timeout_count: 0, total_latency_ms: 96,
+  }));
+  await navigate(() => { location.hash = "#/health?reliability=%3Cunknown%3E"; });
+  const missing = takeRequests();
+  missing.finish();
+  await settle();
+  assert.equal(document.activeElement, find("[data-reliability-missing]"));
+  assert.match(document.activeElement.textContent, /<unknown> · No requests/);
+  assert.equal(find("[data-reliability-filter]"), null);
+  await navigate(() => { location.hash = "#/health?reliability=anthropic"; });
+  const fallback = takeRequests();
+  fallback.respond("provider-health", [{ ...services[3], error_count: 0, fallback_count: 4 }]);
+  fallback.finish();
+  await settle();
+  assert.equal(find('[data-reliability-filter="provider"]').textContent, "View requests by provider");
+  assert.equal(find('[data-reliability-filter="service"]').textContent, "View requests by service");
+
+  for (const [period, days] of [["24h", 1], ["7d", 7], ["30d", 30]]) {
+    await navigate(() => { location.hash = `#/overview?project=sample&range=${period}&usage.key_id=old`; });
+    const overview = takeRequests();
+    overview.respond("projects", projects);
+    overview.respond("readyz", { status: "ready" });
+    overview.respond("provider-health", services);
+    overview.fail("usage/timeseries");
+    overview.finish();
+    await settle();
+    assert.equal(find(".more-alerts summary").textContent, "View all 5 alerts");
+    find(".more-alerts summary").click();
+    const action = find('[aria-label="View reliability for catalog & search"]');
+    assert.ok(action.closest("details").open);
+    await navigate(() => action.click());
+    const history = takeRequests();
+    const params = history.batch.get("provider-health").url.searchParams;
+    assert.equal(params.get("project_id"), "sample");
+    assert.equal(Math.round((Date.parse(params.get("to")) - Date.parse(params.get("from"))) / 86400000), days);
+    history.respond("provider-health", services);
+    history.finish();
+    await settle();
+    const failed = find("[data-reliability-filter]");
+    assert.equal(document.activeElement, failed);
+    assert.equal(failed.getAttribute("aria-label"), "Failed requests for catalog & search");
+    assert.match(failed.closest(".panel").textContent, /Research/);
+
+    if (days === 30) {
+      await navigate(() => failed.click());
+      const usage = takeRequests();
+      const query = usage.batch.get("usage/summary").url.searchParams;
+      assert.equal(query.get("project_id"), "sample");
+      assert.equal(query.get("status"), "failure");
+      assert.equal(query.get("service"), "catalog & search");
+      assert.equal(query.get("key_id"), null);
+      assert.equal(find('[name="time_preset"]').value, "last_30d");
+      assert.ok(!location.hash.includes("reliability="));
+      usage.finish();
+    } else {
+      await navigate(() => find("[data-clear-reliability]").click());
+      const direct = takeRequests();
+      const query = direct.batch.get("provider-health").url.searchParams;
+      assert.equal(query.get("project_id"), null);
+      assert.equal(Math.round((Date.parse(query.get("to")) - Date.parse(query.get("from"))) / 3600000), 24);
+      direct.finish();
+      await settle();
+      assert.equal(find("[data-reliability-filter]"), null);
+    }
+  }
+  console.log("ok - alert navigation preserves service, project and range and opens filtered failures");
 } finally {
   window.close();
 }
