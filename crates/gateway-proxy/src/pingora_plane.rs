@@ -659,7 +659,7 @@ pub struct PingoraContext {
     guardrail_context: Option<GuardrailContext>,
     guardrail_events: Vec<GuardrailExecutionEvent>,
     guardrail_error: Option<GatewayError>,
-    guardrail_stream_holdback: String,
+    guardrail_stream_holdback: Vec<u8>,
 }
 
 #[async_trait]
@@ -766,7 +766,7 @@ where
             guardrail_context: None,
             guardrail_events: Vec::new(),
             guardrail_error: None,
-            guardrail_stream_holdback: String::new(),
+            guardrail_stream_holdback: Vec::new(),
         }
     }
 
@@ -3129,6 +3129,9 @@ where
             .is_some_and(|plan| !plan.entries.is_empty())
         {
             apply_streaming_guardrails(body, end_of_stream, ctx);
+            if ctx.guardrail_error.is_some() {
+                return Err(PingoraError::new(ErrorType::InternalError));
+            }
         }
         if ctx
             .post_guardrail_plan
@@ -4715,43 +4718,54 @@ fn apply_streaming_guardrails(
     end_of_stream: bool,
     ctx: &mut PingoraContext,
 ) {
-    let Some(chunk) = body.take() else {
-        if end_of_stream && !ctx.guardrail_stream_holdback.is_empty() {
-            let flushed = std::mem::take(&mut ctx.guardrail_stream_holdback);
-            let (redacted, _) = redact_pii_text(&flushed);
-            *body = Some(Bytes::from(redacted));
-        }
-        return;
-    };
-    let Ok(text) = std::str::from_utf8(&chunk) else {
-        ctx.guardrail_error = Some(GatewayError::GuardrailUnavailable);
+    if ctx.guardrail_error.is_some() {
         *body = Some(Bytes::new());
         return;
-    };
+    }
+    // Pingora may deliver EOF separately. Any pending bytes still need the
+    // configured checks, but an empty notification alone is not another event.
+    if body.as_ref().is_none_or(Bytes::is_empty)
+        && (!end_of_stream || ctx.guardrail_stream_holdback.is_empty())
+    {
+        return;
+    }
     let mut combined = std::mem::take(&mut ctx.guardrail_stream_holdback);
-    combined.push_str(text);
+    if let Some(chunk) = body.take() {
+        combined.extend_from_slice(&chunk);
+    }
+    // A UTF-8 scalar may span chunks. Keep an incomplete suffix in the
+    // holdback and reject malformed input or an incomplete final scalar.
+    let text = match std::str::from_utf8(&combined) {
+        Ok(text) => text,
+        Err(error) if !end_of_stream && error.error_len().is_none() => {
+            std::str::from_utf8(&combined[..error.valid_up_to()]).expect("valid UTF-8 prefix")
+        }
+        Err(_) => {
+            ctx.guardrail_error = Some(GatewayError::GuardrailUnavailable);
+            *body = Some(Bytes::new());
+            return;
+        }
+    };
     let split_at = if end_of_stream {
-        combined.len()
-    } else if combined.len() <= 64 {
+        text.len()
+    } else if text.len() <= 64 {
         0
     } else {
-        combined
-            .char_indices()
+        text.char_indices()
             .rev()
             .nth(64)
             .map(|(index, _)| index)
             .unwrap_or(0)
     };
-    let holdback = combined.split_off(split_at);
-    ctx.guardrail_stream_holdback = holdback;
-    let (redacted, _) = redact_pii_text(&combined);
+    let (redacted, _) = redact_pii_text(&text[..split_at]);
+    ctx.guardrail_stream_holdback = combined.split_off(split_at);
+    drop(combined);
     if let (Some(plan), Some(context)) = (
         ctx.during_guardrail_plan.as_ref(),
         ctx.guardrail_context.as_ref(),
     ) {
         let executor = guardrail_executor_for_definitions(&ctx.guardrail_definitions);
-        // Keep the last successful context until execution succeeds. A failed
-        // chunk must not leave subsequent chunks without their guardrail.
+        // Keep the last successful context for diagnostics if the check fails.
         match executor.execute(
             plan,
             GuardrailMode::DuringCall,
@@ -4772,6 +4786,7 @@ fn apply_streaming_guardrails(
                 });
             }
             Err(error) => {
+                ctx.guardrail_stream_holdback.clear();
                 ctx.guardrail_error = Some(error);
                 *body = Some(Bytes::new());
             }
@@ -5663,7 +5678,7 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         guardrail_context: None,
         guardrail_events: Vec::new(),
         guardrail_error: None,
-        guardrail_stream_holdback: String::new(),
+        guardrail_stream_holdback: Vec::new(),
     }
 }
 
@@ -7287,8 +7302,7 @@ mod tests {
         assert!(ctx.guardrail_events.is_empty());
     }
 
-    #[test]
-    fn streaming_guardrails_redact_pii_across_chunks() {
+    fn streaming_guardrail_context() -> PingoraContext {
         let mut ctx = new_pingora_context_for_tests();
         let definition = gateway_core::pii_redact_definition();
         ctx.guardrail_definitions = vec![definition.clone()];
@@ -7296,7 +7310,12 @@ mod tests {
             entries: vec![gateway_core::GuardrailPlanEntry { definition }],
         });
         ctx.guardrail_context = Some(GuardrailContext::default());
+        ctx
+    }
 
+    #[test]
+    fn streaming_guardrails_redact_pii_across_chunks() {
+        let mut ctx = streaming_guardrail_context();
         let mut first = Some(Bytes::from("data: {\"delta\":\"alice@"));
         apply_streaming_guardrails(&mut first, false, &mut ctx);
         let mut second = Some(Bytes::from("example.com\"}\n\n"));
@@ -7315,29 +7334,111 @@ mod tests {
     }
 
     #[test]
-    fn failed_streaming_guardrails_keep_context_and_suppress_later_chunks() {
-        let mut ctx = new_pingora_context_for_tests();
-        ctx.guardrail_context = Some(GuardrailContext::default());
-        ctx.during_guardrail_plan = Some(GuardrailPlan {
-            entries: vec![gateway_core::GuardrailPlanEntry {
-                definition: GuardrailDefinition::new(
-                    "missing-handler",
-                    "Missing handler",
-                    vec![GuardrailMode::DuringCall],
-                    gateway_core::GuardrailFailurePolicy::FailClosed,
-                ),
-            }],
-        });
-        for last in [false, true] {
-            let mut body = Some(Bytes::from_static(b"data: fragment"));
-            apply_streaming_guardrails(&mut body, last, &mut ctx);
+    fn streaming_guardrails_check_pending_output_once_at_empty_eof() {
+        for empty in [None, Some(Bytes::new())] {
+            let mut ctx = streaming_guardrail_context();
+            let mut first = Some(Bytes::from_static(b"data: ready"));
+            apply_streaming_guardrails(&mut first, false, &mut ctx);
+            assert_eq!(first, Some(Bytes::new()));
+            let before = ctx.guardrail_events.len();
+            let mut idle = empty.clone();
+            apply_streaming_guardrails(&mut idle, false, &mut ctx);
+            assert_eq!(idle, empty);
+            assert_eq!(ctx.guardrail_events.len(), before);
+            let mut last = empty.clone();
+            apply_streaming_guardrails(&mut last, true, &mut ctx);
+            assert_eq!(last.unwrap().as_ref(), b"data: ready");
+            assert!(ctx.guardrail_stream_holdback.is_empty());
+            assert_eq!(ctx.guardrail_events.len(), before + 1);
+            assert_eq!(ctx.guardrail_events[before].mode, GuardrailMode::DuringCall);
+
+            let mut repeated = empty.clone();
+            apply_streaming_guardrails(&mut repeated, true, &mut ctx);
+            assert_eq!(repeated, empty);
+            assert_eq!(ctx.guardrail_events.len(), before + 1);
+        }
+    }
+
+    #[test]
+    fn streaming_guardrails_reassemble_split_utf8_and_reject_incomplete_eof() {
+        let mut ctx = streaming_guardrail_context();
+        let mut first = Some(Bytes::from_static(b"caf\xc3"));
+        apply_streaming_guardrails(&mut first, false, &mut ctx);
+        assert_eq!(first, Some(Bytes::new()));
+        assert_eq!(ctx.guardrail_error, None);
+        let mut last = Some(Bytes::from_static(b"\xa9"));
+        apply_streaming_guardrails(&mut last, true, &mut ctx);
+        assert_eq!(last.unwrap(), "café");
+        assert_eq!(ctx.guardrail_error, None);
+
+        let mut ctx = streaming_guardrail_context();
+        let mut first = Some(Bytes::from_static(b"caf\xc3"));
+        apply_streaming_guardrails(&mut first, false, &mut ctx);
+        let mut last = None;
+        apply_streaming_guardrails(&mut last, true, &mut ctx);
+        assert_eq!(last, Some(Bytes::new()));
+        assert_eq!(
+            ctx.guardrail_error,
+            Some(GatewayError::GuardrailUnavailable)
+        );
+        assert!(ctx.guardrail_stream_holdback.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_streaming_guardrails_stop_pingora_and_suppress_later_chunks() {
+        let proxy = RelaynaPingoraProxy::new(
+            Arc::new(MemoryUsageStore::default()),
+            Arc::new(MemoryControlState::default()),
+            PingoraLiteLlmConfig::new(None).unwrap(),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let _client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let mut session = Session::new_h1(Box::new(
+            pingora_core::protocols::l4::stream::Stream::from(server),
+        ));
+        for mut rejected in [Some(Bytes::from_static(b"data: pending")), None] {
+            let mut ctx = streaming_guardrail_context();
+            let mut first = Some(Bytes::from_static(b"data: fragment"));
+            proxy
+                .response_body_filter(&mut session, &mut first, false, &mut ctx)
+                .unwrap();
+            assert!(!ctx.guardrail_stream_holdback.is_empty());
+            let before = ctx.guardrail_events.len();
+            let working_plan = ctx.during_guardrail_plan.replace(GuardrailPlan {
+                entries: vec![gateway_core::GuardrailPlanEntry {
+                    definition: GuardrailDefinition::new(
+                        "missing-handler",
+                        "Missing handler",
+                        vec![GuardrailMode::DuringCall],
+                        gateway_core::GuardrailFailurePolicy::FailClosed,
+                    ),
+                }],
+            });
+            let eof = rejected.is_none();
+            assert!(proxy
+                .response_body_filter(&mut session, &mut rejected, eof, &mut ctx)
+                .is_err());
             assert_eq!(
-                ctx.guardrail_error.take(),
+                ctx.guardrail_error,
                 Some(GatewayError::GuardrailUnavailable)
             );
-            assert_eq!(body, Some(Bytes::new()));
+            assert_eq!(rejected, Some(Bytes::new()));
             assert!(ctx.guardrail_context.is_some());
-            assert!(ctx.guardrail_events.is_empty());
+            assert!(ctx.guardrail_stream_holdback.is_empty());
+            assert_eq!(ctx.guardrail_events.len(), before);
+
+            // Even a recovered handler cannot resume a failed stream.
+            ctx.during_guardrail_plan = working_plan;
+            let mut later = Some(Bytes::from_static(b"data: later"));
+            assert!(proxy
+                .response_body_filter(&mut session, &mut later, true, &mut ctx)
+                .is_err());
+            assert_eq!(later, Some(Bytes::new()));
+            assert_eq!(ctx.guardrail_events.len(), before);
+            assert_eq!(ctx.response_bytes_seen, 0);
         }
     }
 
