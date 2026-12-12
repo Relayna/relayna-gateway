@@ -15,6 +15,11 @@ export async function checkComponentAlignment(tab) {
     };
     return {
       font: getComputedStyle(document.body).fontFamily,
+      attention: [...document.querySelectorAll('.attention-row')].filter(visible).map(node => ({
+        row: rect(node), badge: rect(node.querySelector('.badge')),
+        name: rect(node.querySelector('strong')), rate: rect(node.querySelector('small')),
+        action: rect(node.querySelector('button')),
+      })),
       navigation: [...document.querySelectorAll('.drawer-nav, .result-tabs[role="group"]')].filter(visible).map(node => ({
         name: node.getAttribute('aria-label'), compact: matchMedia('(max-width: 760px)').matches,
         picker: visible(node.querySelector('select')), buttons: [...node.querySelectorAll('button')].filter(visible).length,
@@ -49,6 +54,12 @@ export async function checkComponentAlignment(tab) {
     };
   });
   assert.match(geometry.font, /^"?Manrope"?[, ]/, 'interface text must use Manrope');
+  for (const { row, badge, name, rate, action } of geometry.attention) {
+    for (const item of [name, rate, action]) {
+      assert.ok(Math.abs(item.left - geometry.attention[0].name.left) <= 1, 'Gateway attention content must align across severities');
+      assert.ok(item.left >= badge.right && item.right <= row.right + 1, 'Gateway attention content must fit beside the badge');
+    }
+  }
   for (const menu of geometry.navigation) {
     assert.equal(menu.picker, menu.compact, `${menu.name}: compact screens need a visible section menu`);
     assert.equal(menu.buttons > 0, !menu.compact, `${menu.name}: show one navigation control at a time`);
@@ -84,7 +95,7 @@ export async function checkComponentAlignment(tab) {
     assert.ok(footer.box.left <= footer.form.left + 1 && footer.box.right >= footer.form.right - 1, 'drawer action row must cover the form width');
     for (const field of footer.fields) assert.ok(footer.box.top >= field.bottom - 1, 'drawer actions overlap a field');
   }
-  return { iconButtons: geometry.iconButtons.length, metrics: geometry.metrics.length, flatPanels: geometry.flatPanels.length, footers: geometry.footers.length };
+  return { attention: geometry.attention.length, iconButtons: geometry.iconButtons.length, metrics: geometry.metrics.length, flatPanels: geometry.flatPanels.length, footers: geometry.footers.length };
 }
 
 export async function checkAdminSurfaces(tab, selectedNames = null) {
