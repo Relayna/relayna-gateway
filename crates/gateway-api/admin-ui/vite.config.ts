@@ -23,7 +23,7 @@ export default defineConfig({
     outDir: "../src/static/admin-ui",
     emptyOutDir: true,
     cssCodeSplit: false,
-    minify: false,
+    minify: true,
     rollupOptions: {
       output: {
         codeSplitting: false,
