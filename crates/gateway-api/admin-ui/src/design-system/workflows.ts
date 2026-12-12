@@ -19,7 +19,7 @@ export function workflowIcon(title: string): string {
 }
 
 export function drawerHeading(title: string, closeControl: string, titleId: string): string {
-  const readOnly = /investigation|chart data|request details/i.test(title);
+  const readOnly = /investigation|chart data|request details|task details/i.test(title);
   return `<div class="drawer-heading"><span class="drawer-mark" aria-hidden="true"><i class="ti ti-${workflowIcon(title)}"></i></span><div class="drawer-title"><span class="eyebrow">${readOnly ? "Inspect & analyze" : "Configure gateway"}</span><h3 id="${html(titleId)}">${html(title)}</h3></div>${closeControl}</div>`;
 }
 
@@ -46,8 +46,16 @@ export function mountDrawerNavigation(dialog: HTMLElement): () => void {
   const nav = doc.createElement("nav");
   nav.className = "drawer-nav";
   nav.setAttribute("aria-label", "Editor sections");
+  const label = doc.createElement("label");
+  label.textContent = "Section";
+  const picker = doc.createElement("select");
+  label.append(picker);
+  nav.append(label);
   const buttons = sections.map((section, index) => {
     const title = section.querySelector("summary strong")?.textContent || `Section ${index + 1}`;
+    const option = doc.createElement("option");
+    option.textContent = title;
+    picker.append(option);
     const button = doc.createElement("button");
     button.type = "button";
     button.innerHTML = `<i class="ti ti-${workflowIcon(title)}" aria-hidden="true"></i><span>${html(title)}</span>`;
@@ -55,20 +63,24 @@ export function mountDrawerNavigation(dialog: HTMLElement): () => void {
       section.open = true;
       body.scrollTo({ top: body.scrollTop + section.getBoundingClientRect().top - body.getBoundingClientRect().top - 16 });
       section.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
-      buttons.forEach(item => item.removeAttribute("aria-current"));
-      button.setAttribute("aria-current", "location");
+      setCurrent(index);
     });
     nav.append(button);
     return button;
   });
-  buttons[0].setAttribute("aria-current", "location");
-  const update = () => {
-    const top = body.getBoundingClientRect().top + 60;
-    const current = sections.reduce((index, section, next) => section.getBoundingClientRect().top <= top ? next : index, 0);
+  picker.addEventListener("change", () => buttons[picker.selectedIndex].click());
+  const setCurrent = (current: number) => {
+    picker.selectedIndex = current;
     buttons.forEach((button, index) => {
       if (index === current) button.setAttribute("aria-current", "location");
       else button.removeAttribute("aria-current");
     });
+  };
+  setCurrent(0);
+  const update = () => {
+    const top = body.getBoundingClientRect().top + 60;
+    const current = sections.reduce((index, section, next) => section.getBoundingClientRect().top <= top ? next : index, 0);
+    setCurrent(current);
   };
   body.addEventListener("scroll", update, { passive: true });
   body.before(nav);

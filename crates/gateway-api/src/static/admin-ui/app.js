@@ -21261,7 +21261,7 @@ function workflowIcon(title) {
 	return "adjustments";
 }
 function drawerHeading(title, closeControl, titleId) {
-	const readOnly = /investigation|chart data|request details/i.test(title);
+	const readOnly = /investigation|chart data|request details|task details/i.test(title);
 	return `<div class="drawer-heading"><span class="drawer-mark" aria-hidden="true"><i class="ti ti-${workflowIcon(title)}"></i></span><div class="drawer-title"><span class="eyebrow">${readOnly ? "Inspect & analyze" : "Configure gateway"}</span><h3 id="${html(titleId)}">${html(title)}</h3></div>${closeControl}</div>`;
 }
 function prepareDrawerActions(body) {
@@ -21284,8 +21284,16 @@ function mountDrawerNavigation(dialog) {
 	const nav = doc.createElement("nav");
 	nav.className = "drawer-nav";
 	nav.setAttribute("aria-label", "Editor sections");
+	const label = doc.createElement("label");
+	label.textContent = "Section";
+	const picker = doc.createElement("select");
+	label.append(picker);
+	nav.append(label);
 	const buttons = sections.map((section, index) => {
 		const title = section.querySelector("summary strong")?.textContent || `Section ${index + 1}`;
+		const option = doc.createElement("option");
+		option.textContent = title;
+		picker.append(option);
 		const button = doc.createElement("button");
 		button.type = "button";
 		button.innerHTML = `<i class="ti ti-${workflowIcon(title)}" aria-hidden="true"></i><span>${html(title)}</span>`;
@@ -21293,20 +21301,24 @@ function mountDrawerNavigation(dialog) {
 			section.open = true;
 			body.scrollTo({ top: body.scrollTop + section.getBoundingClientRect().top - body.getBoundingClientRect().top - 16 });
 			section.querySelector("summary")?.focus({ preventScroll: true });
-			buttons.forEach((item) => item.removeAttribute("aria-current"));
-			button.setAttribute("aria-current", "location");
+			setCurrent(index);
 		});
 		nav.append(button);
 		return button;
 	});
-	buttons[0].setAttribute("aria-current", "location");
-	const update = () => {
-		const top = body.getBoundingClientRect().top + 60;
-		const current = sections.reduce((index, section, next) => section.getBoundingClientRect().top <= top ? next : index, 0);
+	picker.addEventListener("change", () => buttons[picker.selectedIndex].click());
+	const setCurrent = (current) => {
+		picker.selectedIndex = current;
 		buttons.forEach((button, index) => {
 			if (index === current) button.setAttribute("aria-current", "location");
 			else button.removeAttribute("aria-current");
 		});
+	};
+	setCurrent(0);
+	const update = () => {
+		const top = body.getBoundingClientRect().top + 60;
+		const current = sections.reduce((index, section, next) => section.getBoundingClientRect().top <= top ? next : index, 0);
+		setCurrent(current);
 	};
 	body.addEventListener("scroll", update, { passive: true });
 	body.before(nav);
@@ -26455,6 +26467,16 @@ function usageTrendConfigs(rows, interval = "hour") {
 		x: row.at,
 		y: measured$1(row.summary[key]) ? row.summary[key] : null
 	}));
+	const line = (key) => {
+		const data = values(key);
+		return {
+			data,
+			pointRadius: data.map(({ y }, i) => y !== null && data[i - 1]?.y == null && data[i + 1]?.y == null ? 3 : 0),
+			tension: .2,
+			borderWidth: 2,
+			spanGaps: false
+		};
+	};
 	const options = (money) => {
 		const result = monitorChartOptions({ money });
 		result.scales.x.type = "linear";
@@ -26470,23 +26492,15 @@ function usageTrendConfigs(rows, interval = "hour") {
 		type: "line",
 		data: { datasets: [{
 			label: "Successes",
-			data: values("success_count"),
+			...line("success_count"),
 			borderColor: chartColor(monitorPalette.teal, "teal"),
 			backgroundColor: chartColor("#EFE4E9", "fill"),
-			fill: true,
-			pointRadius: 0,
-			tension: .2,
-			borderWidth: 2,
-			spanGaps: false
+			fill: true
 		}, {
 			label: "Failures",
-			data: values("failure_count"),
+			...line("failure_count"),
 			borderColor: chartColor(monitorPalette.red, "red"),
-			backgroundColor: chartColor(monitorPalette.red, "red"),
-			pointRadius: 0,
-			tension: .2,
-			borderWidth: 2,
-			spanGaps: false
+			backgroundColor: chartColor(monitorPalette.red, "red")
 		}] },
 		options: options(false)
 	}, {
@@ -42658,7 +42672,7 @@ function keyAccessOptions(options) {
 		return `<label><input type="checkbox" name="key_provider_access" value="${attr(option.id)}" ${option.enabled ? "" : "disabled"}>
         <span><span class="flex items-center gap-2">${providerMark(option.service ? option.kind || "internal-service" : option.provider)}
         <strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong></span>
-        <span class="subtle block break-all">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
+        <span class="subtle block">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
       </label>`;
 	}).join("")}
   </div>`;
@@ -45962,29 +45976,25 @@ async function health() {
 		Chart: auto_default
 	});
 	const issues = [];
+	const historyIssues = [];
 	const recentWindow = new URLSearchParams({
 		from: (/* @__PURE__ */ new Date(Date.now() - 864e5)).toISOString(),
 		to: (/* @__PURE__ */ new Date()).toISOString()
 	});
 	const [ready, rows, healthState, importVersions] = await Promise.all([
 		readiness(),
-		monitoringPanel(`/admin-ui/admin/provider-health?${recentWindow}`, [], issues),
+		monitoringPanel(`/admin-ui/admin/provider-health?${recentWindow}`, null, historyIssues),
 		monitoringPanel("/admin-ui/admin/provider-health/state", [], issues),
 		monitoringPanel("/admin-ui/admin/services/import/versions", [], issues)
 	]);
+	if (renderId !== renderGeneration) return;
 	state.providerHealthState = healthState;
 	state.serviceImportVersions = importVersions;
-	const requestCount = rows.reduce((sum, row) => sum + row.request_count, 0);
-	const errorCount = rows.reduce((sum, row) => sum + row.error_count, 0);
-	const fallbackCount = rows.reduce((sum, row) => sum + row.fallback_count, 0);
-	const errorRate = requestCount ? `${(errorCount / requestCount * 100).toFixed(1)}%` : "0.0%";
-	if (renderId !== renderGeneration) return;
 	content.innerHTML = `
-    ${monitoringIssues(issues)}
+    ${monitoringIssues([...historyIssues, ...issues])}
     <section class="panel">
       <div class="panel-heading"><h3>Recorded reliability</h3><span class="subtle">Last 24 hours · minimum 20 requests · elevated at 5%</span></div>
-      <div class="monitor-history-summary">${stat("Gateway", ready.status)}${stat("Routes observed", rows.length)}${stat("Error rate", errorRate)}${stat("Fallbacks", fallbackCount)}</div>
-      ${healthTable(rows)}
+      ${recordedReliability(rows, ready.status, historyIssues.length > 0)}
     </section>
     <section class="panel">
       <div class="panel-heading">
@@ -46053,6 +46063,16 @@ async function health() {
 	content.prepend(gatewayHost);
 	organizeView("health");
 	content.querySelector("[data-retry-monitoring]")?.addEventListener("click", () => refresh());
+}
+function recordedReliability(rows, gatewayStatus, refreshFailed) {
+	const requestCount = rows?.reduce((sum, row) => sum + row.request_count, 0);
+	const errorCount = rows?.reduce((sum, row) => sum + row.error_count, 0);
+	const fallbackCount = rows?.reduce((sum, row) => sum + row.fallback_count, 0);
+	const errorRate = requestCount ? `${(errorCount / requestCount * 100).toFixed(1)}%` : rows ? "No samples" : "Unavailable";
+	return `
+    ${refreshFailed && rows ? badge("Stale data", "warn") : ""}
+    <div class="monitor-history-summary">${stat("Gateway", gatewayStatus)}${stat("Routes observed", rows?.length ?? "Unavailable")}${stat("Error rate", errorRate)}${stat("Fallbacks", fallbackCount ?? "Unavailable")}</div>
+    ${rows?.length ? healthTable(rows) : emptyState(rows ? "No requests recorded in this period." : "Reliability observations are unavailable.")}`;
 }
 function healthTable(rows) {
 	return table([
@@ -48065,6 +48085,14 @@ function tabulateUsage(root) {
 	nav.className = "result-tabs";
 	nav.setAttribute("role", "group");
 	nav.setAttribute("aria-label", "Usage breakdown");
+	const label = document.createElement("label");
+	label.textContent = "Breakdown";
+	const picker = document.createElement("select");
+	const all = document.createElement("option");
+	all.textContent = "All breakdowns";
+	picker.append(all);
+	label.append(picker);
+	nav.append(label);
 	headings[0].before(nav);
 	const hint = document.createElement("p");
 	hint.className = "sr-only";
@@ -48084,12 +48112,16 @@ function tabulateUsage(root) {
 		button.type = "button";
 		button.textContent = heading.matches("h4") ? heading.textContent : heading.querySelector("h4").textContent;
 		nav.appendChild(button);
+		const option = document.createElement("option");
+		option.textContent = button.textContent;
+		picker.append(option);
 		return {
 			section,
 			button
 		};
 	});
 	const select = (chosen) => {
+		picker.selectedIndex = chosen + 1;
 		state.usageTab = chosen < 0 ? null : sections[chosen].button.textContent;
 		sections.forEach(({ section, button }, index) => {
 			section.hidden = chosen >= 0 && index !== chosen;
@@ -48098,6 +48130,7 @@ function tabulateUsage(root) {
 		hint.textContent = chosen < 0 ? "Showing all breakdowns. Select a breakdown to focus on it." : "Click the selected breakdown again to show all breakdowns.";
 		if (typeof loadVisibleUsageSections === "function") loadVisibleUsageSections(root);
 	};
+	picker.addEventListener("change", () => select(picker.selectedIndex - 1));
 	sections.forEach(({ button }, index) => button.addEventListener("click", () => select(state.usageTab === button.textContent ? -1 : index)));
 	select(state.usageTab === null ? -1 : Math.max(0, sections.findIndex(({ button }) => button.textContent === state.usageTab)));
 }

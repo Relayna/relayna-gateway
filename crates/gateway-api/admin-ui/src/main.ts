@@ -1239,7 +1239,7 @@ function keyAccessOptions(options) {
       return `<label><input type="checkbox" name="key_provider_access" value="${attr(option.id)}" ${option.enabled ? "" : "disabled"}>
         <span><span class="flex items-center gap-2">${providerMark(option.service ? option.kind || "internal-service" : option.provider)}
         <strong>${esc(option.service ? option.label : `${group} · ${option.label}`)}</strong></span>
-        <span class="subtle block break-all">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
+        <span class="subtle block">${option.service ? `${esc(group)} · ` : ""}<code>${esc(option.path)}</code>${option.enabled ? "" : " · Disabled"}</span></span>
       </label>`;
     }).join("")}
   </div>`;
@@ -4299,26 +4299,22 @@ async function health() {
   content.replaceChildren(gatewayHost);
   stopGatewayStatus = mountHealthGatewayStatus({ content: gatewayHost, api, esc, attr, badge, table, Chart });
   const issues = [];
+  const historyIssues = [];
   const recentWindow = new URLSearchParams({ from: new Date(Date.now() - 86400000).toISOString(), to: new Date().toISOString() });
   const [ready, rows, healthState, importVersions] = await Promise.all([
     readiness(),
-    monitoringPanel(`/admin-ui/admin/provider-health?${recentWindow}`, [], issues),
+    monitoringPanel(`/admin-ui/admin/provider-health?${recentWindow}`, null, historyIssues),
     monitoringPanel("/admin-ui/admin/provider-health/state", [], issues),
     monitoringPanel("/admin-ui/admin/services/import/versions", [], issues),
   ]);
+  if (renderId !== renderGeneration) return;
   state.providerHealthState = healthState;
   state.serviceImportVersions = importVersions;
-  const requestCount = rows.reduce((sum, row) => sum + row.request_count, 0);
-  const errorCount = rows.reduce((sum, row) => sum + row.error_count, 0);
-  const fallbackCount = rows.reduce((sum, row) => sum + row.fallback_count, 0);
-  const errorRate = requestCount ? `${((errorCount / requestCount) * 100).toFixed(1)}%` : "0.0%";
-  if (renderId !== renderGeneration) return;
   content.innerHTML = `
-    ${monitoringIssues(issues)}
+    ${monitoringIssues([...historyIssues, ...issues])}
     <section class="panel">
       <div class="panel-heading"><h3>Recorded reliability</h3><span class="subtle">Last 24 hours · minimum 20 requests · elevated at 5%</span></div>
-      <div class="monitor-history-summary">${stat("Gateway", ready.status)}${stat("Routes observed", rows.length)}${stat("Error rate", errorRate)}${stat("Fallbacks", fallbackCount)}</div>
-      ${healthTable(rows)}
+      ${recordedReliability(rows, ready.status, historyIssues.length > 0)}
     </section>
     <section class="panel">
       <div class="panel-heading">
@@ -4387,6 +4383,18 @@ async function health() {
   content.prepend(gatewayHost);
   organizeView("health");
   content.querySelector("[data-retry-monitoring]")?.addEventListener("click", () => refresh());
+}
+
+function recordedReliability(rows, gatewayStatus, refreshFailed) {
+  const requestCount = rows?.reduce((sum, row) => sum + row.request_count, 0);
+  const errorCount = rows?.reduce((sum, row) => sum + row.error_count, 0);
+  const fallbackCount = rows?.reduce((sum, row) => sum + row.fallback_count, 0);
+  const noRate = rows ? "No samples" : "Unavailable";
+  const errorRate = requestCount ? `${((errorCount / requestCount) * 100).toFixed(1)}%` : noRate;
+  return `
+    ${refreshFailed && rows ? badge("Stale data", "warn") : ""}
+    <div class="monitor-history-summary">${stat("Gateway", gatewayStatus)}${stat("Routes observed", rows?.length ?? "Unavailable")}${stat("Error rate", errorRate)}${stat("Fallbacks", fallbackCount ?? "Unavailable")}</div>
+    ${rows?.length ? healthTable(rows) : emptyState(rows ? "No requests recorded in this period." : "Reliability observations are unavailable.")}`;
 }
 
 function healthTable(rows) {
@@ -6316,6 +6324,14 @@ function tabulateUsage(root) {
   nav.className = "result-tabs";
   nav.setAttribute("role", "group");
   nav.setAttribute("aria-label", "Usage breakdown");
+  const label = document.createElement("label");
+  label.textContent = "Breakdown";
+  const picker = document.createElement("select");
+  const all = document.createElement("option");
+  all.textContent = "All breakdowns";
+  picker.append(all);
+  label.append(picker);
+  nav.append(label);
   headings[0].before(nav);
   const hint = document.createElement("p");
   hint.className = "sr-only";
@@ -6332,9 +6348,13 @@ function tabulateUsage(root) {
     button.type = "button";
     button.textContent = heading.matches("h4") ? heading.textContent : heading.querySelector("h4").textContent;
     nav.appendChild(button);
+    const option = document.createElement("option");
+    option.textContent = button.textContent;
+    picker.append(option);
     return { section, button };
   });
   const select = (chosen) => {
+    picker.selectedIndex = chosen + 1;
     state.usageTab = chosen < 0 ? null : sections[chosen].button.textContent;
     sections.forEach(({ section, button }, index) => {
       section.hidden = chosen >= 0 && index !== chosen;
@@ -6343,6 +6363,7 @@ function tabulateUsage(root) {
     hint.textContent = chosen < 0 ? "Showing all breakdowns. Select a breakdown to focus on it." : "Click the selected breakdown again to show all breakdowns.";
     if (typeof loadVisibleUsageSections === "function") loadVisibleUsageSections(root);
   };
+  picker.addEventListener("change", () => select(picker.selectedIndex - 1));
   sections.forEach(({ button }, index) => button.addEventListener("click", () => select(state.usageTab === button.textContent ? -1 : index)));
   select(state.usageTab === null ? -1 : Math.max(0, sections.findIndex(({ button }) => button.textContent === state.usageTab)));
 }

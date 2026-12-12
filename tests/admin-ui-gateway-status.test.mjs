@@ -193,11 +193,13 @@ console.log("ok - gateway snapshot windows, stale/partial/unknown states, quanti
 // Health actions rerender the controller directly, bypassing refresh()'s
 // navigation cleanup. Exercise the real pulse mount through that controller.
 const mainSource = readFileSync(new URL("../crates/gateway-api/admin-ui/src/main.ts", import.meta.url), "utf8");
+const cacheSource = mainSource.slice(mainSource.indexOf("const monitoringCache ="), mainSource.indexOf("async function readiness()"));
 const healthStart = mainSource.indexOf("async function health() {");
 const healthSource = mainSource.slice(healthStart, mainSource.indexOf("\nfunction healthTable(", healthStart));
 const dom = new JSDOM('<main id="content"></main>');
 const intervals = new Map(), liveCharts = new Set(), signals = [];
 let intervalId = 0, statusReads = 0;
+let history = null, stateUnavailable = false;
 class PulseChart {
   constructor(canvas, config) { this.canvas = canvas; this.data = config.data; this.options = config.options; liveCharts.add(this); }
   update() {}
@@ -208,7 +210,8 @@ globalThis.clearInterval = (id) => { intervals.delete(id); };
 const noOp = () => {};
 const controllerHelpers = {
   ...helpers, Chart: PulseChart, state: {}, readiness: async () => ({ status: "ready" }),
-  monitoringPanel: async () => [], monitoringIssues: () => "", stat: () => "",
+  location: { origin: "http://localhost" }, emptyState: esc,
+  stat: (label, value) => `<span>${esc(label)}</span><strong>${esc(value)}</strong>`,
   healthTable: () => "", healthStateTable: () => "", serviceImportVersionsTable: () => "",
   debugBundleView: () => "", handleAsync: (fn) => fn, runHealthChecks: noOp,
   saveProviderHealthState: noOp, fillProviderHealthStateForm: noOp, loadDebugBundle: noOp,
@@ -217,14 +220,45 @@ const controllerHelpers = {
 const controllerNames = Object.keys(controllerHelpers);
 const healthController = new Function("document", "content", "mountHealthGatewayStatus", "api", ...controllerNames, `
   let renderGeneration = 0, stopGatewayStatus = null;
+  ${cacheSource}
   ${healthSource}
   return { health, leave() { ++renderGeneration; stopGatewayStatus?.(); stopGatewayStatus = null; } };
-`)(dom.window.document, dom.window.document.querySelector("main"), mountHealthGatewayStatus, async (_path, options) => {
+`)(dom.window.document, dom.window.document.querySelector("main"), mountHealthGatewayStatus, async (path, options) => {
+  if (path.startsWith("/admin-ui/admin/provider-health?")) {
+    if (history === null) throw new Error("Reporting down");
+    return history;
+  }
+  if (path.endsWith("/state") && stateUnavailable) throw new Error("Current availability down");
+  if (!options) return [];
   ++statusReads; signals.push(options.signal); return envelope;
 }, ...controllerNames.map(name => controllerHelpers[name]));
 try {
+  const historyPanel = () => dom.window.document.querySelector(".monitor-history-summary").parentElement;
+  const metrics = () => [...historyPanel().querySelectorAll("strong")].map(node => node.textContent);
   await healthController.health();
   await tick();
+  assert.deepEqual(metrics(), ["ready", "Unavailable", "Unavailable", "Unavailable"], "a failed history read leaves independent readiness intact");
+  assert.match(historyPanel().textContent, /Reliability observations are unavailable/);
+  assert.ok(dom.window.document.querySelector("[data-retry-monitoring]"));
+  history = [];
+  await healthController.health();
+  assert.deepEqual(metrics(), ["ready", "0", "No samples", "0"], "a successful empty result has no error rate");
+  assert.match(historyPanel().textContent, /No requests recorded/);
+  history = [{ request_count: 20, error_count: 0, fallback_count: 0 }];
+  await healthController.health();
+  assert.deepEqual(metrics(), ["ready", "1", "0.0%", "0"], "measured zero is a valid rate");
+  history = null;
+  await healthController.health();
+  assert.deepEqual(metrics(), ["ready", "1", "0.0%", "0"]);
+  assert.match(historyPanel().textContent, /Stale data/);
+  assert.match(dom.window.document.querySelector(".notice").textContent, /stale data from/);
+  history = [{ request_count: 4, error_count: 1, fallback_count: 0 }, { request_count: 16, error_count: 1, fallback_count: 3 }];
+  stateUnavailable = true;
+  await healthController.health();
+  await tick();
+  assert.deepEqual(metrics(), ["ready", "2", "10.0%", "3"], "rates weight recorded requests across all rows");
+  assert.doesNotMatch(historyPanel().textContent, /Stale data/, "a different source failing cannot mark history as stale");
+  stateUnavailable = false;
   assert.equal(intervals.size, 1);
   assert.ok(liveCharts.size > 0);
   const firstCharts = [...liveCharts];
