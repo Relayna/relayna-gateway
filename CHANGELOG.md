@@ -56,9 +56,15 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ### Release validation
 
-- See the [v1.9.0 benchmark results](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.0/)
-  for memory use, latency, admission outcomes and raw trial data across
-  5, 10, 20, 40, 80 and 100 MiB JSON requests.
+- The [v1.9.0 benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.0/)
+  covered 241 native amd64 trials across 5, 10, 20, 40, 80 and 100 MiB JSON.
+  All 18 confirmation trials completed without transport errors, out-of-memory
+  events or restarts. The full search includes failures at resource limits.
+  Leave memory headroom when choosing production settings.
+- In a [matched 5 MiB comparison](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.0/#same-runner-latency-and-memory-comparison)
+  against v1.8.0, the highest trial p95 was 17.3 ms higher and peak RSS was
+  0.14 MiB higher. Each version ran three trials with 12 seconds of mock
+  service delay per successful request.
 
 ## 1.8.0 - 2026-12-03
 

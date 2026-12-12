@@ -12,7 +12,7 @@ establish a new capacity result.
 
 | Version | Runtime architecture | Coverage | Results |
 | --- | --- | --- | --- |
-| v1.9.0 | Native amd64, separate hosted runners | Validation pending | [Versioned results](v1.9.0.md) |
+| v1.9.0 | Native amd64, separate hosted runners | 241 audited trials, three HTTP-clean confirmations per size, matched 5 MiB comparison with v1.8.0 | [Versioned results](v1.9.0.md) |
 | v1.8.0 | Native amd64, separate hosted runners | 226 audited trials, three resource-stable confirmations per size | [Versioned results](v1.8.0.md) |
 | v1.7.1 | Native amd64, separate hosted runners | 259 audited trials, three resource-stable confirmations per size | [Versioned results](v1.7.1.md) |
 | v1.7.0 | Native amd64, separate hosted runners | 254 audited trials, three resource-stable confirmations per size | [Versioned results](v1.7.0.md) |
