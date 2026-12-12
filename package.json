@@ -8,19 +8,19 @@
     "typecheck:admin-ui": "tsc -p crates/gateway-api/admin-ui/tsconfig.react.json"
   },
   "devDependencies": {
-    "@tabler/icons-webfont": "^3.44.0",
+    "@tabler/icons-webfont": "^3.49.0",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.7",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitest/coverage-v8": "^5.0.1",
+    "@vitest/coverage-v8": "^5.0.3",
     "chart.js": "^4.5.1",
     "jsdom": "^30.1.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.5.4",
     "vite": "^8.3.0",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.3"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.23",
