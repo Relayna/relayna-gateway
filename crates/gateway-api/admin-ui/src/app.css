@@ -1862,7 +1862,13 @@ kbd {
   border-bottom: 1px solid var(--rg-color-border);
 }
 
-.attention-row > span {
+.attention-row > .badge {
+  width: 5.25em;
+  margin: 0;
+  justify-content: center;
+}
+
+.attention-row > span:not(.badge) {
   min-width: 0;
   display: grid;
   gap: 2px;
