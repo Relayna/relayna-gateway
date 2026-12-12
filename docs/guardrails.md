@@ -43,7 +43,12 @@ non-JSON response passes through unchanged using the received bytes or the
 existing buffer. Gateway releases the original JSON bytes after parsing and
 keeps the input reservation through serialization. The response size limit
 still applies to both input and rewritten output. Streaming responses use
-during-call guardrails and retain their existing holdback window.
+during-call guardrails and retain their existing holdback window. Gateway
+checks the final held bytes even when the upstream sends its end signal
+separately. A blocked response or a failed check with `fail_closed` stops
+the stream and discards pending output. Clients may already have received
+earlier checked chunks. A UTF-8 character split across chunks is reassembled
+before inspection.
 
 ## Set Up the Catalog
 
