@@ -1388,6 +1388,29 @@ describe("Gateway customer usage", () => {
     await screen.findByText(/No tagged requests/);
   });
 
+  it("describes the applied report scope beside both export actions as dates and customers change", async () => {
+    const p = props();
+    p.api.mockResolvedValue({ litellm: false });
+    render(<CustomerUsage {...p} projectLabel="Research team" keyId="key-id" keyLabel="Worker (prefix)" />);
+    const download = screen.getByRole("button", { name: "Export Gateway customers (CSV)" });
+    const copy = screen.getByRole("button", { name: "Copy export curl" });
+    const scope = document.getElementById(download.getAttribute("aria-describedby")!)!;
+    expect(copy.getAttribute("aria-describedby")).toBe(scope.id);
+    expect(scope.textContent).toContain("Project Research team · Key Worker (prefix) · All customers");
+    expect(scope.textContent).toContain("2026-11-12 through 2026-11-13 UTC");
+    expect(scope.textContent).toContain("Provider, model, status and other Usage filters do not apply");
+    fireEvent.change(screen.getByLabelText("To (UTC day)"), { target: { value: "" } });
+    expect(scope.textContent).toContain("Choose both UTC dates");
+    fireEvent.change(screen.getByLabelText("To (UTC day)"), { target: { value: "2026-11-19" } });
+    fireEvent.change(screen.getByLabelText("Customer ID (exact)"), { target: { value: " account.one " } });
+    expect(scope.textContent).toContain("Customer account.one · 2026-11-12 through 2026-11-19 UTC");
+    fireEvent.click(copy);
+    await screen.findByText("Export curl copied.");
+    expect(p.onCopyExport).toHaveBeenCalledWith(
+      `${nativePath}/export.csv?start_date=2026-11-12&end_date=2026-11-19&project_id=research&key_id=key-id&customer_id=account.one`,
+    );
+  });
+
   it("exports the native scope and reports copying, failure, and cancellation", async () => {
     const p = props();
     let finish!: () => void;
@@ -1466,7 +1489,7 @@ describe("LiteLLM customer costs", () => {
     expect(container.querySelector("customer")).toBeNull();
     expect(screen.getByText("$0.00001234")).toBeTruthy();
     expect(screen.getByText("$0.0000")).toBeTruthy();
-    expect(screen.getByText(/other Usage filters do not apply/)).toBeTruthy();
+    expect(screen.getByText(/including traffic outside Gateway.*other Usage filters do not apply/)).toBeTruthy();
   });
   it("distinguishes empty customer data, missing mapping, upstream unavailable, and read failure", async () => {
     const api = vi.fn()
@@ -1593,7 +1616,12 @@ describe("LiteLLM customer costs", () => {
     const onCopyExport = vi.fn(async () => {});
     render(<LiteLlmCustomerSpend keyId="gateway-key" {...range} api={async () => snapshot()} onExport={onExport} onCopyExport={onCopyExport} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Customer ID (exact)" }), { target: { value: "customer-one" } });
-    fireEvent.click(screen.getByRole("button", { name: "Export all customers (CSV)" }));
+    const download = screen.getByRole("button", { name: "Export all customers (CSV)" });
+    const scope = document.getElementById(download.getAttribute("aria-describedby")!)!;
+    expect(scope.textContent).toContain("Credential mapped to key gateway-key · 2026-11-12 through 2026-11-13 UTC");
+    expect(scope.textContent).toContain("Customer ID, page size and other Usage filters do not apply");
+    expect(scope.textContent).not.toContain("customer-one");
+    fireEvent.click(download);
     expect(onExport.mock.calls[0][0]).toEqual({ start_date: "2026-11-12", end_date: "2026-11-13" });
     expect(onExport.mock.calls[0][1].aborted).toBe(false);
     expect((loadButton() as HTMLButtonElement).disabled).toBe(false);
@@ -1621,7 +1649,7 @@ describe("LiteLLM customer costs", () => {
     const query = new URL(api.mock.calls.at(-1)![0], "http://test").searchParams;
     expect(query.get("page_size")).toBe("100");
     expect(query.get("end_date")).toBe("2026-11-14");
-    expect(screen.getByText(/2026-11-12 through 2026-11-14/).textContent).not.toContain("Retrieved");
+    expect(screen.getByText(/Key mapping · 2026-11-12 through 2026-11-14/).textContent).not.toContain("Retrieved");
     fireEvent.change(screen.getByRole("searchbox", { name: "Customer ID (exact)" }), { target: { value: "é".repeat(513) } });
     fireEvent.click(loadButton());
     expect(screen.getByText(/up to 1,024 bytes/)).toBeTruthy();

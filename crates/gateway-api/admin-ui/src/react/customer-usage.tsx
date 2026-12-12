@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, Field, Input, NativeSelect } from "../components/ui";
 import { customerSpendDates, LiteLlmCustomerSpend } from "./litellm-customer-spend";
@@ -15,6 +15,8 @@ type CustomerPage = {
 type Props = Pick<LiteLlmProps, "from" | "to"> & {
   projectId: string | null;
   keyId: string | null;
+  projectLabel?: string | null;
+  keyLabel?: string | null;
   api: (path: string, options: { signal: AbortSignal }) => Promise<unknown>;
   onExport: (path: string, dates: DateRange, signal: AbortSignal) => Promise<void>;
   onCopyExport: (path: string) => Promise<void>;
@@ -43,7 +45,7 @@ export function CustomerUsage(props: Props) {
     {sourceError && <p role="status">LiteLLM source availability could not be checked.</p>}
     {liteLlmKey ? <>
       <Button onClick={props.onShowLiteLlmSpend}>View LiteLLM reported spend</Button>
-      <LiteLlmCustomerSpend keyId={liteLlmKey} from={from} to={to} api={(path, options) => api(path, options) as ReturnType<LiteLlmProps["api"]>}
+      <LiteLlmCustomerSpend keyId={liteLlmKey} keyLabel={props.keyLabel} from={from} to={to} api={(path, options) => api(path, options) as ReturnType<LiteLlmProps["api"]>}
         onExport={(dates, signal) => props.onExport(liteLlmExportPath(liteLlmKey, dates), dates, signal)}
         onCopyExport={dates => props.onCopyExport(liteLlmExportPath(liteLlmKey, dates))} />
     </> : <GatewayCustomerUsage {...props} />}
@@ -54,7 +56,8 @@ function liteLlmExportPath(keyId: string, dates: DateRange) {
   return `/admin-ui/admin/keys/${encodeURIComponent(keyId)}/litellm-customer-spend/export.csv?${new URLSearchParams(dates)}`;
 }
 
-function GatewayCustomerUsage({ projectId, keyId, from, to, api, onExport, onCopyExport }: Props) {
+function GatewayCustomerUsage({ projectId, projectLabel, keyId, keyLabel, from, to, api, onExport, onCopyExport }: Props) {
+  const scopeId = useId();
   const [dates, setDates] = useState(() => customerSpendDates(from, to));
   const [id, setId] = useState("");
   const [page, setPage] = useState<CustomerPage | null>(null);
@@ -126,17 +129,23 @@ function GatewayCustomerUsage({ projectId, keyId, from, to, api, onExport, onCop
   if (!projectId && !keyId) return <p>Select a project or virtual key and apply filters to view Gateway customer usage.</p>;
 
   return <div className="grid min-w-0 gap-[var(--rg-space-4)]">
-    <p className="help">Relayna Gateway records customer usage from the x-customer-id request header. Choose UTC dates. The applied project and key define the report scope.</p>
+    <p className="help">Relayna Gateway groups requests by the x-customer-id header. Choose whole UTC days and optionally filter by exact customer ID.</p>
     <form id="gateway-customer-usage-form" className="form-grid" onSubmit={event => { event.preventDefault(); void load([null]); }}>
       <Field label="From (UTC day)"><Input type="date" required disabled={busy || exporting} value={dates.start_date} onChange={event => { setDates({ ...dates, start_date: event.target.value }); reset(); }} /></Field>
       <Field label="To (UTC day)"><Input type="date" required disabled={busy || exporting} value={dates.end_date} onChange={event => { setDates({ ...dates, end_date: event.target.value }); reset(); }} /></Field>
       <Field label="Customer ID (exact)"><Input type="search" maxLength={128} disabled={busy || exporting} value={id} onChange={event => { setId(event.target.value); reset(); }} /></Field>
       <div className="actions wide-field"><Button type="submit" disabled={busy}>{busy ? "Loading customer usage…" : "Load customer usage"}</Button></div>
     </form>
+    <p id={scopeId} className="subtle min-w-0 break-words">
+      <strong>Report and CSV</strong> · {projectId && <>Project {projectLabel || projectId} · </>}
+      {keyId ? <>Key {keyLabel || keyId}</> : "All keys"} · {id.trim() ? <>Customer {id.trim()}</> : "All customers"} ·{" "}
+      {dates.start_date && dates.end_date ? <>{dates.start_date} through {dates.end_date} UTC</> : "Choose both UTC dates"}.
+      <br />Provider, model, status and other Usage filters do not apply. Export includes all matching pages.
+    </p>
     <div className="actions">
-      <Button disabled={exporting} onClick={() => void exportCsv(false)}>Export Gateway customers (CSV)</Button>
+      <Button aria-describedby={scopeId} disabled={exporting} onClick={() => void exportCsv(false)}>Export Gateway customers (CSV)</Button>
       {exporting && <Button onClick={() => { exportRequest.current?.abort(); setExporting(false); setExportStatus("Export cancelled."); }}>Cancel export</Button>}
-      <Button onClick={() => void exportCsv(true)}>Copy export curl</Button>
+      <Button aria-describedby={scopeId} onClick={() => void exportCsv(true)}>Copy export curl</Button>
     </div>
     <p role="status" className={exportStatus ? "help" : "sr-only"}>{exportStatus}</p>
     {error && <p role="alert">{error}</p>}

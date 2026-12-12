@@ -19,6 +19,7 @@ type CustomerSpend = {
 };
 type Props = {
   keyId: string;
+  keyLabel?: string | null;
   from?: string | null;
   to?: string | null;
   api: (path: string, options: { signal: AbortSignal }) => Promise<CustomerSpend>;
@@ -35,10 +36,11 @@ export function customerSpendDates(from?: string | null, to?: string | null): Da
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 8 });
 
-export function LiteLlmCustomerSpend({ keyId, from, to, api, onExport, onCopyExport }: Props) {
+export function LiteLlmCustomerSpend({ keyId, keyLabel, from, to, api, onExport, onCopyExport }: Props) {
   const titleId = useId();
   const hintId = useId();
   const searchHintId = useId();
+  const scopeId = useId();
   const [dates, setDates] = useState(() => customerSpendDates(from, to));
   const [customerId, setCustomerId] = useState("");
   const [pageSize, setPageSize] = useState("50");
@@ -130,12 +132,16 @@ export function LiteLlmCustomerSpend({ keyId, from, to, api, onExport, onCopyExp
       <p id={searchHintId} className="help wide-field">Leave Customer ID blank to browse registered-customer pages. Only customers with activity for the mapped credential appear; a page can be empty and still have a next page. Enter an exact ID to look it up directly.</p>
       <div className="form-actions wide-field"><Button type="submit" disabled={busy}>{busy ? "Loading customer costs…" : "Load customer costs"}</Button></div>
     </form>
+    <p id={scopeId} className="subtle min-w-0 break-words">
+      <strong>LiteLLM CSV</strong> · Credential mapped to key {keyLabel || keyId} ·{" "}
+      {dates.start_date && dates.end_date ? <>{dates.start_date} through {dates.end_date} UTC</> : "Choose both UTC dates"}.
+      <br />Export includes every registered customer with activity on this credential. Customer ID, page size and other Usage filters do not apply.
+    </p>
     <div className="form-actions">
-      <Button disabled={exporting} onClick={() => void exportAll()}>Export all customers (CSV)</Button>
+      <Button aria-describedby={scopeId} disabled={exporting} onClick={() => void exportAll()}>Export all customers (CSV)</Button>
       {exporting && <Button onClick={cancelExport}>Cancel export</Button>}
-      <Button onClick={() => void copyExport()}>Copy export curl</Button>
+      <Button aria-describedby={scopeId} onClick={() => void copyExport()}>Copy export curl</Button>
     </div>
-    <p className="help">Export includes every currently registered customer with activity for this mapped credential in the selected UTC dates. The customer-ID filter and page size do not limit it. Large exports stream to disk in supported browsers.</p>
     <p role="status" aria-live="polite">{exportMessage}</p>
     <div role="status" aria-live="polite" aria-busy={busy}>
       {!snapshot && !busy && !error && <p className="help">Load recorded customers for these dates (up to 366 days). All time defaults to the last 30 UTC days.</p>}
