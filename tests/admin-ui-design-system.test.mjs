@@ -37,6 +37,7 @@ const generatedCss = read("crates/gateway-api/src/static/admin-ui/app.css");
 test("admin ui source is built through Vite into the existing static asset contract", () => {
   assert.match(packageJson, /"build:admin-ui"/);
   assert.match(packageJson, /vite build --config crates\/gateway-api\/admin-ui\/vite\.config\.ts/);
+  assert.match(viteConfig, /minify: true/);
   assert.match(viteConfig, /base: "\/admin-ui\/"/);
   assert.match(viteConfig, /outDir: "\.\.\/src\/static\/admin-ui"/);
   assert.match(viteConfig, /entryFileNames: "app\.js"/);
@@ -84,13 +85,14 @@ test("admin ui design system exposes 2.0 tokens and operator-console components"
   }
 });
 
-test("generated admin ui uses design-system helpers and exposes release controls", () => {
+test("admin ui uses design-system helpers and exposes release controls", () => {
+  // The minifier renames internal helpers. Check their use in the controller
+  // and keep user-facing control assertions against the shipped assets.
+  const controller = read("crates/gateway-api/admin-ui/src/main.ts");
+  for (const helper of ["badge", "panel", "tableWrap", "auditLogTemplate", "importDiffTemplate"]) {
+    assert.ok(controller.includes(helper + "("), `missing call to ${helper}`);
+  }
   for (const marker of [
-    "function badge",
-    "function panel",
-    "function tableWrap",
-    "function auditLogTemplate",
-    "function importDiffTemplate",
     "Audit filters",
     "Export options",
     "GATEWAY_OPERATOR_TOKEN",
@@ -109,5 +111,5 @@ test("admin ui design system keeps secret handling write-only or show-once", () 
   assert.match(generatedJs, /name="credential" type="password"/);
   assert.match(generatedJs, /name="token" type="password"/);
   assert.match(generatedJs, /name="bearer_token" type="password"/);
-  assert.doesNotMatch(generatedJs, /state\.studioConnection\.token\b/);
+  assert.doesNotMatch(generatedJs, /\.studioConnection\??\.token\b/);
 });

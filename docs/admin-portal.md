@@ -111,7 +111,8 @@ npm ci
 npm run build:admin-ui
 ```
 
-The generated files remain checked in under
+The production build minifies JavaScript and CSS. The generated files
+remain checked in under
 `crates/gateway-api/src/static/admin-ui` so the Rust control-plane binary can
 serve `/admin-ui`, `/admin-ui/app.js`, and `/admin-ui/app.css` without a
 separate frontend deployment.
@@ -1335,12 +1336,16 @@ human users, temporary automation, demos, and CI jobs.
 
 ## Overview reliability and LiteLLM reported spend
 
-Overview reads only the summary, request timeseries and project breakdown it
-renders. It no longer loads the full Usage dashboard, which also computes
-service, endpoint, model, provider, task and unused-key sections. Analytics reads
-have a 30-second deadline; ordinary control reads keep their eight-second limit.
-Navigation cancels old reads. Failed sources show unavailable or explicitly
-labeled cached data, with Retry sources; a failed request is never zero activity.
+Overview displays readiness, activity totals, request volume and reliability
+alerts as each source responds. You can investigate an alert or change the
+time range while project activity, inventory or recent audit entries load.
+The toolbar shows the update time once all panels finish loading.
+
+Overview requests only the summary, timeseries and project breakdown from
+Usage. Analytics reads have a 30-second deadline. Ordinary control reads keep
+their eight-second limit. Navigation cancels old reads. Failed sources show
+unavailable or explicitly labeled cached data. Select **Retry sources** to
+refresh without waiting for pending reads to finish.
 The 24-hour and seven-day graphs include both partially filled boundary hours.
 
 Under **Virtual keys**, select **LiteLLM spend** for a key. The same snapshot is

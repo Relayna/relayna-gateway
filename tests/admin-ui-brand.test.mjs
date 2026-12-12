@@ -36,11 +36,11 @@ assert.equal(doc.querySelector(".brand-tagline").textContent, identity.taglines.
 assert.match(doc.querySelector(".login-brand-message p").textContent, /Connected work\. Clear direction\./);
 assert.equal(doc.querySelector('link[rel="icon"]').getAttribute("href"), "/admin-ui/favicon.ico");
 const css = read("crates/gateway-api/src/static/admin-ui/app.css").toString();
-assert.match(css, /font-family: "?Manrope/);
+assert.match(css, /font-family:\s*"?Manrope/);
 assert.match(css, /admin-ui-Manrope-4\.505\.woff2/);
-assert.match(css, /font-weight: 200 800/);
+assert.match(css, /font-weight:\s*200 800/);
 assert.doesNotMatch(css, /RelaynaSignal|RelaynaPortico|Relayna Round/);
-assert.match(css, /--rg-brand-body: var\(--rn-color-brand-frame\)/);
+assert.match(css, /--rg-brand-body:\s*var\(--rn-color-brand-frame\)/);
 
 assert.equal(identity.version, "0.4.0");
 assert.equal(identity.campaign.name, "Open Signal");

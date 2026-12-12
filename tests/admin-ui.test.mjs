@@ -90,11 +90,11 @@ test("portal uses Entra BFF sessions and preserves explicit break-glass access",
   assert.match(html, /id="access-state-sign-out"[^>]*>Sign out and switch account/);
   assert.match(html, /Route intelligence\. Keep control\./);
   assert.match(html, /Your identity tokens stay server-side/);
-  assert.match(css, /\.login-primary img[\s\S]*width: 215px[\s\S]*height: auto/);
-  assert.match(css, /\.login-primary \{[\s\S]*width: 100%[\s\S]*justify-content: center/);
-  assert.match(css, /\.nav-groups \{[\s\S]*align-content: start/);
-  assert.match(css, /\.login-shell[\s\S]*grid-template-columns: minmax\(430px, 56fr\) minmax\(420px, 44fr\)/);
-  assert.match(css, /@media \(max-width: 760px\)[\s\S]*\.login-shell \{[\s\S]*display: block/);
+  assert.match(css, /\.login-primary img\s*\{[^}]*width:\s*215px[^}]*height:\s*auto/);
+  assert.match(css, /\.login-primary\s*\{(?=[^}]*width:\s*100%)[^}]*justify-content:\s*center/);
+  assert.match(css, /\.nav-groups\s*\{[^}]*align-content:\s*start/);
+  assert.match(css, /\.login-shell\s*\{[^}]*grid-template-columns:\s*minmax\(430px,\s*56fr\) minmax\(420px,\s*44fr\)/);
+  assert.match(css, /@media \((?:max-width:\s*|width\s*<=\s*)760px\)[\s\S]*\.login-shell\s*\{[^}]*display:\s*block/);
   assert.match(js, /\/admin-ui\/auth\/config/);
   assert.match(js, /\/admin-ui\/auth\/session/);
   assert.match(js, /\/admin-ui\/auth\/logout/);
@@ -163,7 +163,7 @@ test("service-owner workspace uses scoped owner APIs and responsive dashboards",
   assert.match(css, /\.owner-incident-chart-wrap/);
   assert.match(css, /\.owner-request-filters/);
   assert.match(css, /\.owner-request-drawer/);
-  assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.owner-dashboard-grid/);
+  assert.match(css, /@media \((?:max-width:\s*|width\s*<=\s*)700px\)[\s\S]*\.owner-dashboard-grid/);
 });
 
 test("project-owner workspace uses exact project APIs and the shared monitoring role", () => {
@@ -213,7 +213,7 @@ test("admin portal exposes responsive operator navigation and accessible workflo
   for (const style of [".nav-backdrop", ".command-palette", ".form-section", ".sticky-form-actions", ".overview-chart-wrap"]) {
     assert.match(css, new RegExp(style.replace(".", "\\.")));
   }
-  assert.match(css, /@media \(max-width: 920px\)/);
+  assert.match(css, /@media \((?:max-width:\s*|width\s*<=\s*)920px\)/);
 });
 
 test("command palette respects the active workspace and keeps rows readable", () => {
@@ -222,9 +222,9 @@ test("command palette respects the active workspace and keeps rows readable", ()
   assert.match(js, /const commands = commandViewsForWorkspace\(\)/);
   assert.match(js, /state\.workspace === "owner"/);
   assert.match(css, /\.command-palette\s*\{[^}]*overflow:\s*hidden/s);
-  assert.match(css, /\.command-list\s*\{[^}]*grid-auto-rows:\s*minmax\(48px, auto\)/s);
+  assert.match(css, /\.command-list\s*\{[^}]*grid-auto-rows:\s*minmax\(48px,\s*auto\)/s);
   assert.match(css, /\.command-item\s*\{[^}]*white-space:\s*normal/s);
-  assert.match(css, /\.command-item > span\s*\{[^}]*min-width:\s*0/s);
+  assert.match(css, /\.command-item\s*>\s*span\s*\{[^}]*min-width:\s*0/s);
 });
 
 test("admin portal calls the expected gateway admin APIs", () => {
@@ -519,7 +519,7 @@ test("services expose route choices and cost mode guidance", () => {
   assert.match(js, /async function syncSelectedStudioServices\(event\)/);
   assert.match(js, /\/admin-ui\/admin\/services\/sync/);
   assert.match(js, /data-import-sync/);
-  assert.match(js, /function importDiffTemplate/);
+  assert.match(sourceJs, /importDiffTemplate\(preview\.diff\)/);
   assert.match(js, /Fixed records the configured estimate per request/);
   assert.match(js, /Passthrough records provider-reported response cost/);
   assert.match(js, /function pricingRulesEditor\(rules\)/);
@@ -548,7 +548,7 @@ test("studio import modal constrains and scrolls wide service tables", () => {
   assert.match(js, /studio-import-table/);
   assert.match(js, /service-picker-table/);
   assert.match(css, /\.modal-scroll/);
-  assert.match(css, /max-height: calc\(100vh - 32px\)/);
+  assert.match(css, /max-height:\s*calc\(100vh - 32px\)/);
   assert.match(css, /\.studio-import-table table/);
   assert.match(css, /\.service-picker-table table/);
 });
@@ -783,9 +783,9 @@ test("admin portal escapes rendered user-controlled values", () => {
 });
 
 test("admin portal remains usable on narrow screens", () => {
-  assert.match(css, /@media \(max-width: 760px\)/);
-  assert.match(css, /grid-template-columns: 1fr/);
-  assert.match(css, /overflow-x: auto/);
+  assert.match(css, /@media \((?:max-width:\s*|width\s*<=\s*)760px\)/);
+  assert.match(css, /grid-template-columns:\s*1fr/);
+  assert.match(css, /overflow-x:\s*auto/);
 });
 
 // DOM clears currentTarget after dispatch; confirmation resumes asynchronously.

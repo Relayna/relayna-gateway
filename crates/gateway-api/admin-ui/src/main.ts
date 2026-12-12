@@ -750,78 +750,137 @@ async function overview() {
   const renderId = ++renderGeneration;
   const issues = [];
   const usageQuery = overviewUsageQuery();
-  const [summary, timeseries, projectUsage, healthRows, ready, keysRows, openaiRoutes, anthropicRoutes, servicesRows, projectsRows, auditEvents, policyLayers] = await Promise.all([
-    monitoringPanel(`/admin-ui/admin/usage/summary?${usageQuery}`, {}, issues),
-    monitoringPanel(`/admin-ui/admin/usage/timeseries?${usageQuery}`, [], issues),
-    monitoringPanel(`/admin-ui/admin/usage/by-project?${usageQuery}`, [], issues),
-    monitoringPanel(`/admin-ui/admin/provider-health?${usageQuery}`, [], issues),
-    readiness(),
-    monitoringPanel("/admin-ui/admin/keys", [], issues),
-    monitoringPanel("/admin-ui/admin/openai-routes", [], issues),
-    monitoringPanel("/admin-ui/admin/anthropic-routes", [], issues),
-    monitoringPanel("/admin-ui/admin/services", [], issues),
-    monitoringPanel("/admin-ui/admin/projects", [], issues),
-    monitoringPanel("/admin-ui/admin/audit-events?limit=8", [], issues),
-    monitoringPanel("/admin-ui/admin/policy-layers", [], issues),
-  ]);
-  if (renderId !== renderGeneration) return;
-  state.projects = projectsRows;
-  syncProjectScope();
-  const scopedKeys = state.projectScope ? keysRows.filter((key) => key.project_id === state.projectScope) : keysRows;
-  const activeKeys = scopedKeys.filter((key) => ["active", "non-expiring"].includes(keyLifecycle(key))).length;
-  const enabledRoutes =
-    openaiRoutes.filter((route) => route.enabled).length + anthropicRoutes.filter((route) => route.enabled).length;
-  const totalRoutes = openaiRoutes.length + anthropicRoutes.length;
-  const enabledServices = servicesRows.filter((service) => service.enabled).length;
-  const risks = overviewRisks(healthRows);
-  const readyState = ready.status === "ready";
-  if (renderId !== renderGeneration) return;
+  const current = () => renderId === renderGeneration && state.view === "overview";
+  const unavailable = (source) => issues.some(issue => issue.startsWith(`${source}:`) && issue.endsWith("unavailable"));
+  const loading = (name, label) => `<p class="subtle" data-overview-loading="${name}" aria-busy="true">Loading ${label}…</p>`;
+  const caption = () => `${scopeLabel()} · ${overviewWindowLabel()}`;
   content.innerHTML = `
-    ${monitoringIssues(issues)}
-    <div class="readiness-banner ${readyState ? "good" : "bad"}" role="status"><i class="ti ${readyState ? "ti-circle-check" : "ti-alert-triangle"}" aria-hidden="true"></i><span><strong>Gateway ${esc(ready.status.replaceAll("_", " "))}.</strong> ${ready.detail ? esc(ready.detail) : "Current readiness · gateway-wide"}</span><button type="button" class="link-button" data-overview-nav="health">View health →</button></div>
+    <div data-overview-issues hidden></div>
+    ${loading("readiness", "readiness")}
     <section class="page-insights" aria-label="Gateway activity summary">
-      ${insightStrip([
-        { label: "Requests", value: summary.request_count, icon: "arrows-exchange" },
-        { label: "Success rate", value: summary.request_count > 0 && typeof summary.failure_count === "number" ? percent(1 - summary.failure_count / summary.request_count) : null, icon: "circle-check", detail: `${summary.failure_count ?? "Unknown"} recorded failures` },
-        { label: "Average latency", value: summary.average_latency_ms == null ? null : `${Math.round(summary.average_latency_ms)} ms`, icon: "clock" },
-        { label: "Estimated cost", value: summary.estimated_cost_usd == null ? null : money(summary.estimated_cost_usd), icon: "coin", detail: "Recorded reporting estimate · USD" },
-      ], { label: `${scopeLabel()} · ${overviewWindowLabel()}` })}
+      ${loading("summary", "activity summary")}
     </section>
     <div class="overview-insights">
       <section class="panel chart-panel">
-        <div class="panel-heading chart-heading"><div><h3>Request volume</h3><span class="subtle">${esc(scopeLabel())} · ${esc(overviewWindowLabel())}</span></div></div>
-        ${overviewRequestVolume(timeseries, issues)}
+        <div class="panel-heading chart-heading"><div><h3>Request volume</h3><span class="subtle" data-overview-caption>${esc(caption())}</span></div></div>
+        ${loading("volume", "request volume")}
         <button type="button" class="link-button" data-overview-nav="usage">Explore requests →</button>
       </section>
       <section class="panel attention-panel">
-        <div class="panel-heading"><h3>Gateway attention</h3><span class="badge warn">${issues.some((issue) => issue.startsWith("provider-health:") && issue.endsWith("unavailable")) ? "Unavailable" : `${risks.length} elevated rates`}</span></div>
-        <p class="help">${esc(overviewWindowLabel())} · minimum 20 requests · elevated at 5%</p>
-        <div class="attention-list">${issues.some((issue) => issue.startsWith("provider-health:") && issue.endsWith("unavailable")) ? emptyState("Reliability observations are unavailable.") : risks.length ? risks.slice(0, 3).map(overviewRiskRow).join("") : emptyState("No elevated rates in the recorded sample.")}</div>
-        ${distributionBars("Key lifecycle", [
-          { label: "Active", value: issues.some(issue => issue.startsWith("keys:") && issue.endsWith("unavailable")) ? null : activeKeys, tone: "good" },
-          { label: "Expired", value: issues.some(issue => issue.startsWith("keys:") && issue.endsWith("unavailable")) ? null : scopedKeys.filter(key => keyLifecycle(key) === "expired").length, tone: "bad" },
-        ], { caption: `Saved key lifecycle in ${scopeLabel()}; an active key still requires policy approval.` })}
+        ${loading("attention", "reliability observations")}
+        ${loading("keys", "key lifecycle")}
         <button type="button" class="link-button" data-overview-nav="keys">Review virtual keys →</button>
       </section>
     </div>
-    ${overviewProjectActivity(projectUsage, projectsRows, issues)}
-    <details class="workflow-disclosure"><summary>Gateway inventory · ${enabledRoutes}/${totalRoutes} routes · ${enabledServices} services</summary><section class="panel">${overviewOperationsTable(healthRows, scopedKeys)}</section></details>
+    ${loading("projects", "project activity")}
+    ${loading("inventory", "gateway inventory")}
+    ${loading("audit", "latest changes")}
   `;
   document.querySelector("#page-actions").innerHTML = `<label class="compact-field"><span>Overview time range</span><select id="overview-window">${option("24h", state.overviewWindow, "Last 24 hours")}${option("7d", state.overviewWindow, "Last 7 days")}${option("30d", state.overviewWindow, "Last 30 days")}</select></label>`;
-  content.querySelectorAll("[data-overview-project]").forEach((button) => button.addEventListener("click", () => {
-    navigateToView("usage", { monitoring: { projectScope: button.dataset.overviewProject, usageFilters: { time_preset: state.overviewWindow === "30d" ? "last_30d" : state.overviewWindow === "24h" ? "last_24h" : "last_7d" } } });
-  }));
-  content.querySelector("[data-retry-monitoring]")?.addEventListener("click", () => refresh());
-  renderOverviewChart(timeseries);
-  content.insertAdjacentHTML("beforeend", panel("Latest changes", `<p class="help">Latest sample of up to 8 audit entries · gateway-wide</p>${auditEventTable(auditEvents)}`));
-  document.querySelector("#overview-window")?.addEventListener("change", (event) => {
+  document.querySelector("#overview-window").addEventListener("change", (event) => {
     state.overviewWindow = event.currentTarget.value;
     persistMonitoringHash();
     refresh();
   });
-  document.querySelectorAll("[data-overview-nav]").forEach((button) => {
-    button.addEventListener("click", () => navigateToView(button.dataset.overviewNav));
+  content.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.hasAttribute("data-overview-project")) {
+      navigateToView("usage", { monitoring: { projectScope: button.dataset.overviewProject, usageFilters: { time_preset: state.overviewWindow === "30d" ? "last_30d" : state.overviewWindow === "24h" ? "last_24h" : "last_7d" } } });
+    } else if (button.hasAttribute("data-retry-monitoring")) {
+      refresh();
+    } else if (button.dataset.overviewNav) {
+      openOverviewDestination(button);
+    }
+  }, { signal: viewController.signal });
+
+  // Each placeholder owns its busy state so assistive technology can read
+  // completed panels while other sources are still loading.
+  content.setAttribute("aria-busy", "false");
+  const notice = content.querySelector("[data-overview-issues]");
+  let reported = 0;
+  async function fill(name, request, markup, onMount = null) {
+    const data = await request;
+    if (!current()) return;
+    if (reported !== issues.length) {
+      notice.innerHTML = monitoringIssues(issues);
+      notice.hidden = false;
+      reported = issues.length;
+    }
+    content.querySelector(`[data-overview-loading="${name}"]`).outerHTML = markup(data);
+    onMount?.(data);
+  }
+
+  const health = monitoringPanel(`/admin-ui/admin/provider-health?${usageQuery}`, [], issues);
+  const keys = monitoringPanel("/admin-ui/admin/keys", [], issues).then(rows =>
+    state.projectScope ? rows.filter(key => key.project_id === state.projectScope) : rows);
+  const projects = monitoringPanel("/admin-ui/admin/projects", [], issues).then(rows => {
+    if (!current()) return;
+    state.projects = rows;
+    syncProjectScope();
+    // A deep link may initially show the project ID while its name loads.
+    content.querySelector("[data-overview-caption]").textContent = caption();
+    const strip = content.querySelector(".page-insights .insight-strip");
+    if (strip) {
+      strip.setAttribute("aria-label", caption());
+      strip.querySelector(".insight-eyebrow").textContent = caption();
+    }
+    return rows;
   });
+
+  // Share reads between panels. Only wait for multiple sources when a
+  // particular panel actually combines them.
+  await Promise.all([
+    fill("readiness", readiness(), ready => {
+      const readyState = ready.status === "ready";
+      return `<div class="readiness-banner ${readyState ? "good" : "bad"}" role="status">
+        <i class="ti ${readyState ? "ti-circle-check" : "ti-alert-triangle"}" aria-hidden="true"></i>
+        <span><strong>Gateway ${esc(ready.status.replaceAll("_", " "))}.</strong> ${ready.detail ? esc(ready.detail) : "Current readiness · gateway-wide"}</span>
+        <button type="button" class="link-button" data-overview-nav="health">View health →</button>
+      </div>`;
+    }),
+    fill("summary", monitoringPanel(`/admin-ui/admin/usage/summary?${usageQuery}`, {}, issues), summary =>
+      insightStrip([
+        { label: "Requests", value: summary.request_count, icon: "arrows-exchange" },
+        { label: "Success rate", value: summary.request_count > 0 && typeof summary.failure_count === "number" ? percent(1 - summary.failure_count / summary.request_count) : null, icon: "circle-check", detail: `${summary.failure_count ?? "Unknown"} recorded failures` },
+        { label: "Average latency", value: summary.average_latency_ms == null ? null : `${Math.round(summary.average_latency_ms)} ms`, icon: "clock" },
+        { label: "Estimated cost", value: summary.estimated_cost_usd == null ? null : money(summary.estimated_cost_usd), icon: "coin", detail: "Recorded reporting estimate · USD" },
+      ], { label: caption() })),
+    fill("volume", monitoringPanel(`/admin-ui/admin/usage/timeseries?${usageQuery}`, [], issues), rows => overviewRequestVolume(rows, issues), renderOverviewChart),
+    fill("attention", health, rows => {
+      const risks = overviewRisks(rows);
+      const missing = unavailable("provider-health");
+      return `
+        <div class="panel-heading"><h3>Gateway attention</h3><span class="badge warn">${missing ? "Unavailable" : `${risks.length} elevated rates`}</span></div>
+        <p class="help">${esc(overviewWindowLabel())} · minimum 20 requests · elevated at 5%</p>
+        <div class="attention-list">${missing ? emptyState("Reliability observations are unavailable.") : risks.length ? risks.slice(0, 3).map(overviewRiskRow).join("") : emptyState("No elevated rates in the recorded sample.")}</div>`;
+    }),
+    fill("keys", keys, rows => {
+      const missing = unavailable("keys");
+      return distributionBars("Key lifecycle", [
+        { label: "Active", value: missing ? null : rows.filter(key => ["active", "non-expiring"].includes(keyLifecycle(key))).length, tone: "good" },
+        { label: "Expired", value: missing ? null : rows.filter(key => keyLifecycle(key) === "expired").length, tone: "bad" },
+      ], { caption: `Saved key lifecycle in ${scopeLabel()}; an active key still requires policy approval.` });
+    }),
+    fill("projects", Promise.all([monitoringPanel(`/admin-ui/admin/usage/by-project?${usageQuery}`, [], issues), projects]),
+      ([usageRows, projectRows]) => overviewProjectActivity(usageRows, projectRows, issues)),
+    fill("inventory", Promise.all([
+      monitoringPanel("/admin-ui/admin/openai-routes", [], issues),
+      monitoringPanel("/admin-ui/admin/anthropic-routes", [], issues),
+      monitoringPanel("/admin-ui/admin/services", [], issues), health, keys,
+    ]), ([openai, anthropic, services, healthRows, scopedKeys]) => {
+      const routes = [...openai, ...anthropic];
+      const routeCount = unavailable("openai-routes") || unavailable("anthropic-routes") ? "Unknown" : `${routes.filter(route => route.enabled).length}/${routes.length}`;
+      const serviceCount = unavailable("services") ? "Unknown" : services.filter(service => service.enabled).length;
+      return `<details class="workflow-disclosure"><summary>Gateway inventory · ${routeCount} routes · ${serviceCount} services</summary><section class="panel">${overviewOperationsTable(healthRows, scopedKeys)}</section></details>`;
+    }),
+    fill("audit", monitoringPanel("/admin-ui/admin/audit-events?limit=8", [], issues), rows =>
+      panel("Latest changes", unavailable("audit-events") ? emptyState("Latest changes are unavailable.") : `<p class="help">Latest sample of up to 8 audit entries · gateway-wide</p>${auditEventTable(rows)}`)),
+  ]);
+}
+
+function openOverviewDestination(button) {
+  navigateToView(button.dataset.overviewNav);
 }
 
 function overviewProjectActivity(projectUsage, projectsRows, issues) {
