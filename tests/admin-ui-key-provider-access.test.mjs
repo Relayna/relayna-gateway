@@ -9,9 +9,10 @@ const moduleCode = ts.transpileModule(readFileSync(uiFile("key-provider-access.t
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const access = await import(`data:text/javascript;base64,${Buffer.from(moduleCode).toString("base64")}`);
-const functions = ["keyProviderAccessFields", "keyAccessOptions", "bindKeyProviderAccess", "createKey", "providerPolicySelect", "providerMark", "keyRoutePolicyFields"]
+const controllerFunctions = names => names
   .map(name => app.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(app))
   .join("\n");
+const functions = controllerFunctions(["keyOwnershipFields", "projectOptions", "bindKeyOwnerControls", "organizeView", "scopeLabel", "keyProviderAccessFields", "keyAccessOptions", "bindKeyProviderAccess", "createKey", "providerPolicySelect", "providerMark", "keyRoutePolicyFields"]);
 
 const hostileName = 'Local <img src=x onerror="bad()">';
 const services = [
@@ -58,7 +59,8 @@ assert.equal(access.keyProviderPolicyBlocker(catalog.serviceOptions[0], [{
 const dom = new JSDOM();
 const { document, Event, FormData } = dom.window;
 const state = {
-  projects: [{ id: "p", service_names: ["ollama", "gpu-a"] }, { id: "empty", service_names: [] }],
+  projects: [{ id: "p", name: "Linked", service_names: ["ollama", "gpu-a"] }, { id: "empty", name: "Empty", service_names: [] }],
+  keys: [],
   policyLayers: layers,
 };
 const writes = [];
@@ -66,6 +68,9 @@ const notices = [];
 const confirmations = [];
 const ui = new Function("document", "FormData", "access", "state", "writes", "notices", "confirmations", `
   const { keyProviderGrant, keyProviderPolicyBlocker } = access;
+  const content = document.body;
+  const syncProjectScope = () => {}, addFormDrawerAction = () => {}, addInventorySearch = () => {}, emptyState = () => "";
+  const serviceSelectionControl = () => '<input type="hidden" name="service_names" value="advanced-service">';
   const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const attr = esc;
   const providerName = provider => ({ vllm: "vLLM", ollama: "Ollama", "openai-compatible": "OpenAI", anthropic: "Anthropic" }[provider] || provider);
@@ -82,16 +87,31 @@ const ui = new Function("document", "FormData", "access", "state", "writes", "no
   const setNotice = message => notices.push(message);
   const closeContentDrawer = () => {}, keys = async () => {}, showRawToken = () => {};
   ${functions}
-  return { keyProviderAccessFields, bindKeyProviderAccess, createKey, providerPolicySelect };
+  return { keyOwnershipFields, bindKeyOwnerControls, organizeView, keyProviderAccessFields, bindKeyProviderAccess, createKey, providerPolicySelect };
 `)(document, FormData, access, state, writes, notices, confirmations);
 
-document.body.innerHTML = `<form>
-  <select name="owner_type"><option value="project">Project</option><option value="individual">Individual</option></select>
-  <select name="project_id"><option value="p">Linked project</option><option value="empty">Empty project</option></select>
-  <div data-owner-services><input type="hidden" name="service_names" value="advanced-service"></div>
-  ${ui.keyProviderAccessFields(catalog, false)}
-</form>`;
-const form = document.querySelector("form");
+function createForm(scope) {
+  state.projectScope = scope;
+  document.body.innerHTML = `<div id="page-actions"></div>
+    <section class="panel"><form id="key-form">
+      ${ui.keyOwnershipFields()}
+      ${ui.keyProviderAccessFields(catalog, false)}
+    </form></section>
+    <section class="panel"><h3>Virtual keys</h3></section>
+    <section class="panel"><form id="policy-layer-form"></form></section>`;
+  ui.bindKeyOwnerControls();
+  ui.organizeView("keys");
+  return document.querySelector("#key-form");
+}
+const scoped = createForm("p");
+assert.equal(scoped.elements.project_id.value, "p");
+assert.equal(ui.bindKeyProviderAccess(scoped, catalog)().linked.length, 2);
+assert.equal(createForm("unknown").elements.project_id.value, "");
+const edit = document.createElement("form");
+edit.innerHTML = ui.keyOwnershipFields({ owner_type: "project", project_id: "empty" });
+assert.equal(edit.elements.project_id.value, "empty");
+
+const form = createForm("");
 const selected = ui.bindKeyProviderAccess(form, catalog);
 const choose = (input, value) => {
   if (input.type === "checkbox") input.checked = value;
@@ -119,6 +139,22 @@ assert.deepEqual(new FormData(policy).getAll("allowed_providers"), []);
 assert.match(form.textContent, /OpenAI · Responses/);
 assert.equal(option("operation:/v1/messages").disabled, true);
 assert.equal(option("service:offline").disabled, true);
+assert.equal(form.elements.project_id.value, "");
+assert.equal(form.elements.project_id.required, true);
+assert.equal(form.checkValidity(), false);
+assert.equal(form.elements.include_project_services.disabled, true);
+assert.deepEqual(selected().linked, []);
+choose(option("operation:/v1/responses"), true);
+await submit();
+assert.match(notices.at(-1), /Select a project/);
+choose(form.elements.manual_key_routing, true);
+await submit();
+assert.equal(confirmations.length, 0);
+assert.equal(writes.length, 0);
+choose(form.elements.manual_key_routing, false);
+choose(option("operation:/v1/responses"), false);
+choose(form.elements.project_id, "p");
+assert.equal(form.checkValidity(), true);
 await submit();
 assert.equal(writes.length, 0);
 assert.match(notices.at(-1), /Choose at least one/);
@@ -128,17 +164,22 @@ assert.match(form.querySelector("[data-project-service-list]").textContent, /\/s
 assert.match(form.querySelector("[data-key-access-review]").textContent, /Blocked by project policy/);
 await submit();
 assert.deepEqual(writes.at(-1).body.service_names, []);
+assert.equal(writes.at(-1).body.project_id, "p");
 assert.deepEqual(writes.at(-1).body.policy.allowed_providers, ["internal-service"]);
 assert.match(confirmations.at(-1), /blocked by inherited policy/);
 choose(form.elements.project_id, "empty");
 assert.equal(form.elements.include_project_services.checked, false);
 assert.equal(form.elements.include_project_services.disabled, true);
 
+choose(form.elements.project_id, "");
 choose(form.elements.owner_type, "individual");
+assert.equal(form.elements.project_id.required, false);
+assert.equal(form.checkValidity(), true);
 choose(option("service:gpu-a"), true);
 choose(option("operation:/v1/responses"), true);
 await submit();
 assert.deepEqual(writes.at(-1).body.service_names, ["gpu-a"]);
+assert.equal(writes.at(-1).body.project_id, null);
 assert.deepEqual(writes.at(-1).body.policy.allowed_routes, ["/services/*", "/v1/responses"]);
 assert.deepEqual(writes.at(-1).body.policy.allowed_providers, ["internal-service", "openai-compatible"]);
 assert.deepEqual(writes.at(-1).body.policy.allowed_models, ["configured-model"]);
@@ -152,5 +193,31 @@ assert.deepEqual(writes.at(-1).body.policy.allowed_routes, ["/v1/chat/completion
 assert.deepEqual(writes.at(-1).body.policy.allowed_providers, ["litellm"]);
 choose(form.elements.manual_key_routing, false);
 assert.deepEqual(selected().grant.service_names, ["gpu-a"]);
-dom.window.close();
 console.log("ok - provider access derives exact key grants, previews project inheritance and preserves manual routing");
+
+const providerState = { providerDraft: { provider: "vllm", name: "GPU pool" } };
+const providerWrites = [];
+const controller = new Function("state", "document", "setNotice", "writes", `
+  let pendingWrites = 0;
+  const token = () => "";
+  const fetchWithTimeout = async (path, request) => {
+    writes.push([path, request.method]);
+    return { ok: true, status: 204 };
+  };
+  const providers = async () => { throw new Error("Inventory unavailable"); };
+  ${controllerFunctions(["hasDirtyForms", "clearDirtyForms", "api", "createProvider"])}
+  return { hasDirtyForms, clearDirtyForms, api, createProvider };
+`)(providerState, document, message => notices.push(message), providerWrites);
+form.dataset.dirty = "true";
+await controller.api("/admin-ui/admin/providers/other", { method: "PATCH" });
+assert.equal(form.dataset.dirty, undefined);
+assert.equal(controller.hasDirtyForms(), true);
+assert.equal(providerState.providerDraft.name, "GPU pool");
+controller.clearDirtyForms();
+assert.equal(controller.hasDirtyForms(), false);
+assert.equal(providerState.providerDraft, undefined);
+await controller.createProvider({ provider: "vllm", name: "GPU pool" });
+assert.match(notices.at(-1), /Provider saved.*Inventory refresh failed/);
+assert.deepEqual(providerWrites, [["/admin-ui/admin/providers/other", "PATCH"], ["/admin-ui/admin/providers", "POST"]]);
+dom.window.close();
+console.log("ok - provider drafts survive unrelated writes and a failed refresh reports a successful save");

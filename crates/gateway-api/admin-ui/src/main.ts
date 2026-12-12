@@ -53,6 +53,7 @@ const state = {
   keys: [],
   projects: [],
   providers: [],
+  providerDraft: undefined,
   services: [],
   guardrails: [],
   guardrailExecutions: [],
@@ -225,7 +226,7 @@ async function api(path, options = {}) {
     } catch (_) {}
     throw new Error(message);
   }
-  if (options.method && options.method !== "GET") clearDirtyForms();
+  if (writing) clearDirtyForms({ keepProviderDraft: true });
   if (response.status === 204) return null;
   return response.json();
 }
@@ -1396,7 +1397,7 @@ function keyOwnershipFields(key = null) {
       <option value="project" ${ownerType === "project" ? "selected" : ""}>Project</option>
       <option value="individual" ${ownerType === "individual" ? "selected" : ""}>Individual</option>
     </select></label>
-    <label data-owner-project>Project<select name="project_id">${projectOptions(key?.project_id || "")}</select></label>
+    <label data-owner-project>Project<select name="project_id"><option value="">Select a project</option>${projectOptions(key?.project_id || "")}</select></label>
     <div class="field" data-owner-services><span>Services</span>${serviceSelectionControl(key?.service_names || [], "service_names", "Individual key services")}</div>
   `;
 }
@@ -1465,6 +1466,10 @@ function keyLifecycleActions(key) {
 async function createKey(event, providerAccess = null) {
   event.preventDefault();
   const form = new FormData(event.target);
+  if (form.get("owner_type") === "project" && !form.get("project_id")) {
+    setNotice("Select a project before creating this key.");
+    return;
+  }
   if (providerAccess && !providerAccess.options.length) {
     setNotice("Choose at least one service or API under Provider access.");
     return;
@@ -1823,6 +1828,9 @@ async function providers() {
   addButton.addEventListener("click", () => mountProviderCreate({
     restoreFocus: addButton,
     onSave: createProvider,
+    draft: state.providerDraft,
+    onDraftChange: draft => { state.providerDraft = draft; },
+    signal: viewController.signal,
     onOpenLiteLlmSettings: () => openLiteLlmSettings(addButton),
   }));
   actions.append(routesButton, addButton);
@@ -1872,7 +1880,7 @@ function openProviderSettings(row, trigger) {
   });
   body.querySelector("[data-open-provider-routes]").addEventListener("click", () => navigateToView(inference ? "routes" : "services"));
   body.querySelector("[data-open-litellm-settings]")?.addEventListener("click", async () => {
-    if (hasDirtyForms() && !(await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits."))) return;
+    if (body.querySelector('form[data-dirty="true"]') && !(await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits."))) return;
     await openLiteLlmSettings(trigger);
   });
   body.querySelector("[data-move-provider-route]")?.addEventListener("submit", handleAsync(async (event) => {
@@ -2028,7 +2036,8 @@ function litellmCredentialMappingTable(rows) {
 async function createProvider(body) {
   await api("/admin-ui/admin/providers", { method: "POST", body: JSON.stringify(body) });
   setNotice("Provider saved.", "success");
-  await providers();
+  try { await providers(); }
+  catch (error) { if (error.name !== "AbortError") setNotice(`Provider saved. Inventory refresh failed: ${error.message}`); }
 }
 
 async function updateProviderAuthSettings(event) {
@@ -6082,9 +6091,10 @@ function attr(value) {
 }
 
 function hasDirtyForms() {
-  return Boolean(document.querySelector('form[data-dirty="true"]'));
+  return Boolean(state.providerDraft || document.querySelector('form[data-dirty="true"]'));
 }
-function clearDirtyForms() {
+function clearDirtyForms({ keepProviderDraft = false } = {}) {
+  if (!keepProviderDraft) state.providerDraft = undefined;
   document.querySelectorAll('form[data-dirty]').forEach((form) => { delete form.dataset.dirty; });
 }
 document.addEventListener("input", (event) => {

@@ -11817,7 +11817,7 @@ var init_dist$21 = __esmMin((() => {
 	useLayoutEffect2 = globalThis?.document ? import_react$43.useLayoutEffect : () => {};
 }));
 // node_modules/@radix-ui/react-id/dist/index.mjs
-function useId$3(deterministicId) {
+function useId$4(deterministicId) {
 	const [id, setId] = import_react$42.useState(useReactId());
 	useLayoutEffect2(() => {
 		if (!deterministicId) setId((reactId) => reactId ?? String(count$3++));
@@ -11835,7 +11835,7 @@ var init_dist$20 = __esmMin((() => {
 	});
 	useReactId = import_react$42[" useId ".trim().toString()] || (() => void 0);
 	count$3 = 0;
-	__name$19(useId$3, "useId");
+	__name$19(useId$4, "useId");
 }));
 // node_modules/@radix-ui/primitive/dist/internal/is-development.false.mjs
 var init_is_development_false = __esmMin((() => {}));
@@ -13669,9 +13669,9 @@ var init_dist$10 = __esmMin((() => {
 			scope: __scopeDialog,
 			triggerRef,
 			contentRef,
-			contentId: useId$3(),
-			titleId: useId$3(),
-			descriptionId: useId$3(),
+			contentId: useId$4(),
+			titleId: useId$4(),
+			descriptionId: useId$4(),
 			titlePresent: titleCount > 0,
 			descriptionPresent: descriptionCount > 0,
 			setTitleCount,
@@ -16330,7 +16330,7 @@ function SelectProvider(props) {
 	]);
 	const isFormControl = trigger ? !!form || !!trigger.closest("form") : true;
 	const [nativeOptionsSet, setNativeOptionsSet] = import_react$12.useState(/* @__PURE__ */ new Set());
-	const contentId = useId$3();
+	const contentId = useId$4();
 	const nativeSelectKey = Array.from(nativeOptionsSet).map((option) => option.props.value).join(";");
 	const handleNativeOptionAdd = import_react$12.useCallback((option) => {
 		setNativeOptionsSet((prev) => new Set(prev).add(option));
@@ -17018,7 +17018,7 @@ var init_dist$2 = __esmMin((() => {
 		const [textValue, setTextValue] = import_react$12.useState(textValueProp ?? "");
 		const [isFocused, setIsFocused] = import_react$12.useState(false);
 		const composedRefs = useComposedRefs(forwardedRef, useCallbackRef$1((node) => contentContext.itemRefCallback?.(node, value, disabled)));
-		const textId = useId$3();
+		const textId = useId$4();
 		const pointerTypeRef = import_react$12.useRef("touch");
 		const handleSelect = /* @__PURE__ */ __name$1(() => {
 			if (!disabled) {
@@ -17366,7 +17366,7 @@ var init_dist$1 = __esmMin((() => {
 		const popperScope = usePopperScope(__scopeTooltip);
 		const [trigger, setTrigger] = import_react$11.useState(null);
 		const [contentIdState, setContentId] = import_react$11.useState(void 0);
-		const generatedContentId = useId$3();
+		const generatedContentId = useId$4();
 		const openTimerRef = import_react$11.useRef(0);
 		const disableHoverableContent = disableHoverableContentProp ?? providerContext.disableHoverableContent;
 		const delayDuration = delayDurationProp ?? providerContext.delayDuration;
@@ -23150,18 +23150,44 @@ var init_foundry_editor = __esmMin((() => {
 	import_jsx_runtime$10 = require_jsx_runtime();
 }));
 // crates/gateway-api/admin-ui/src/react/provider-create.tsx
-function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }) {
-	const [provider, setProvider] = (0, import_react$7.useState)("");
-	const [serviceName, setServiceName] = (0, import_react$7.useState)("");
-	const [headerMode, setHeaderMode] = (0, import_react$7.useState)("authorization_bearer");
+function readProviderDraft(form, provider, serviceName, headerMode) {
+	const value = (name) => form.querySelector(`[name="${name}"]`)?.value ?? "";
+	const endpoint = value("base_url");
+	return {
+		provider,
+		serviceName,
+		headerMode,
+		name: value("name"),
+		endpoint: /[@?#]/.test(endpoint) ? "" : endpoint,
+		enabled: form.querySelector("input[name=\"enabled\"]").checked,
+		headerName: value("credential_header_name"),
+		headerFormat: value("credential_header_value_format"),
+		identity: {
+			method: value("foundry_method"),
+			tenant_id: value("tenant_id"),
+			client_id: value("client_id")
+		}
+	};
+}
+function ProviderCreate({ draft, onSave, onClose, onOpenLiteLlmSettings, restoreFocus }) {
+	const form = (0, import_react$7.useRef)(null);
+	const grantHint = (0, import_react$7.useId)();
+	const [initial, setInitial] = (0, import_react$7.useState)(draft);
+	const [provider, setProvider] = (0, import_react$7.useState)(draft?.provider ?? "");
+	const [serviceName, setServiceName] = (0, import_react$7.useState)(draft?.serviceName ?? "");
+	const [headerMode, setHeaderMode] = (0, import_react$7.useState)(draft?.headerMode ?? "authorization_bearer");
+	const [discarding, setDiscarding] = (0, import_react$7.useState)(false);
 	const [busy, setBusy] = (0, import_react$7.useState)(false);
 	const [error, setError] = (0, import_react$7.useState)("");
 	const foundry = provider === "azure-foundry";
 	const native = nativeProviders[provider];
 	const serviceEndpoint = serviceProviders[provider];
+	const dismiss = () => {
+		if (!busy) onClose(provider ? readProviderDraft(form.current, provider, serviceName, headerMode) : void 0);
+	};
 	const submit = async (event) => {
 		event.preventDefault();
-		if (!provider) return;
+		if (!provider || busy || discarding) return;
 		const data = new FormData(event.currentTarget);
 		const value = (name) => String(data.get(name) || "").trim();
 		const body = {
@@ -23202,17 +23228,16 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 	return /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Dialog, {
 		layout: "drawer",
 		title: "Add provider",
-		description: "Choose the upstream you want Gateway to use.",
+		description: "Closing keeps this draft on the Providers page and clears credentials.",
 		restoreFocus,
-		onClose: () => {
-			if (!busy) onClose();
-		},
+		onClose: dismiss,
 		children: /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("form", {
+			ref: form,
 			onSubmit: submit,
 			className: "grid gap-4",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("fieldset", {
-					disabled: busy,
+					disabled: busy || discarding,
 					className: "grid min-w-0 gap-4",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Field, {
@@ -23221,9 +23246,11 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 								value: provider,
 								options: providerOptions,
 								placeholder: "Select a provider",
-								disabled: busy,
+								disabled: busy || discarding,
 								required: true,
 								onValueChange: (value) => {
+									setInitial(void 0);
+									setDiscarding(false);
 									setProvider(value);
 									setServiceName(value);
 									setHeaderMode("authorization_bearer");
@@ -23245,7 +23272,8 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 									label: "Name",
 									children: /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Input, {
 										name: "name",
-										required: true
+										required: true,
+										defaultValue: initial?.name
 									})
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Field, {
@@ -23255,7 +23283,7 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 										name: "base_url",
 										required: true,
 										type: "url",
-										defaultValue: native?.endpoint,
+										defaultValue: initial?.endpoint ?? native?.endpoint,
 										placeholder: foundry ? "https://account.services.ai.azure.com/api/projects/project" : serviceEndpoint || "https://upstream.example.com"
 									})
 								}),
@@ -23264,7 +23292,7 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 									children: [/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("input", {
 										name: "enabled",
 										type: "checkbox",
-										defaultChecked: true
+										defaultChecked: initial?.enabled ?? true
 									}), "Enabled"]
 								}),
 								serviceEndpoint && /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)(import_jsx_runtime$9.Fragment, { children: [
@@ -23277,9 +23305,10 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Field, {
 										label: "Service name",
-										help: "Gateway registers this route in Services. A virtual key needs an explicit grant for this service, including any upstream management APIs.",
+										help: "Gateway registers this route in Services. Use a distinct name for each deployment.",
 										children: /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Input, {
 											name: "service_name",
+											"aria-describedby": grantHint,
 											required: true,
 											maxLength: 64,
 											pattern: "[a-z0-9](?:[a-z0-9\\x2d]{0,62}[a-z0-9])?",
@@ -23287,16 +23316,24 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 											onChange: (event) => setServiceName(event.target.value)
 										})
 									}),
-									/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("code", {
-										"aria-live": "polite",
-										children: [
-											"/services/",
-											serviceName || provider,
-											"/*"
-										]
+									/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("div", {
+										className: "grid gap-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("code", {
+											className: "break-all",
+											"aria-live": "polite",
+											children: [
+												"/services/",
+												serviceName || provider,
+												"/*"
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("p", {
+											className: "text-xs text-muted-foreground",
+											id: grantHint,
+											children: "A virtual key needs a grant for this service. The grant can reach upstream APIs, including management endpoints."
+										})]
 									})
 								] }),
-								foundry ? /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(FoundryIdentityFields, {}) : native ? /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)(import_jsx_runtime$9.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("div", {
+								foundry ? /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(FoundryIdentityFields, { identity: initial?.identity }) : native ? /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)(import_jsx_runtime$9.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("div", {
 									className: "editor-section-heading",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("i", {
 										className: "ti ti-key",
@@ -23346,6 +23383,7 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 										label: "Custom header",
 										children: /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Input, {
 											name: "credential_header_name",
+											defaultValue: initial?.headerName,
 											required: true,
 											placeholder: "x-api-key"
 										})
@@ -23354,6 +23392,7 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 										help: "Choose Bearer credential if the upstream expects the value to start with Bearer.",
 										children: /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)(NativeSelect, {
 											name: "credential_header_value_format",
+											defaultValue: initial?.headerFormat,
 											children: [/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("option", {
 												value: "raw",
 												children: "Raw credential"
@@ -23380,7 +23419,7 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 								/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("p", { children: "Review legacy passthrough and credential mappings, plus the sensitive-path rules that apply to this connection." }),
 								/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
 									onClick: () => {
-										onClose();
+										dismiss();
 										onOpenLiteLlmSettings();
 									},
 									children: "Open LiteLLM routing"
@@ -23394,35 +23433,64 @@ function ProviderCreate({ onSave, onClose, onOpenLiteLlmSettings, restoreFocus }
 					className: "text-xs text-destructive",
 					children: error
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("div", {
 					className: "editor-form-actions",
-					children: [provider && /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
-						type: "submit",
-						variant: "default",
-						disabled: busy,
-						children: busy ? "Saving…" : "Save provider"
-					}), /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
-						disabled: busy,
-						onClick: onClose,
-						children: "Cancel"
-					})]
+					children: discarding ? /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)(import_jsx_runtime$9.Fragment, { children: [
+						/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)("span", {
+							role: "alert",
+							children: "Discard this provider draft?"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
+							autoFocus: true,
+							onClick: () => setDiscarding(false),
+							children: "Keep editing"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
+							variant: "destructive",
+							onClick: () => onClose(),
+							children: "Discard"
+						})
+					] }) : /* @__PURE__ */ (0, import_jsx_runtime$9.jsxs)(import_jsx_runtime$9.Fragment, { children: [
+						provider && /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
+							type: "submit",
+							variant: "default",
+							disabled: busy,
+							children: busy ? "Saving…" : "Save provider"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
+							disabled: busy,
+							onClick: dismiss,
+							children: provider ? "Close" : "Cancel"
+						}),
+						provider && /* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(Button, {
+							variant: "ghost",
+							disabled: busy,
+							onClick: () => setDiscarding(true),
+							children: "Discard draft"
+						})
+					] })
 				})
 			]
 		})
 	});
 }
-function mountProviderCreate(props) {
+function mountProviderCreate({ onDraftChange, signal, ...props }) {
 	const host = document.createElement("div");
 	host.dataset.reactUi = "";
 	document.body.append(host);
 	const root = (0, import_client$8.createRoot)(host);
 	const close = () => {
+		signal.removeEventListener("abort", close);
 		root.unmount();
 		host.remove();
 	};
+	signal.addEventListener("abort", close);
 	root.render(/* @__PURE__ */ (0, import_jsx_runtime$9.jsx)(ProviderCreate, {
 		...props,
-		onClose: close
+		onClose: (draft) => {
+			onDraftChange(draft);
+			close();
+		}
 	}));
 	return close;
 }
@@ -41621,7 +41689,7 @@ async function api(path, options = {}) {
 		} catch (_) {}
 		throw new Error(message);
 	}
-	if (options.method && options.method !== "GET") clearDirtyForms();
+	if (writing) clearDirtyForms({ keepProviderDraft: true });
 	if (response.status === 204) return null;
 	return response.json();
 }
@@ -42823,7 +42891,7 @@ function keyOwnershipFields(key = null) {
       <option value="project" ${ownerType === "project" ? "selected" : ""}>Project</option>
       <option value="individual" ${ownerType === "individual" ? "selected" : ""}>Individual</option>
     </select></label>
-    <label data-owner-project>Project<select name="project_id">${projectOptions(key?.project_id || "")}</select></label>
+    <label data-owner-project>Project<select name="project_id"><option value="">Select a project</option>${projectOptions(key?.project_id || "")}</select></label>
     <div class="field" data-owner-services><span>Services</span>${serviceSelectionControl(key?.service_names || [], "service_names", "Individual key services")}</div>
   `;
 }
@@ -42889,6 +42957,10 @@ function keyLifecycleActions(key) {
 async function createKey(event, providerAccess = null) {
 	event.preventDefault();
 	const form = new FormData(event.target);
+	if (form.get("owner_type") === "project" && !form.get("project_id")) {
+		setNotice("Select a project before creating this key.");
+		return;
+	}
 	if (providerAccess && !providerAccess.options.length) {
 		setNotice("Choose at least one service or API under Provider access.");
 		return;
@@ -43262,6 +43334,11 @@ async function providers() {
 	addButton.addEventListener("click", () => mountProviderCreate({
 		restoreFocus: addButton,
 		onSave: createProvider,
+		draft: state.providerDraft,
+		onDraftChange: (draft) => {
+			state.providerDraft = draft;
+		},
+		signal: viewController.signal,
 		onOpenLiteLlmSettings: () => openLiteLlmSettings(addButton)
 	}));
 	actions.append(routesButton, addButton);
@@ -43314,7 +43391,7 @@ function openProviderSettings(row, trigger) {
 	});
 	body.querySelector("[data-open-provider-routes]").addEventListener("click", () => navigateToView(inference ? "routes" : "services"));
 	body.querySelector("[data-open-litellm-settings]")?.addEventListener("click", async () => {
-		if (hasDirtyForms() && !await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits.")) return;
+		if (body.querySelector("form[data-dirty=\"true\"]") && !await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits.")) return;
 		await openLiteLlmSettings(trigger);
 	});
 	body.querySelector("[data-move-provider-route]")?.addEventListener("submit", handleAsync(async (event) => {
@@ -43478,7 +43555,11 @@ async function createProvider(body) {
 		body: JSON.stringify(body)
 	});
 	setNotice("Provider saved.", "success");
-	await providers();
+	try {
+		await providers();
+	} catch (error) {
+		if (error.name !== "AbortError") setNotice(`Provider saved. Inventory refresh failed: ${error.message}`);
+	}
 }
 async function updateProviderAuthSettings(event) {
 	event.preventDefault();
@@ -47826,9 +47907,10 @@ function attr(value) {
 	return esc(value);
 }
 function hasDirtyForms() {
-	return Boolean(document.querySelector("form[data-dirty=\"true\"]"));
+	return Boolean(state.providerDraft || document.querySelector("form[data-dirty=\"true\"]"));
 }
-function clearDirtyForms() {
+function clearDirtyForms({ keepProviderDraft = false } = {}) {
+	if (!keepProviderDraft) state.providerDraft = void 0;
 	document.querySelectorAll("form[data-dirty]").forEach((form) => {
 		delete form.dataset.dirty;
 	});
@@ -48232,6 +48314,7 @@ var init_main = __esmMin((() => {
 		keys: [],
 		projects: [],
 		providers: [],
+		providerDraft: void 0,
 		services: [],
 		guardrails: [],
 		guardrailExecutions: [],
