@@ -5970,10 +5970,29 @@ async fn metrics() -> Response {
 }
 
 async fn admin_ui_index() -> Response {
-    static_response(
-        "text/html; charset=utf-8",
-        include_str!("static/admin-ui/index.html"),
-    )
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::sync::LazyLock;
+
+    const INDEX: &str = include_str!("static/admin-ui/index.html");
+    static POLICY: LazyLock<HeaderValue> = LazyLock::new(|| {
+        // The theme bootstrap runs before first paint. Hash its exact inline text,
+        // including whitespace, once per embedded build.
+        let (theme, _) = INDEX
+            .split_once("<script>")
+            .and_then(|(_, rest)| rest.split_once("</script>"))
+            .expect("the embedded Admin shell contains its inline theme script");
+        let hash = STANDARD.encode(Sha256::digest(theme.replace("\r\n", "\n")));
+        HeaderValue::from_str(&format!(
+            "script-src 'self' 'sha256-{hash}'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+        ))
+        .expect("base64 script hashes are valid in a Content-Security-Policy header")
+    });
+
+    let mut response = static_response("text/html; charset=utf-8", INDEX);
+    response
+        .headers_mut()
+        .insert(header::CONTENT_SECURITY_POLICY, POLICY.clone());
+    response
 }
 
 async fn admin_ui_asset(Path(path): Path<String>) -> Response {
@@ -6022,17 +6041,24 @@ async fn admin_ui_asset(Path(path): Path<String>) -> Response {
     }
 }
 
-fn static_response(content_type: &'static str, body: &'static str) -> Response {
-    (StatusCode::OK, [("content-type", content_type)], body).into_response()
+fn static_response(content_type: &'static str, body: impl IntoResponse) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 fn static_binary_response(content_type: &'static str, body: &'static [u8]) -> Response {
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
-        .body(Body::from(body))
-        .expect("static asset response is valid")
+    (
+        [(header::CACHE_CONTROL, "public, max-age=31536000, immutable")],
+        static_response(content_type, body),
+    )
+        .into_response()
 }
 
 #[derive(Clone, Copy)]
@@ -16335,59 +16361,84 @@ mod tests {
         assert_eq!(value["service_timeseries_page"]["has_more"], true);
     }
 
-    #[tokio::test]
-    async fn admin_ui_assets_are_served_without_exposing_operator_token() {
-        let store = MemoryStore {
-            key: Arc::new(Mutex::new(None)),
-            admin_key: Arc::new(Mutex::new(None)),
-            store_fault: None,
-            spend_credential: None,
-            spend_provider: None,
-            services: Arc::new(Mutex::new(Vec::new())),
-            openai_routes: Arc::new(Mutex::new(default_openai_routes())),
-            anthropic_routes: Arc::new(Mutex::new(default_anthropic_routes())),
-            operator_tokens: Arc::new(Mutex::new(vec![TEST_OPERATOR_TOKEN.to_owned()])),
-            events: Arc::new(Mutex::new(Vec::new())),
-            audit_events: Arc::new(Mutex::new(Vec::new())),
-            portal_members: Arc::new(Mutex::new(Vec::new())),
-            service_memberships: Arc::new(Mutex::new(Vec::new())),
-            project_memberships: Arc::new(Mutex::new(Vec::new())),
-            managed_identities: Arc::new(Mutex::new(Vec::new())),
-            managed_identity_projects: Arc::new(Mutex::new(Vec::new())),
-            projects: Arc::new(Mutex::new(Vec::new())),
-            project_keys: Arc::new(Mutex::new(Vec::new())),
-            oidc_transactions: Arc::new(Mutex::new(Vec::new())),
-            portal_sessions: Arc::new(Mutex::new(Vec::new())),
-            postgres_ready: true,
-            studio_connection: Arc::new(Mutex::new(None)),
-            gateway_auth_settings: Arc::new(Mutex::new(None)),
-            litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
-            )),
-        };
-        let app = router_with_state(test_state(store));
-        let response = request(app.clone(), "/admin-ui").await;
-
+    fn assert_admin_ui_asset(response: &Response, content_type: &str) {
         assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("body");
-        let body = String::from_utf8(body.to_vec()).expect("utf8");
-        assert!(body.contains("Relayna Gateway Admin"));
-        assert!(!body.contains(TEST_OPERATOR_TOKEN));
-
-        let response = request(app.clone(), "/admin-ui/app.js").await;
-        assert_eq!(response.status(), StatusCode::OK);
-
-        let response = request(app.clone(), "/admin-ui/app.css").await;
-        assert_eq!(response.status(), StatusCode::OK);
-
-        let response = request(app.clone(), "/admin-ui/microsoft-sign-in.svg").await;
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
         assert_eq!(
-            response.headers().get(header::CONTENT_TYPE),
-            Some(&HeaderValue::from_static("image/svg+xml"))
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
         );
+        assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(response.headers()["x-request-id"], "req_test");
+    }
+
+    #[tokio::test]
+    async fn admin_ui_shell_allows_only_same_origin_scripts_and_its_theme_bootstrap() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        let app = router_with_state(test_state(default_store()));
+        for path in ["/admin-ui", "/admin-ui/index.html"] {
+            let response = request(app.clone(), path).await;
+            assert_admin_ui_asset(&response, "text/html; charset=utf-8");
+            let policy = response.headers()[header::CONTENT_SECURITY_POLICY].clone();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body");
+            let html = std::str::from_utf8(&body)
+                .expect("utf8")
+                .replace("\r\n", "\n");
+            assert!(html.contains("Relayna Gateway Admin"));
+            assert!(!html.contains(TEST_OPERATOR_TOKEN));
+            assert_eq!(html.matches("<script").count(), 2);
+            assert!(html.contains(r#"src="/admin-ui/app.js""#));
+            let start = html.find("<script>").expect("theme script") + "<script>".len();
+            let end = html.find("</script>").expect("end of theme script");
+            let script = &html[start..end];
+            assert!(script.contains("relayna.theme"));
+            let hash = STANDARD.encode(Sha256::digest(script));
+            assert_eq!(
+                policy,
+                format!("script-src 'self' 'sha256-{hash}'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn admin_ui_static_headers_do_not_apply_to_api_responses() {
+        let app = router_with_state(test_state(default_store()));
+        for (path, status) in [
+            ("/admin-ui/healthz", StatusCode::OK),
+            ("/admin-ui/admin/usage/summary", StatusCode::UNAUTHORIZED),
+            ("/admin-ui/unknown.js", StatusCode::NOT_FOUND),
+        ] {
+            let response = request(app.clone(), path).await;
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()["x-request-id"], "req_test");
+            for name in [
+                header::CONTENT_SECURITY_POLICY,
+                header::X_CONTENT_TYPE_OPTIONS,
+                header::REFERRER_POLICY,
+            ] {
+                assert!(!response.headers().contains_key(name));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn admin_ui_assets_preserve_types_and_binary_caching() {
+        let app = router_with_state(test_state(default_store()));
+        for (path, content_type) in [
+            ("app.js", "application/javascript; charset=utf-8"),
+            ("app.css", "text/css; charset=utf-8"),
+            ("microsoft-sign-in.svg", "image/svg+xml"),
+        ] {
+            let response = request(app.clone(), &format!("/admin-ui/{path}")).await;
+            assert_admin_ui_asset(&response, content_type);
+            assert!(!response
+                .headers()
+                .contains_key(header::CONTENT_SECURITY_POLICY));
+            assert!(!response.headers().contains_key(header::CACHE_CONTROL));
+        }
 
         for (path, content_type) in [
             ("admin-ui-Manrope-4.505.woff2", "font/woff2"),
@@ -16399,11 +16450,10 @@ mod tests {
             ("admin-ui-tabler-icons.ttf", "font/ttf"),
         ] {
             let response = request(app.clone(), &format!("/admin-ui/{path}")).await;
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(
-                response.headers().get(header::CONTENT_TYPE),
-                Some(&HeaderValue::from_static(content_type))
-            );
+            assert_admin_ui_asset(&response, content_type);
+            assert!(!response
+                .headers()
+                .contains_key(header::CONTENT_SECURITY_POLICY));
             assert_eq!(
                 response.headers().get(header::CACHE_CONTROL),
                 Some(&HeaderValue::from_static(
@@ -16424,7 +16474,7 @@ mod tests {
             }
         }
         let response = request(app.clone(), "/admin-ui/Manrope-OFL.txt").await;
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_admin_ui_asset(&response, "text/plain; charset=utf-8");
         let license = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .expect("font license");

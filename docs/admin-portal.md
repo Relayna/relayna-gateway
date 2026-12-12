@@ -96,6 +96,21 @@ both setup paths, generated profile IDs, named-key search, Apply/Save behavior,
 profile removal and actionable error recovery. A profile can have multiple keys;
 each key belongs to at most one profile on a given route.
 
+## Serving the console behind a reverse proxy
+
+Preserve the response headers and HTML that Gateway serves at `/admin-ui` and
+`/admin-ui/index.html`. The console's Content Security Policy allows scripts
+from the same origin and the inline theme script bundled with the page.
+Gateway computes the theme script's SHA-256 hash from the embedded HTML.
+Rewriting that script, even its whitespace, can prevent it from running.
+The policy also blocks object embeds and base URL overrides. Only pages on
+the same origin can frame the console.
+
+The console and its static assets send `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: no-referrer`. Keep the original JavaScript and CSS content
+types when proxying these assets. These header changes apply only to the
+static console, leaving the Admin API and proxy responses unchanged.
+
 ## Frontend Source
 
 Admin UI 4.0 source files live in
