@@ -11,7 +11,7 @@ The Rust proxy and control plane for AI traffic. Authenticate callers, apply pol
 
 Relayna remains the task execution runtime. Gateway provides the governed connection to model and service access, with OpenAI and Anthropic endpoints, HTTP streaming, and opt-in WebSocket transport.
 
-[Get started](docs/getting-started.md) · [Documentation](https://sarattha.github.io/relayna-gateway/) · [Admin console](docs/admin-portal.md) · [Deploy](docs/deployment.md) · [Benchmarks](docs/benchmarks/index.md)
+[Get started](docs/getting-started.md) · [Documentation](https://relayna.github.io/relayna-gateway/) · [Admin console](docs/admin-portal.md) · [Deploy](docs/deployment.md) · [Benchmarks](docs/benchmarks/index.md)
 
 ## Understand the gateway
 
@@ -122,7 +122,13 @@ The Rust verification helper runs formatting, workspace Clippy/tests and the req
 
 ## Releases and performance evidence
 
-The **1.8.0 candidate** adds native OpenAI and Anthropic connections, namespaced
+Version **1.9.0** connects Overview alerts to request diagnostics and adds
+project shortcuts for key creation and customer reporting. It also checks the
+last bytes of guarded streams and restricts how other sites can embed Gateway
+Admin. See the [upgrade guide](docs/deployment.md#upgrade-to-190) and
+[benchmark results](docs/benchmarks/v1.9.0.md).
+
+Version **1.8.0** adds native OpenAI and Anthropic connections, namespaced
 provider routes, Gateway customer usage, and the global task and artifact APIs.
 See the [upgrade guide](docs/deployment.md#upgrade-to-180) and
 [benchmark results](docs/benchmarks/v1.8.0.md).

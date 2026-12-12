@@ -1,5 +1,29 @@
 # Releases
 
+## 1.9.0 Reliability investigations, project setup and streaming guardrails
+
+Overview panels load independently. Under **Gateway attention**, choose
+**View reliability** to open the affected row in Health. Choose **Failed
+requests** to inspect the matching failures in **Usage & cost**. The project
+and time range stay selected. For rows without failures, **View requests**
+shows all outcomes, including successful fallbacks.
+
+On **Projects**, choose **Create key** to start with the project selected,
+or **Customer usage** to review the project's reporting scope. Select
+**Test access** on an existing key to simulate policy before sending traffic.
+Closing **Add provider** keeps draft settings on the Providers page and
+clears credentials.
+
+Gateway checks the final bytes of guarded streams and reassembles UTF-8
+characters split across chunks. Buffered post-call checks reuse response
+storage. The Admin console enforces a Content Security Policy, and the
+updated Debian 13 runtime image retires the previous image scan exceptions.
+
+[Upgrade guide](deployment.md#upgrade-to-190) ·
+[Investigate reliability alerts](admin-portal.md#overview-reliability-and-litellm-reported-spend) ·
+[Guardrails](guardrails.md#concepts) ·
+[Release benchmark results](benchmarks/v1.9.0.md).
+
 ## 1.8.0 Provider routing, task results, and customer usage
 
 Gateway can route directly to OpenAI and Anthropic. Adding vLLM, SGLang,
@@ -342,8 +366,8 @@ PostgreSQL and Redis, doctests, and Admin UI tests and type checks. It uploads
 Rust LCOV and Admin UI coverage reports. The initial workspace Rust line
 coverage floor is 94%, and the Admin UI uses its existing 98% thresholds.
 Dependency and security checks include Cargo Audit,
-Cargo Deny, npm's production-dependency audit, Trivy's filesystem and runtime
-image scans, Gitleaks, and Semgrep.
+Cargo Deny, npm's runtime and build dependency audit, Trivy's filesystem and
+runtime image scans, Gitleaks, and Semgrep.
 
 1. Update workspace crate versions.
 
@@ -351,7 +375,7 @@ image scans, Gitleaks, and Semgrep.
 3. Run the full verification stack:
 
    ```bash
-   python3 scripts/validate-release-metadata.py v1.5.0
+   python3 scripts/validate-release-metadata.py v1.9.0
    npm run build:admin-ui
    npm test
    npm run typecheck:admin-ui
@@ -364,7 +388,7 @@ image scans, Gitleaks, and Semgrep.
 4. Build the release image:
 
    ```bash
-   docker build -t relayna-gateway:1.5.0 .
+   docker build -t relayna-gateway:1.9.0 .
    ```
 
 5. Commit the final runtime candidate, run the fresh six-size adaptive benchmark
@@ -376,14 +400,15 @@ image scans, Gitleaks, and Semgrep.
    Results/documentation commits may follow an unchanged measured runtime.
 6. Merge the approved PR only after these gates pass.
 7. Optionally run **Release** with `workflow_dispatch` on the candidate branch.
-   Use the workspace version or supply a matching tag such as `v1.8.0`. The
+   Use the workspace version or supply a matching tag such as `v1.9.0`. The
    preview runs preflight and CI and saves the checked image and SBOM as a
    workflow artifact.
-8. Create and push a stable `vMAJOR.MINOR.PATCH` tag at the merged release commit:
+8. Wait for all required checks on the merged `main` commit to pass. Set
+   `verified_commit` to its full SHA and tag that exact commit.
 
    ```bash
-   git tag -a v1.5.0 -m "Release v1.5.0"
-   git push origin v1.5.0
+   git tag -a v1.9.0 "$verified_commit" -m "Release v1.9.0"
+   git push origin v1.9.0
    ```
 
 The release workflow verifies that the tag points to the default branch and
@@ -409,11 +434,11 @@ If publication fails after staging, rerun the failed jobs to reuse the checked
 image archive. A version tag that already resolves to a different image digest
 blocks publication.
 
-The `v1.8.0` release would publish these tags in the Relayna organization:
+This example shows the version tag and eligible aliases for `v1.9.0`.
 
 ```text
-ghcr.io/relayna/relayna-gateway:1.8.0
-ghcr.io/relayna/relayna-gateway:1.8
+ghcr.io/relayna/relayna-gateway:1.9.0
+ghcr.io/relayna/relayna-gateway:1.9
 ghcr.io/relayna/relayna-gateway:latest
 ```
 
