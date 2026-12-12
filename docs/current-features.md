@@ -1,5 +1,21 @@
 # Current Feature Highlights
 
+## From reliability alerts to individual requests (1.9.0)
+
+When **Gateway attention** flags an elevated rate, choose **View reliability**
+to inspect the service or provider in Health. **Failed requests** opens
+the matching records in **Usage & cost** with the same project and rolling
+time range. Select a request to open its diagnostics. Health labels missing
+samples and stale data separately from observed error rates.
+
+From **Projects**, use **Create key** to preselect the project or
+**Customer usage** to review its report. On **Virtual keys**, **Test access**
+opens the policy simulator with the selected key.
+
+[Investigate alerts](admin-portal.md#overview-reliability-and-litellm-reported-spend) ·
+[Customer reporting](admin-portal.md#customer-usage) ·
+[Upgrade guide](deployment.md#upgrade-to-190).
+
 ## LiteLLM audio transcription controls (1.6.0)
 
 Operators can set dedicated identity, timeout, and upload and response limits

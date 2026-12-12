@@ -3,7 +3,7 @@
 Every Gateway version starting with **v0.1.49** must have a completed benchmark
 run and a versioned results document before its version bump is merged or its
 release is tagged/published. This includes patch, security, documentation and
-tooling releases. [Contributor requirements](https://github.com/sarattha/relayna-gateway/blob/main/AGENTS.md#mandatory-benchmarks-for-every-version-bump)
+tooling releases. [Contributor requirements](https://github.com/Relayna/relayna-gateway/blob/main/AGENTS.md#release-benchmarks)
 define the release gate.
 
 The owner explicitly waived completion for [v1.0.2](v1.0.2.md) on 4 November
@@ -12,6 +12,7 @@ establish a new capacity result.
 
 | Version | Runtime architecture | Coverage | Results |
 | --- | --- | --- | --- |
+| v1.9.0 | Native amd64, separate hosted runners | 241 audited trials, three HTTP-clean confirmations per size, matched 5 MiB comparison with v1.8.0 | [Versioned results](v1.9.0.md) |
 | v1.8.0 | Native amd64, separate hosted runners | 226 audited trials, three resource-stable confirmations per size | [Versioned results](v1.8.0.md) |
 | v1.7.1 | Native amd64, separate hosted runners | 259 audited trials, three resource-stable confirmations per size | [Versioned results](v1.7.1.md) |
 | v1.7.0 | Native amd64, separate hosted runners | 254 audited trials, three resource-stable confirmations per size | [Versioned results](v1.7.0.md) |

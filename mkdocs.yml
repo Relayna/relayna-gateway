@@ -1,8 +1,8 @@
 site_name: Relayna Gateway
 site_description: Public documentation for Relayna Gateway
-site_url: https://sarattha.github.io/relayna-gateway/
-repo_url: https://github.com/sarattha/relayna-gateway
-repo_name: sarattha/relayna-gateway
+site_url: https://relayna.github.io/relayna-gateway/
+repo_url: https://github.com/Relayna/relayna-gateway
+repo_name: Relayna/relayna-gateway
 theme:
   name: material
   language: en
@@ -64,6 +64,7 @@ nav:
   - Runtime Image Security: runtime-image-security.md
   - Benchmarks:
       - Release benchmark history: benchmarks/index.md
+      - v1.9.0 validation: benchmarks/v1.9.0.md
       - v1.8.0 validation: benchmarks/v1.8.0.md
       - v1.7.1 validation: benchmarks/v1.7.1.md
       - v1.7.0 validation: benchmarks/v1.7.0.md

@@ -11,7 +11,7 @@ Relayna Gateway is the Rust control plane and proxy for Relayna AI traffic. It g
 
 The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-compatible traffic to LiteLLM or direct providers, records usage events, and exposes an operator admin portal from the same binary.
 
-[Explore the 1.0 console](v1.0.0.md) · [Upgrade safely](deployment.md#upgrade-to-100) · [Release evidence](benchmarks/v1.0.0.md)
+[What's new in 1.9.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-190) · [Release evidence](benchmarks/v1.9.0.md)
 
 ## What Runs
 
@@ -31,7 +31,7 @@ The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-com
 
 - PostgreSQL 14 or newer.
 - Redis 6 or newer.
-- LiteLLM or another OpenAI-compatible upstream.
+- Registered services, inference providers or both. [LiteLLM is optional](getting-started.md#configure-upstream-access).
 - A secure operator workflow for the first bootstrap token, either seeded from
   `GATEWAY_ADMIN_TOKEN` on a fresh database or generated and printed once.
 
@@ -47,8 +47,8 @@ The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-com
 - [Admin Portal](admin-portal.md) covers the embedded operator console.
 - [OpenAPI Service Pricing](openapi-service-pricing.md) explains registered
   service discovery, endpoint billing, multipart selectors, and budget rules.
-- [Current Feature Highlights](current-features.md) summarizes the `v1.0.0`
-  feature set, including Admin UI screenshots.
+- [Current Feature Highlights](current-features.md) covers recent changes and
+  links to the [1.0 console tour](v1.0.0.md).
 - [Entra Portal and Service-owner Monitoring](operations/entra-portal-and-owner-monitoring.md)
   covers browser OIDC, member approval, service assignments, managed
   identities, and local development personas.

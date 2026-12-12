@@ -10,6 +10,31 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.9.0
+
+Upgrading from v1.8.0 needs no PostgreSQL or Redis migration. If you run
+an earlier version, review the [v1.8.0 migration and rollback steps](#upgrade-to-180)
+before rollout.
+
+1. Check how operators reach Gateway Admin. Pages on another origin can
+   no longer embed the console in a frame. Link directly to `/admin-ui` or
+   serve the parent page on the same origin. Configure your reverse proxy to
+   preserve the [console HTML, content types and response headers](admin-portal.md#serving-the-console-behind-a-reverse-proxy).
+2. Roll out `ghcr.io/relayna/relayna-gateway:1.9.0` with your existing
+   configuration. Check `/admin-ui/readyz` on each replica, then verify that
+   sign-in, theme selection and navigation work through your public URL.
+3. If you use [streaming guardrails](guardrails.md#concepts), check a
+   permitted stream and a test stream that triggers a block near the end.
+   Gateway discards pending output on a block or a failed `fail_closed`
+   check. Clients may have received earlier chunks before the stream stops.
+
+To roll back to v1.8.0, drain the updated replicas and redeploy the previous
+image with the same data stores. Rolling back also removes the final stream
+check and the console's new security headers.
+
+[Runtime image changes](runtime-image-security.md#current-runtime-packages) ·
+[Release validation](benchmarks/v1.9.0.md).
+
 ## Upgrade to 1.8.0
 
 1. Back up PostgreSQL before rollout. After publication, roll out

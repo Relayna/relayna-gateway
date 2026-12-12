@@ -4,6 +4,68 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.9.0 - 2026-12-13
+
+### Added
+
+- Follow **View reliability** from an Overview alert to Health, then choose
+  **Failed requests** to investigate individual requests in **Usage & cost**.
+  The project and rolling time range follow you through each step.
+- Create a virtual key or open [customer usage](https://relayna.github.io/relayna-gateway/admin-portal/#customer-usage)
+  directly from a project. Choose **Test access** on a key to simulate its
+  policy without contacting a provider. Review the export scope before
+  downloading Gateway or LiteLLM customer reports.
+
+### Changed
+
+- Overview displays each panel when its data arrives. The embedded Admin
+  console ships minified JavaScript and CSS.
+- Gateway reuses response buffers and waits for the complete body before
+  running post-call guardrails. It releases the original JSON bytes after
+  parsing while keeping the memory reservation through serialization.
+
+### Fixed
+
+- Health distinguishes missing samples, unavailable data and stale readings
+  from a measured zero. The Usage request-volume chart shows gaps for missing
+  buckets.
+- Closing **Add provider** preserves safe draft fields on the Providers page.
+  Re-enter credentials when you reopen it. Creating a project-owned key from
+  **All projects** now requires an explicit project choice.
+- Narrow screens offer section and breakdown menus. Alert details and
+  actions line up across severity levels.
+
+### Security
+
+- Streaming guardrails check the final buffered bytes even when the upstream
+  signals completion separately. They reassemble UTF-8 characters split
+  across chunks and discard pending output on a block or a failed
+  `fail_closed` check.
+- The Admin console restricts scripts and framing, disables content-type
+  sniffing and omits referrers. Reverse proxies must preserve the
+  [console HTML and headers](https://relayna.github.io/relayna-gateway/admin-portal/#serving-the-console-behind-a-reverse-proxy).
+- Update `serde_json` to 1.0.157, refresh the Debian 13 Distroless image
+  and retire the runtime image scan exceptions. CI now audits Admin build
+  dependencies alongside runtime dependencies.
+
+### Compatibility
+
+- Upgrades from v1.8.0 require no PostgreSQL or Redis migration. Review the
+  [upgrade guide](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-190)
+  before rolling out to consoles embedded in another site.
+
+### Release validation
+
+- The [v1.9.0 benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.0/)
+  covered 241 native amd64 trials across 5, 10, 20, 40, 80 and 100 MiB JSON.
+  All 18 confirmation trials completed without transport errors, out-of-memory
+  events or restarts. The full search includes failures at resource limits.
+  Leave memory headroom when choosing production settings.
+- In a [matched 5 MiB comparison](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.0/#same-runner-latency-and-memory-comparison)
+  against v1.8.0, the highest trial p95 was 17.3 ms higher and peak RSS was
+  0.14 MiB higher. Each version ran three trials with 12 seconds of mock
+  service delay per successful request.
+
 ## 1.8.0 - 2026-12-03
 
 ### Added
