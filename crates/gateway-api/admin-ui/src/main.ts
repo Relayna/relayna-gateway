@@ -79,6 +79,7 @@ const state = {
   overviewWindow: "7d",
   reliabilityName: "",
   projectScope: "",
+  nextProjectAction: null,
   usageFilters: {},
   usageTab: "Recent requests",
   trafficFilters: {},
@@ -481,6 +482,7 @@ async function navigateToView(view, { replace = false, focus = true, workspace =
   if (!viewIds.has(view) || !viewAllowed(view)) return;
   state.workspace = workspace;
   state.reliabilityName = view === "health" ? reliabilityName : "";
+  state.nextProjectAction = monitoring?.projectAction;
   if (monitoring) {
     synchronizeProjectScope(monitoring.projectScope);
     state.usageFilters = monitoring.usageFilters;
@@ -685,6 +687,9 @@ async function refresh({ focus = false } = {}) {
   renderGeneration += 1;
   const generation = ++viewGeneration;
   const view = state.view;
+  // Consume once so Refresh and browser history never reopen a creation drawer.
+  const projectAction = state.nextProjectAction;
+  state.nextProjectAction = null;
   stopGatewayStatus?.();
   stopGatewayStatus = null;
   closeContentDrawer?.();
@@ -741,6 +746,14 @@ async function refresh({ focus = false } = {}) {
     const investigation = view === "health" && state.reliabilityName && content.querySelector("[data-reliability-filter], [data-reliability-missing]");
     if (investigation) investigation.focus();
     else if (focus) content.focus({ preventScroll: true });
+    if (view === "usage" && projectAction === "customers") {
+      content.querySelector("[data-usage-customers]")?.focus();
+    }
+    if (view === "keys" && projectAction === "create-key") {
+      const create = document.querySelector('#page-actions [data-create-form="key-form"]');
+      create?.focus();
+      create?.click();
+    }
   } catch (error) {
     if (generation !== viewGeneration || error.name === "AbortError") return;
     document.querySelector("#last-refreshed").textContent = "Refresh failed";
@@ -1066,8 +1079,10 @@ function projectTable(rows) {
       `<code>${esc(row.id)}</code>`,
       `<details class="catalog-disclosure"><summary aria-label="Manage service access for project ${attr(row.name)}"><i class="ti ti-link" aria-hidden="true"></i> ${Array.isArray(row.service_names) ? `${row.service_names.length} service${row.service_names.length === 1 ? "" : "s"}` : "Links unknown"}<i class="ti ti-chevron-down" aria-hidden="true"></i></summary>${projectServiceForm(row)}</details>`,
       time(row.updated_at),
-      `<div class="actions">
+      `<div class="actions md:min-w-max">
+        <button data-project-action="create-key" data-project-id="${attr(row.id)}" aria-label="Create key for project ${attr(row.name)}">Create key</button>
         <button data-project-action="usage" data-project-id="${attr(row.id)}" aria-label="View usage for project ${attr(row.name)}">Usage</button>
+        <button data-project-action="customers" data-project-id="${attr(row.id)}" aria-label="Customer usage for project ${attr(row.name)}">Customer usage</button>
         <button class="danger" data-project-action="delete" data-project-id="${attr(row.id)}" aria-label="Delete project ${attr(row.name)}">Delete</button>
       </div>`,
     ]),
@@ -1093,10 +1108,14 @@ async function createProject(event) {
 
 async function projectAction(event) {
   const { projectAction: action, projectId } = event.currentTarget.dataset;
-  if (action === "usage") {
-    await navigateToView("usage", { monitoring: { projectScope: projectId, usageFilters: { ...state.usageFilters, project_id: projectId, key_id: "" } } });
+  if (["usage", "customers", "create-key"].includes(action)) {
+    const view = action === "create-key" ? "keys" : "usage";
+    const usageFilters = { ...state.usageFilters, project_id: projectId };
+    if (view === "usage" || state.projectScope !== projectId) usageFilters.key_id = "";
+    await navigateToView(view, { monitoring: { projectScope: projectId, usageFilters, projectAction: action } });
     return;
   }
+  if (action !== "delete") return;
   if (!(await confirmAction("Delete project", "Projects with linked keys, services, or usage cannot be deleted."))) return;
   await api(`/admin-ui/admin/projects/${projectId}`, { method: "DELETE" });
   if (state.projectScope === projectId) {
@@ -1522,6 +1541,7 @@ function keyLifecycleActions(key) {
       : `<button data-key-action="disable" data-key-id="${attr(key.id)}" aria-label="Disable virtual key ${keyLabel}">Disable</button>`;
   return `<div class="actions">
         <button data-key-action="edit" data-key-id="${attr(key.id)}" aria-label="Edit virtual key ${keyLabel}">Edit</button>
+        <button data-key-action="simulate" data-key-id="${attr(key.id)}" aria-label="Test access for virtual key ${keyLabel}">Test access</button>
         <button data-key-action="spend" data-key-id="${attr(key.id)}" aria-label="LiteLLM spend for virtual key ${keyLabel}">LiteLLM spend</button>
         <button data-key-action="usage" data-key-id="${attr(key.id)}" aria-label="View usage for virtual key ${keyLabel}">Usage</button>
         ${toggle}
@@ -1795,6 +1815,15 @@ async function keyAction(event) {
   if (action === "cancel-edit") {
     state.editingKeyId = null;
     await keys();
+    return;
+  }
+  if (action === "simulate") {
+    if (pendingWrites) { setNotice("Wait for the current change to finish before testing access."); return; }
+    const select = document.querySelector('#policy-sim-form select[name="key_id"]');
+    select.closest("details").open = true;
+    select.value = keyId;
+    clearPolicySimulationResult();
+    select.focus();
     return;
   }
   if (action === "spend") {
@@ -2248,6 +2277,11 @@ async function routes() {
   });
   document.querySelectorAll("[data-route-identity]").forEach((button) => button.addEventListener("click", editRouteIdentity));
   organizeView("routes");
+  const projectsButton = document.createElement("button");
+  projectsButton.type = "button";
+  projectsButton.textContent = "Open Projects";
+  projectsButton.addEventListener("click", () => navigateToView("projects"));
+  document.querySelector("#page-actions").append(projectsButton);
   content.prepend(content.querySelector(".page-insights"));
 }
 
@@ -3528,11 +3562,13 @@ async function loadUsage(event) {
     <div class="monitor-filter-chips" aria-label="Applied usage filters"><span><i class="ti ti-calendar" aria-hidden="true"></i>${query.get("from") && query.get("to") ? `${esc(new Date(query.get("from")).toLocaleDateString())} – ${esc(new Date(query.get("to")).toLocaleDateString())}` : "All time"}</span><span><i class="ti ti-folder" aria-hidden="true"></i>${esc(query.get("project_id") ? usageProjectName(query.get("project_id")) : "All projects")}</span>${[...query].filter(([key]) => !["from", "to", "project_id", "offset", "limit", "timeseries_limit", "service_timeseries_limit", "breakdown_limit", "sort_by", "interval"].includes(key)).map(([key, value]) => `<span>${esc(key.replaceAll("_", " "))}<strong>${esc(value)}</strong></span>`).join("")}</div>
     <div data-usage-summary aria-busy="true">${emptyState("Loading usage summary…")}</div>
     ${usageChartsShell()}
-    <div data-usage-customers data-react-ui></div>
+    <div data-usage-customers data-react-ui role="group" aria-label="Customer report" tabindex="-1"></div>
     ${sections.map(([section, title]) => `<h4>${esc(title)}</h4><div data-usage-section="${attr(section)}">${emptyState("Select this section to load it.")}</div>`).join("")}
   `;
   usageLoad.disposeCustomerSpend = mountCustomerUsage(root.querySelector("[data-usage-customers]"), {
     projectId: query.get("project_id"), keyId: query.get("key_id"), from: query.get("from"), to: query.get("to"), api,
+    projectLabel: query.has("project_id") ? usageProjectName(query.get("project_id")) : null,
+    keyLabel: query.has("key_id") ? usageKeyName(query.get("key_id")) : null,
     onExport: downloadCustomerUsageExport, onCopyExport: copyCustomerUsageExport,
     onShowLiteLlmSpend: handleAsync(() => showLiteLlmSpend(query.get("key_id"))),
   });
@@ -6314,6 +6350,7 @@ function organizeView(view) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "primary";
+    button.dataset.createForm = id;
     button.textContent = title;
     actions.appendChild(button);
     const foundryAction = create.querySelector("[data-foundry-service]");

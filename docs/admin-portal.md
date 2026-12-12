@@ -597,8 +597,9 @@ passthrough until you enable it. After activation, **Disable** blocks both
 
 ### 7. Create the project
 
-Open Projects and create a project for the application, team, or environment
-that will own the first virtual key.
+From **Providers**, choose **Open Routes** and review the operations you
+intend to expose. Choose **Open Projects** on Routes. Create a project for
+the application, team, or environment that will own the first virtual key.
 
 ![Project creation form](assets/screenshots/admin-first-time-setup/07-project-create.png)
 
@@ -649,9 +650,12 @@ the key to clients.
 
 ### 10. Create the project-owned virtual key
 
-In Virtual keys, keep **Owner** set to **Project**. Under **All projects**,
-choose a project explicitly. When scoped to a known project, the form
-preselects it. Check the linked services after changing projects, set an
+Choose **Create key** in the project row to open **Create virtual key** with
+that project selected. Review the linked services and access before submitting.
+
+If you start in **Virtual keys**, keep **Owner** set to **Project**. Under
+**All projects**, choose a project explicitly. When scoped to a known project,
+the form preselects it. Check the linked services after changing projects, set an
 expiration or select **No expiration** intentionally, then create the key.
 The raw virtual key is shown once.
 
@@ -663,9 +667,10 @@ modal is closed, the portal only shows the key prefix. Do not paste raw
 
 ### 11. Simulate policy before sending traffic
 
-Use the Policy simulator on the Keys view. Select the new key, enter the route,
-model, provider, request size, response size, streaming, and tools settings
-that the application will use, then run the simulation.
+Choose **Test access** in the key row to open the **Policy simulator** with
+that key selected. Enter the route, model, provider, request size, response
+size, streaming and tools settings that the application will use. Choose
+**Simulate** to check policy without sending traffic to the provider.
 
 ![Policy simulator result](assets/screenshots/admin-first-time-setup/11-policy-simulator.png)
 
@@ -1405,11 +1410,18 @@ Gateway key. Its `status` is `available`, `not_mapped` or `unavailable`;
 
 ### Customer usage
 
-In **Usage & cost**, select a project or virtual key and apply the filters.
+On **Projects**, choose **Customer usage** in a project row to open its report
+in **Usage & cost**. This clears the previous key filter and retains the Usage
+time range. To report on one key, select the virtual key in **Usage & cost**
+and apply the filters.
+
 **Customer usage** opens with Relayna Gateway as its source. Choose the UTC
-date range, then browse 50 customers at a time or look up an exact ID. CSV
-export streams the matching customer totals across all pages. It includes the
-source, project, key when selected, and the reporting dates.
+date range, then choose **Load customer usage** to review recorded costs and
+tokens for 50 customers at a time or look up an exact ID. Check the project,
+key, customer and inclusive UTC dates shown beside **Export Gateway customers
+(CSV)**. Export streams matching totals across all pages and includes the
+source, project, key when selected, and reporting dates. **Copy export curl**
+uses the same scope.
 
 Send `x-customer-id` with a Gateway virtual key to tag a request. Use a stable
 opaque ID of 1–128 ASCII characters. It must start with a letter or digit and
@@ -1442,7 +1454,9 @@ continues to use `x-litellm-customer-id` and reports activity for the mapped
 credential. A LiteLLM read failure is shown on the LiteLLM report. It supports
 Gateway-managed requests, 50-customer
 pages (100 maximum), exact-ID lookup, and streaming export of all currently
-registered customers with matching activity.
+registered customers with matching activity. Check the mapped key and UTC
+dates beside **Export all customers (CSV)**. The customer ID field and
+page size only affect browsing.
 
 Customer records and aggregates are read from LiteLLM on demand and are not
 copied into Gateway's database. See the dedicated
