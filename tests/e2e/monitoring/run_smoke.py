@@ -217,6 +217,7 @@ def parser():
     result.add_argument("--output", required=True)
     result.add_argument("--seconds", type=int, default=600,
                         help="600 for the CI gate; shorter local diagnostics are allowed, maximum 600")
+    result.add_argument("--mixed-http", action="store_true", help="cycle small, 8 KiB and 256 KiB JSON")
     result.add_argument("--history-rows", type=int, default=100_000)
     return result
 
@@ -287,6 +288,8 @@ def main(argv=None):
                            str(args.seconds), "--concurrent-load-note",
                            "One bounded all-project Usage summary/events reader every 30 seconds",
                            "--output", str(output / "protocol")]
+                if args.mixed_http:
+                    command.append("--mixed-http")
                 with (output / "protocol.log").open("w") as log:
                     child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                     deadline = time.monotonic() + args.seconds + 180

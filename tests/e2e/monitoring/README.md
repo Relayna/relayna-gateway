@@ -33,6 +33,33 @@ The **24-hour soak is manual and opt-in**. It is not a CI, PR or release gate,
 and no scheduled long soak starts automatically. A passing ten-minute check
 does not establish long-term stability or safe production capacity.
 
+## Mixed request latency and throughput
+
+Run a separate diagnostic with a deterministic cycle of small, 8 KiB and
+256 KiB JSON requests alongside the two concurrent SSE streams and quiet
+WebSockets. Omit `--mixed-http` for the original small request workload.
+
+```bash
+python3 tests/e2e/monitoring/run_smoke.py --binary target/release/gateway-api \
+  --seconds 120 --history-rows 100000 --mixed-http --output target/mixed-traffic
+```
+
+Read `performance` in `protocol/report.json`. It reports successful HTTP
+requests per second across both instances, successful HTTP latency by payload
+size, separate admission denial latency, and the first complete synthetic
+content event and completion times for successful SSE streams. Times include
+loopback transport and mock delays. The fixed mock sends a content token first.
+Truncated streams, failed requests and denials never contribute to success
+percentiles. Only observations completed within the load window enter these
+measurements. Final protocol counters can include later drain completions.
+Latency uses nearest-rank p50, p95 and p99 over millisecond buckets rounded
+up. An empty population has zero samples and null percentiles.
+
+Compare runs with the same host, binary profile, load, history size and mock
+delays. For proxy overhead, collect a matched direct-upstream control before
+interpreting an end-to-end difference. The diagnostic cannot establish provider
+inference latency or replace the release capacity search.
+
 ## Usage scale measurements
 
 Use an isolated, migrated PostgreSQL database named `relayna_monitoring` in a
