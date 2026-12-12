@@ -270,6 +270,12 @@ connections. The add drawer shows the selected provider's setup. For
 API key. Gateway adds the API route path and manages the provider's authentication
 header. The connection's **Configure** drawer links to **Routes**.
 
+Close the drawer or press Escape to keep a draft on the current Providers page.
+Choose **Add provider** again to resume. Re-enter credentials after closing.
+The draft omits endpoints containing user information, a query or a fragment.
+Choose **Discard draft** and confirm to start over. Changing provider type
+also resets the fields.
+
 What to check: after saving, the provider row should show `enabled` and
 `configured`. The portal should never show the credential value again.
 
@@ -627,9 +633,11 @@ the key to clients.
 
 ### 10. Create the project-owned virtual key
 
-In Keys, keep `Owner` set to `Project`, choose the project, set expiration or
-`No expiration` intentionally, then create the key. The raw virtual key is shown
-once.
+In Virtual keys, keep **Owner** set to **Project**. Under **All projects**,
+choose a project explicitly. When scoped to a known project, the form
+preselects it. Check the linked services after changing projects, set an
+expiration or select **No expiration** intentionally, then create the key.
+The raw virtual key is shown once.
 
 ![Virtual key shown once modal](assets/screenshots/admin-first-time-setup/10-key-create.png)
 

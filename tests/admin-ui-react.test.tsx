@@ -1038,6 +1038,8 @@ describe("unified provider creation", () => {
   it("starts with an unselected provider and reveals connection settings after a choice",async()=>{
     const p=props();const user=userEvent.setup();render(<ProviderCreate {...p}/>);
     expect(picker().textContent).toBe("Select a provider");
+    fireEvent.submit(picker().closest("form")!);
+    expect(p.onSave).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.queryByRole("button",{name:"Save provider"})).toBeNull();
     expect(screen.queryByText("Deployment setup")).toBeNull();
@@ -1140,11 +1142,118 @@ describe("unified provider creation", () => {
     expect((screen.getByRole("button",{name:"Saving…"}) as HTMLButtonElement).disabled).toBe(true);
     expect((picker() as HTMLButtonElement).disabled).toBe(true);
     await user.keyboard("{Escape}");expect(p.onClose).not.toHaveBeenCalled();await act(async()=>resolve());expect(p.onClose).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole("button",{name:"Cancel"}));expect(p.onClose).toHaveBeenCalledTimes(2);await user.keyboard("{Escape}");expect(p.onClose).toHaveBeenCalledTimes(3);
+    await user.click(screen.getByRole("button",{name:"Close"}));expect(p.onClose).toHaveBeenCalledTimes(2);await user.keyboard("{Escape}");expect(p.onClose).toHaveBeenCalledTimes(3);
   });
-  it("mounts and closes the shared create dialog",async()=>{
-    await act(async()=>{mountProviderCreate({onSave:vi.fn()});});
-    await userEvent.setup().click(screen.getByRole("button",{name:"Cancel"}));expect(screen.queryByRole("dialog")).toBeNull();
+  const launcher = () => {
+    const view = new AbortController();
+    let draft: Parameters<typeof mountProviderCreate>[0]["draft"];
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const open = () => act(async () => {
+      mountProviderCreate({ draft, onSave, signal: view.signal, onDraftChange: next => { draft = next; } });
+    });
+    return { open, view, onSave, draft: () => draft };
+  };
+  const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+
+  it("keeps non-secret deployment settings across Escape and clears the draft on save", async () => {
+    const user = userEvent.setup();
+    const editor = launcher();
+    await editor.open();
+    await choose(user, "vLLM");
+    common();
+    fill("Service name", "");
+    expect(screen.getByText("/services/vllm/*")).toBeTruthy();
+    fill("Service name", "inference-west");
+    const warning = screen.getByText(/including management endpoints/);
+    expect(screen.getByLabelText("Service name").getAttribute("aria-describedby")).toBe(warning.id);
+    await user.click(screen.getByLabelText("Enabled"));
+    await user.selectOptions(screen.getByLabelText("Credential mode"), "custom_header");
+    fill("Custom header", "x-service-key");
+    await user.selectOptions(screen.getByLabelText("Header value"), "bearer");
+    const sentinel = crypto.randomUUID();
+    fill("Default credential (optional)", sentinel);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(JSON.stringify(editor.draft())).not.toContain(sentinel);
+    await editor.open();
+    expect(picker().textContent).toBe("vLLM");
+    expect(value("Name")).toBe("Production");
+    expect(value("Endpoint")).toBe("http://localhost:4000");
+    expect(value("Service name")).toBe("inference-west");
+    expect(screen.getByText("/services/inference-west/*")).toBeTruthy();
+    expect((screen.getByLabelText("Enabled") as HTMLInputElement).checked).toBe(false);
+    expect(value("Custom header")).toBe("x-service-key");
+    expect(value("Header value")).toBe("bearer");
+    expect(value("Default credential (optional)")).toBe("");
+    await act(async () => submit());
+    expect(editor.onSave).toHaveBeenCalledOnce();
+    expect(editor.onSave.mock.calls[0][0]).not.toHaveProperty("credential");
+    expect(editor.draft()).toBeUndefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("clears Foundry credentials on close and only discards after confirmation", async () => {
+    const user = userEvent.setup();
+    const editor = launcher();
+    await editor.open();
+    await choose(user, "Azure Foundry");
+    fill("Name", "Research");
+    fill("Project endpoint", "https://demo.services.ai.azure.com/api/projects/research");
+    await user.selectOptions(screen.getByLabelText("Azure identity"), "client_secret");
+    fill("Tenant ID", "tenant");
+    fill("Client ID", "client");
+    const sentinel = crypto.randomUUID();
+    fill("Client secret", sentinel);
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(JSON.stringify(editor.draft())).not.toContain(sentinel);
+    await editor.open();
+    expect(value("Tenant ID")).toBe("tenant");
+    expect(value("Client ID")).toBe("client");
+    expect(value("Azure identity")).toBe("client_secret");
+    expect(value("Client secret")).toBe("");
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    await act(async () => fireEvent.submit(screen.getByRole("button", { name: "Discard" }).closest("form")!));
+    expect(editor.onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(value("Name")).toBe("Research");
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(editor.draft()).toBeUndefined();
+    expect(editor.onSave).not.toHaveBeenCalled();
+    await editor.open();
+    expect(picker().textContent).toBe("Select a provider");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+  });
+
+  it("drops credential-bearing URLs and avoids reusing a draft for another provider", async () => {
+    const user = userEvent.setup();
+    const editor = launcher();
+    await editor.open();
+    await choose(user, "OpenAI");
+    fill("Name", "Example");
+    const sentinel = crypto.randomUUID();
+    fill("Endpoint", "https://example.test?token=" + sentinel);
+    fill("API key", sentinel);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(JSON.stringify(editor.draft())).not.toContain(sentinel);
+    await editor.open();
+    expect(value("Name")).toBe("Example");
+    expect(value("Endpoint")).toBe("");
+    expect(value("API key")).toBe("");
+    await choose(user, "Anthropic");
+    expect(value("Name")).toBe("");
+    expect(value("Endpoint")).toBe("https://api.anthropic.com");
+    await user.keyboard("{Escape}");
+  });
+
+  it("unmounts the drawer on confirmed navigation without retaining the discarded draft", async () => {
+    const editor = launcher();
+    await editor.open();
+    await choose(userEvent.setup(), "OpenAI");
+    fill("Name", "Example");
+    await act(async () => editor.view.abort());
+    expect(editor.draft()).toBeUndefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
