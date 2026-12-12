@@ -145,6 +145,14 @@ export function usageTrendConfigs(rows, interval = "hour") {
     points.push(row);
   }
   const values = (key, series = points) => series.map(row => ({ x: row.at, y: measured(row.summary[key]) ? row.summary[key] : null }));
+  // A line segment needs two adjacent measurements. Mark isolated buckets,
+  // including a measured zero, without filling any missing time intervals.
+  const line = key => {
+    const data = values(key);
+    const pointRadius = data.map(({ y }, i) =>
+      y !== null && data[i - 1]?.y == null && data[i + 1]?.y == null ? 3 : 0);
+    return { data, pointRadius, tension: 0.2, borderWidth: 2, spanGaps: false };
+  };
   const options = money => {
     const result = monitorChartOptions({ money });
     result.scales.x.type = "linear";
@@ -154,8 +162,8 @@ export function usageTrendConfigs(rows, interval = "hour") {
   };
   return [
     { type: "line", data: { datasets: [
-      { label: "Successes", data: values("success_count"), borderColor: chartColor(monitorPalette.teal, "teal"), backgroundColor: chartColor("#EFE4E9", "fill"), fill: true, pointRadius: 0, tension: 0.2, borderWidth: 2, spanGaps: false },
-      { label: "Failures", data: values("failure_count"), borderColor: chartColor(monitorPalette.red, "red"), backgroundColor: chartColor(monitorPalette.red, "red"), pointRadius: 0, tension: 0.2, borderWidth: 2, spanGaps: false },
+      { label: "Successes", ...line("success_count"), borderColor: chartColor(monitorPalette.teal, "teal"), backgroundColor: chartColor("#EFE4E9", "fill"), fill: true },
+      { label: "Failures", ...line("failure_count"), borderColor: chartColor(monitorPalette.red, "red"), backgroundColor: chartColor(monitorPalette.red, "red") },
     ] }, options: options(false) },
     // Artificial line-gap markers would reduce the bar width to one millisecond.
     { type: "bar", data: { datasets: [{ label: "Estimated cost (USD)", data: values("estimated_cost_usd", sorted), backgroundColor: chartColor(monitorPalette.blue, "blue"), borderRadius: 3, maxBarThickness: 24 }] }, options: options(true) },

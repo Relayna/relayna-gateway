@@ -31,6 +31,18 @@ const { fieldSummary, fieldGuidance } = await import(url(compile(read("../crates
   assert.equal(buttons[1].getAttribute('aria-current'), 'location');
   assert.equal(buttons[0].hasAttribute('aria-current'), false);
   assert.equal(scrolls, 1);
+  const picker = doc.querySelector('.drawer-nav select');
+  assert.deepEqual([...picker.options].map(o => o.value), ['Identity', 'Access and limits']);
+  assert.equal(picker.value, 'Access and limits', 'the compact picker mirrors desktop navigation');
+  doc.querySelector('details').open = false;
+  picker.selectedIndex = 0;
+  picker.dispatchEvent(new dom.window.Event('change'));
+  assert.equal(doc.querySelector('details').open, true);
+  assert.equal(doc.activeElement, doc.querySelector('summary'));
+  assert.equal(buttons[0].getAttribute('aria-current'), 'location');
+  assert.equal(scrolls, 2);
+  doc.querySelector('.drawer-body').dispatchEvent(new dom.window.Event('scroll'));
+  assert.equal(picker.value, 'Access and limits', 'scrolling keeps the compact picker in sync');
   assert.equal(submits, 0, 'section navigation never submits a form');
   assert.equal(doc.querySelector('form'), originalForm);
   assert.equal(form.elements.name, originalInput, 'navigation never clones bound controls');
@@ -65,6 +77,7 @@ for (const name of ['rpm_limit', 'daily_budget_usd', 'max_tokens_per_day', 'max_
   assert.match(fieldSummary(name, 'policy'), /blank inherits/);
   assert.ok(fieldGuidance(name, 'policy').length > fieldSummary(name, 'policy').length, 'full definitions remain available');
 }
+assert.match(drawerHeading('Task details', '', 'task-title'), /Inspect &amp; analyze|Inspect & analyze/);
 assert.match(fieldSummary('max_request_body_bytes', 'service'), /greater than 0/);
 assert.match(fieldSummary('credential', 'service'), /Write-only.*blank keeps/);
 assert.equal(fieldSummary('unknown', 'policy'), undefined);

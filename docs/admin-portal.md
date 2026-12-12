@@ -49,10 +49,11 @@ Detailed configuration, sanitized snapshots and request investigations remain
 available through disclosures and drawers. Essential field labels, units,
 credential handling and confirmation steps remain beside their controls.
 
-Action drawers share icon-led headings and compact section navigation. Section
-links open and scroll to the original form controls; moving between sections or
-closing and reopening a creation drawer preserves its draft. Essential units,
-blank values and zero-limit behavior remain visible, with fuller definitions in
+Action drawers share icon-led headings and compact section navigation. Choose
+a section button or use **Section** on narrow screens to open it and move focus
+to its heading. Switching sections preserves the original form and its draft.
+Essential units, blank values and zero-limit behavior remain visible, with
+fuller definitions in
 contextual help. Provider, Foundry and route-identity editors use the same visual
 language, while request drawers lead with recorded signals and expandable detail.
 
@@ -143,9 +144,10 @@ disabled and revoked keys do not count as active. Independent source failures
 show unavailable data or explicitly timestamped cached data; Retry refreshes
 those sources. Usage failures offer their own retry action.
 
-Usage breakdown buttons focus one section; click the selected button again to
-show all breakdowns. This choice survives data refreshes without changing the
-applied query filters. Selected buttons are highlighted and support Enter/Space.
+Usage breakdown buttons focus one section. Select the highlighted button again
+to show all breakdowns. On narrow screens, use **Breakdown** to pick a section
+or **All breakdowns**. This choice survives refreshes and resizing without
+changing the applied filters. Buttons support Enter and Space.
 Request investigation drawers retain access to scoped results, exports and
 sanitized debug bundles. Traffic keeps its separate live
 instance stream and saved history. Hash navigation and the `/admin-ui` asset

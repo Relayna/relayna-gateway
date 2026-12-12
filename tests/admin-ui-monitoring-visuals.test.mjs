@@ -69,6 +69,16 @@ const esc = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<"
   assert.deepEqual(cost.data.datasets[0].data.map(point => point.y), [0, null], "missing cost stays a missing point, independently of measured zero cost");
   const [gapped, gappedCost] = usageTrendConfigs([rows[1], { ...rows[0], bucket: "2026-10-23T06:00:00Z" }]);
   assert.deepEqual(gapped.data.datasets[0].data.map(point => point.y), [5, null, 10], "missing buckets interrupt the line");
+  for (const dataset of volume.data.datasets) assert.deepEqual(dataset.pointRadius, [0, 0], "continuous samples have a line");
+  for (const dataset of gapped.data.datasets) {
+    assert.deepEqual(dataset.pointRadius, [3, 0, 3], "isolated samples remain visible on either side of a gap");
+    assert.equal(dataset.spanGaps, false);
+  }
+  const [singleton] = usageTrendConfigs([rows[1]]);
+  assert.deepEqual(singleton.data.datasets[1].pointRadius, [3], "a single measured zero has a visible marker");
+  const [sparse] = usageTrendConfigs([rows[1], { bucket: "2026-10-23T04:00:00Z", success_count: 1, failure_count: null }, { ...rows[0], bucket: "2026-10-23T09:00:00Z" }]);
+  assert.deepEqual(sparse.data.datasets[0].pointRadius, [3, 0, 3, 0, 3]);
+  assert.deepEqual(sparse.data.datasets[1].pointRadius, [3, 0, 0, 0, 3], "missing measurements never create markers");
   assert.equal(gapped.options.scales.x.type, "linear", "real timestamps preserve the spacing between sparse buckets");
   assert.deepEqual(gappedCost.data.datasets[0].data.map(point => point.x), [Date.parse(rows[1].bucket), Date.parse("2026-10-23T06:00:00Z")], "bar widths use real bucket spacing, without artificial line-gap markers");
   const summary = usageSummaryView({ request_count: 0, failure_count: 0, success_count: 0, estimated_cost_usd: null }, { esc, money: String });

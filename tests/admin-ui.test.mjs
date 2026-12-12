@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 import "./admin-ui-catalog-visuals.test.mjs";
 import "./admin-ui-key-provider-access.test.mjs";
 
@@ -841,43 +842,45 @@ console.log('ok - usage drilldown scope commits only after accepted navigation')
 test('Usage breakdown buttons toggle back to all sections and retain that choice on refresh', () => {
   const state = { usageTab: 'Recent requests', usageFilters: { project_id: 'project', status: 'failure' } };
   const filtersBefore = structuredClone(state.usageFilters);
-  // Minimal DOM adapter for the actual tabulateUsage handler; browser checks cover layout and keys.
+  const dom = new JSDOM('<main></main>');
   function mount() {
-    const nodes = [];
-    const document = { createElement(tag) {
-      const node = { tag, textContent: '', hidden: false, attributes: {}, listeners: {},
-        setAttribute(name, value) { this.attributes[name] = value; },
-        appendChild() {}, before() {}, after() {},
-        addEventListener(name, callback) { this.listeners[name] = callback; },
-      };
-      nodes.push(node);
-      return node;
-    } };
-    const headings = ['Recent requests', 'By project', 'By service'].map(textContent => ({
-      textContent, nextElementSibling: null, before() {}, matches: () => true,
-    }));
-    const root = { querySelector: () => null, querySelectorAll: () => headings };
+    const document = dom.window.document;
+    const root = document.querySelector("main");
+    root.innerHTML = '<h4>Recent requests</h4><h4>By project</h4><h4>By service</h4>';
     new Function('state', 'document', 'root', `${sourceFunction('tabulateUsage')}; tabulateUsage(root);`)(state, document, root);
-    return { buttons: nodes.filter(node => node.tag === 'button'), sections: nodes.filter(node => node.tag === 'section') };
+    return { buttons: [...root.querySelectorAll('button')], sections: [...root.querySelectorAll('section')], picker: root.querySelector('select') };
   }
   let ui = mount();
   const visible = () => ui.sections.map(section => !section.hidden);
-  const pressed = () => ui.buttons.map(button => button.attributes['aria-pressed']);
+  const pressed = () => ui.buttons.map(button => button.getAttribute('aria-pressed'));
   assert.deepEqual(visible(), [true, false, false]);
   for (let index = 0; index < 3; index++) {
-    if (index) ui.buttons[index].listeners.click();
+    if (index) ui.buttons[index].click();
     assert.deepEqual(pressed(), ui.buttons.map((_, i) => String(i === index)));
-    ui.buttons[index].listeners.click();
+    ui.buttons[index].click();
     assert.deepEqual(visible(), [true, true, true]);
     assert.deepEqual(pressed(), ['false', 'false', 'false']);
     assert.equal(state.usageTab, null);
     ui = mount();
     assert.deepEqual(visible(), [true, true, true], 'data refresh must preserve cleared selection');
   }
-  ui.buttons[0].listeners.click();
-  ui.buttons[2].listeners.click();
+  ui.buttons[0].click();
+  ui.buttons[2].click();
   assert.deepEqual(visible(), [false, false, true], 'switching directly selects only the new breakdown');
+  assert.equal(ui.picker.value, 'By service');
+  assert.deepEqual([...ui.picker.options].map(option => option.value), ['All breakdowns', 'Recent requests', 'By project', 'By service']);
+  ui.picker.value = 'By project';
+  ui.picker.dispatchEvent(new dom.window.Event('change'));
+  assert.deepEqual(pressed(), ['false', 'true', 'false']);
+  assert.deepEqual(visible(), [false, true, false]);
+  ui = mount();
+  assert.equal(ui.picker.value, 'By project', 'mobile selection survives refresh');
+  ui.picker.value = 'All breakdowns';
+  ui.picker.dispatchEvent(new dom.window.Event('change'));
+  assert.deepEqual(visible(), [true, true, true]);
+  assert.deepEqual(pressed(), ['false', 'false', 'false']);
   assert.deepEqual(state.usageFilters, filtersBefore, 'breakdown toggles must preserve query filters');
+  dom.window.close();
 });
 
 for (const [name, data, prefix, refreshName] of [

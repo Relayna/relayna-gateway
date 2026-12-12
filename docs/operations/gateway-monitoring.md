@@ -25,6 +25,13 @@ caption identifies the rolling rate window and browser observation range.
 Before a fresh sample arrives it shows an explicit waiting or unavailable
 message; a measured zero remains `0 req/s`.
 
+**Recorded reliability** summarizes historical requests separately from live
+Gateway readiness. An error rate of **0.0%** requires recorded requests. An
+empty result shows **No samples**. If the history query fails, the panel marks
+cached values as **Stale data** and the refresh notice gives the retrieval time.
+Without a cached result, all three history metrics show **Unavailable**. Choose
+**Retry sources** to refresh them.
+
 ## Usage at production volume
 
 New Usage visits select **Last 24 hours**. All projects remains available, as do
@@ -35,6 +42,9 @@ replace successful results. Select a breakdown or timeseries tab to load it.
 Request-volume and estimated-cost charts share one additional, independent
 timeseries read, capped at 168 returned buckets. Longer windows use daily buckets;
 if more buckets are available, the chart identifies its first-page coverage.
+In the request-volume chart, a dot marks an isolated observation, including a
+measured zero. Missing buckets leave gaps. Select **Data** to inspect the
+returned buckets and their counts.
 All time requires a bounded range to draw trends. Chart failure leaves the
 summary and request list usable. Ranked bars compare the request counts of the
 returned breakdown groups; the underlying table remains available.

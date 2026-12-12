@@ -15,6 +15,11 @@ export async function checkComponentAlignment(tab) {
     };
     return {
       font: getComputedStyle(document.body).fontFamily,
+      navigation: [...document.querySelectorAll('.drawer-nav, .result-tabs[role="group"]')].filter(visible).map(node => ({
+        name: node.getAttribute('aria-label'), compact: matchMedia('(max-width: 760px)').matches,
+        picker: visible(node.querySelector('select')), buttons: [...node.querySelectorAll('button')].filter(visible).length,
+        overflow: node.scrollWidth - node.clientWidth,
+      })),
       compactTrends: [...document.querySelectorAll('.monitor-mini-trend')].map(node => ({
         visible: Boolean(visible(node)), text: node.textContent,
         canvas: rect(node.querySelector('canvas')),
@@ -44,6 +49,11 @@ export async function checkComponentAlignment(tab) {
     };
   });
   assert.match(geometry.font, /^"?Manrope"?[, ]/, 'interface text must use Manrope');
+  for (const menu of geometry.navigation) {
+    assert.equal(menu.picker, menu.compact, `${menu.name}: compact screens need a visible section menu`);
+    assert.equal(menu.buttons > 0, !menu.compact, `${menu.name}: show one navigation control at a time`);
+    if (menu.compact || menu.name === 'Usage breakdown') assert.ok(menu.overflow <= 1, `${menu.name}: options are clipped`);
+  }
   for (const trend of geometry.compactTrends) {
     assert.ok(trend.visible && trend.canvas.bottom - trend.canvas.top >= 140, 'compact arrival-rate chart must remain readable and visible on mobile');
     assert.ok(trend.captionSize >= 12, 'compact trend context must use readable text');
