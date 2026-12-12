@@ -37,6 +37,14 @@ also applies when the eventual plan selects no guardrails. Providers and
 registered services on these paths must accept chunked uploads. Direct LiteLLM
 passthrough and services that stream opaque bodies keep their usual framing.
 
+For non-streaming responses with a post-call plan, Gateway holds back all
+chunks and runs the guardrails once the complete JSON body arrives. A
+non-JSON response passes through unchanged using the received bytes or the
+existing buffer. Gateway releases the original JSON bytes after parsing and
+keeps the input reservation through serialization. The response size limit
+still applies to both input and rewritten output. Streaming responses use
+during-call guardrails and retain their existing holdback window.
+
 ## Set Up the Catalog
 
 1. Start Gateway and sign in to Admin portal with the operator token.
