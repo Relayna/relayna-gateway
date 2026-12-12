@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "comparison",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/49002039325",
+    "folder": "comparison-1.9.0",
+    "note": "Gateway v1.9.0 on the same native runner with 5 MiB JSON, eight slots and three trials."
+  },
+  {
+    "kind": "comparison",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/49002039325",
+    "folder": "comparison-1.8.0",
+    "note": "Gateway v1.8.0 on the same native runner with 5 MiB JSON, eight slots and three trials."
+  }
+]

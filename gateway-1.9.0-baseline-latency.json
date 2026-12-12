@@ -1,0 +1,316 @@
+{
+  "schema_version": 1,
+  "status": "completed",
+  "run": {
+    "schema_version": 1,
+    "run_id": "14ef225e7afa",
+    "status": "completed",
+    "stage": "finished",
+    "started_at": "2026-12-12T17:17:47.832528+00:00",
+    "body_mib": [
+      5
+    ],
+    "mode": "sweep",
+    "repetitions": 3,
+    "cluster": "relayna-body-bench-14ef225e7afa",
+    "native_verified": true,
+    "client_deadline_ms": 180000,
+    "condition_timeout_seconds": 300,
+    "trial_timeout_seconds": 600,
+    "resources": {
+      "pods": 2,
+      "cpu_per_pod": 2,
+      "memory_mib_per_pod": 1024,
+      "body_budget_mib_per_pod": 512
+    },
+    "completed_sizes": [
+      5
+    ],
+    "errors": [],
+    "preflight": {
+      "schema_version": 1,
+      "ready": true,
+      "python": "3.12.3",
+      "host": {
+        "system": "Linux",
+        "architecture": "x86_64",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"
+      },
+      "tools": {
+        "docker": "/usr/bin/docker",
+        "kind": "/usr/local/bin/kind",
+        "kubectl": "/usr/bin/kubectl"
+      },
+      "docker": {
+        "Architecture": "x86_64",
+        "NCPU": 4,
+        "MemTotal": 16759283712,
+        "KernelVersion": "7.0.0-1020-azure",
+        "ServerVersion": "28.0.4",
+        "OperatingSystem": "Ubuntu 24.04.5 LTS",
+        "CgroupVersion": "2"
+      },
+      "errors": [],
+      "architecture": "amd64"
+    },
+    "architecture": "amd64",
+    "harness_commit": "86f8cbe23090944641dd54f948c12cc681c84c02",
+    "harness_dirty": false,
+    "harness_sha256": {
+      "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+      "benchmark.py": "37b017f4ba1998471c944937eaa9620d219b0a48fe319e5bbb8205c8aadbae4a",
+      "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+      "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+      "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+      "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+      "run.py": "5d8a9801e60d1786644cabac8ec65dbfa849800b4dd3f61e9d1751ac102104b1",
+      "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+      "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+      "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+      "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+      "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+      "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+      "workload.mjs": "e325faa4119cd222d7aeb31db011b20371865ea5b7da6fe3582a7c564fd0c46b"
+    },
+    "image": {
+      "reference": "ghcr.io/relayna/relayna-gateway@sha256:4cfd8db1c5dcee48e17f73b33e33379141a364ddb3602f39f9908975d1a542d1",
+      "loaded_reference": "relayna-body-benchmark:14ef225e7afa",
+      "id": "sha256:d2db48191f6cfaf560fe72aa87d1dc471e084e2b4b19b913bf5338564c4afa14",
+      "architecture": "amd64",
+      "source_commit": "2556ffa2c07f4a96b51462c240a9edbd92d330c6",
+      "version": "1.8.0"
+    },
+    "nodes": [
+      {
+        "architecture": "amd64",
+        "bootID": "3aa5a27d-8fcc-4dda-b9ab-e72f4651d441",
+        "containerRuntimeVersion": "containerd://2.3.1",
+        "kernelVersion": "7.0.0-1020-azure",
+        "kubeProxyVersion": "",
+        "kubeletVersion": "v1.36.1",
+        "machineID": "da044fd3f8724ab39b02296e171949ee",
+        "operatingSystem": "linux",
+        "osImage": "Debian GNU/Linux 13 (trixie)",
+        "swap": {
+          "capacity": 3221221376
+        },
+        "systemUUID": "f0f9a5d0-79d0-4939-bc33-d41b211591b1"
+      }
+    ],
+    "finished_at": "2026-12-12T17:20:32.200428+00:00"
+  },
+  "sizes": [
+    {
+      "body_mib": 5,
+      "complete": true,
+      "label": "tested setting",
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "cohort_per_pod": 16,
+      "slots": 8,
+      "stable_trials": 3,
+      "http_clean_trials": 3,
+      "adjacent_slots": null,
+      "adjacent_trials": 0,
+      "adjacent_oom_trials": 0,
+      "rss_peak_mib": 71.2109375,
+      "cgroup_peak_mib": 66.6484375,
+      "headroom_mib": 957.3515625,
+      "success_p95_ms": 12244.290397,
+      "error": null,
+      "trials": [
+        {
+          "directory": "slots-0008-attempt-1",
+          "slots": 8,
+          "attempt": 1,
+          "cohort_per_pod": 16,
+          "phase": "fixed",
+          "status": "completed",
+          "resource_failure": false,
+          "client_deadline_ms": 180000,
+          "condition_timeout_seconds": 300,
+          "trial_timeout_seconds": 600,
+          "resource_stable": true,
+          "clean": true,
+          "incomplete": false,
+          "memory_censored": false,
+          "memory_streams": 2,
+          "oom_pods": 0,
+          "terminated_pods": 0,
+          "restarts": 0,
+          "transport_errors": 0,
+          "admission_counter_gap": 0,
+          "successes": 16,
+          "requests": 32,
+          "statuses": {
+            "200": 16,
+            "503": 16
+          },
+          "denial_codes": {
+            "authentication_overloaded": 0,
+            "gateway_overloaded": 16,
+            "source_rate_limit_exceeded": 0
+          },
+          "preauth_denials": 0,
+          "authentication_denials": 0,
+          "source_denials": 0,
+          "rss_peak_mib": 71.08203125,
+          "cgroup_peak_mib": 66.6484375,
+          "buffered_requests_peak": 8,
+          "buffered_bytes_peak_mib": 40.0,
+          "elapsed_ms": 12273.931171,
+          "max_pod_throttled_ms": 0.0,
+          "success_latency_ms": {
+            "count": 16,
+            "min": 12028.036585000002,
+            "mean": 12151.700190999998,
+            "p50": 12143.457744,
+            "p95": 12244.290397,
+            "p99": 12244.290397,
+            "max": 12244.290397
+          },
+          "rejection_latency_ms": {
+            "count": 16,
+            "min": 153.64946600000007,
+            "mean": 221.53675781249999,
+            "p50": 225.63051400000006,
+            "p95": 279.73515799999996,
+            "p99": 279.73515799999996,
+            "max": 279.73515799999996
+          },
+          "concurrency_denials": 16,
+          "byte_denials": 0,
+          "analysis_error": null
+        },
+        {
+          "directory": "slots-0008-attempt-2",
+          "slots": 8,
+          "attempt": 2,
+          "cohort_per_pod": 16,
+          "phase": "fixed",
+          "status": "completed",
+          "resource_failure": false,
+          "client_deadline_ms": 180000,
+          "condition_timeout_seconds": 300,
+          "trial_timeout_seconds": 600,
+          "resource_stable": true,
+          "clean": true,
+          "incomplete": false,
+          "memory_censored": false,
+          "memory_streams": 2,
+          "oom_pods": 0,
+          "terminated_pods": 0,
+          "restarts": 0,
+          "transport_errors": 0,
+          "admission_counter_gap": 0,
+          "successes": 16,
+          "requests": 32,
+          "statuses": {
+            "200": 16,
+            "503": 16
+          },
+          "denial_codes": {
+            "authentication_overloaded": 0,
+            "gateway_overloaded": 16,
+            "source_rate_limit_exceeded": 0
+          },
+          "preauth_denials": 0,
+          "authentication_denials": 0,
+          "source_denials": 0,
+          "rss_peak_mib": 71.203125,
+          "cgroup_peak_mib": 65.22265625,
+          "buffered_requests_peak": 8,
+          "buffered_bytes_peak_mib": 40.0,
+          "elapsed_ms": 12253.143673,
+          "max_pod_throttled_ms": 0.0,
+          "success_latency_ms": {
+            "count": 16,
+            "min": 12036.469418,
+            "mean": 12148.455628312502,
+            "p50": 12162.764019,
+            "p95": 12225.287577000001,
+            "p99": 12225.287577000001,
+            "max": 12225.287577000001
+          },
+          "rejection_latency_ms": {
+            "count": 16,
+            "min": 112.14770300000009,
+            "mean": 208.154927125,
+            "p50": 216.47666000000004,
+            "p95": 251.83689099999992,
+            "p99": 251.83689099999992,
+            "max": 251.83689099999992
+          },
+          "concurrency_denials": 16,
+          "byte_denials": 0,
+          "analysis_error": null
+        },
+        {
+          "directory": "slots-0008-attempt-3",
+          "slots": 8,
+          "attempt": 3,
+          "cohort_per_pod": 16,
+          "phase": "fixed",
+          "status": "completed",
+          "resource_failure": false,
+          "client_deadline_ms": 180000,
+          "condition_timeout_seconds": 300,
+          "trial_timeout_seconds": 600,
+          "resource_stable": true,
+          "clean": true,
+          "incomplete": false,
+          "memory_censored": false,
+          "memory_streams": 2,
+          "oom_pods": 0,
+          "terminated_pods": 0,
+          "restarts": 0,
+          "transport_errors": 0,
+          "admission_counter_gap": 0,
+          "successes": 16,
+          "requests": 32,
+          "statuses": {
+            "200": 16,
+            "503": 16
+          },
+          "denial_codes": {
+            "authentication_overloaded": 0,
+            "gateway_overloaded": 16,
+            "source_rate_limit_exceeded": 0
+          },
+          "preauth_denials": 0,
+          "authentication_denials": 0,
+          "source_denials": 0,
+          "rss_peak_mib": 71.2109375,
+          "cgroup_peak_mib": 65.57421875,
+          "buffered_requests_peak": 8,
+          "buffered_bytes_peak_mib": 40.0,
+          "elapsed_ms": 12225.590053,
+          "max_pod_throttled_ms": 0.0,
+          "success_latency_ms": {
+            "count": 16,
+            "min": 12043.707934,
+            "mean": 12147.605078562498,
+            "p50": 12156.82848,
+            "p95": 12202.126143,
+            "p99": 12202.126143,
+            "max": 12202.126143
+          },
+          "rejection_latency_ms": {
+            "count": 16,
+            "min": 153.91267500000004,
+            "mean": 191.083149,
+            "p50": 181.71592700000008,
+            "p95": 252.0320059999999,
+            "p99": 252.0320059999999,
+            "max": 252.0320059999999
+          },
+          "concurrency_denials": 16,
+          "byte_denials": 0,
+          "analysis_error": null
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}
