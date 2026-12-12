@@ -168,6 +168,18 @@ impl BoundedBodyRewriter {
         std::mem::take(&mut self.buffer)
     }
 
+    /// Finish a buffered response without copying the complete body. Even when
+    /// the entire response arrives at once, enforce the same actual-byte limit.
+    pub(crate) fn finish_with_chunk(&mut self, chunk: Option<Bytes>) -> GatewayResult<Bytes> {
+        if self.buffer.is_empty() {
+            let chunk = chunk.unwrap_or_default();
+            self.next_capacity(chunk.len())?;
+            return Ok(chunk);
+        }
+        self.append_chunk(chunk.as_ref())?;
+        Ok(Bytes::from(self.take_buffer()))
+    }
+
     pub fn preview_with_chunk(&self, body: Option<&Bytes>) -> GatewayResult<Vec<u8>> {
         let chunk_len = body.map(Bytes::len).unwrap_or(0);
         let next_len = self.buffer.len().saturating_add(chunk_len);
@@ -443,6 +455,28 @@ mod tests {
                 assert!(chunk.unwrap().is_empty());
             }
         }
+    }
+
+    #[test]
+    fn finishing_a_response_reuses_storage_and_checks_actual_length() {
+        let mut rewriter = BoundedBodyRewriter::new(6).with_expected_length(Some(2));
+        let too_large = Bytes::from_static(b"1234567");
+        assert_eq!(
+            rewriter.finish_with_chunk(Some(too_large)),
+            Err(GatewayError::RequestBodyTooLarge)
+        );
+
+        let prefix = Bytes::from_static(b"123456");
+        rewriter.append_chunk(Some(&prefix)).unwrap();
+        let allocation = rewriter.buffer.as_ptr();
+        assert_eq!(
+            rewriter.finish_with_chunk(Some(Bytes::from_static(b"7"))),
+            Err(GatewayError::RequestBodyTooLarge)
+        );
+        let complete = rewriter.finish_with_chunk(None).unwrap();
+        assert_eq!(complete, prefix);
+        assert_eq!(complete.as_ptr(), allocation);
+        assert_eq!(rewriter.capacity(), 0);
     }
 
     #[test]

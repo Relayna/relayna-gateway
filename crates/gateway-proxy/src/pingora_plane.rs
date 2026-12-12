@@ -1884,12 +1884,6 @@ where
                 }
             };
         }
-        let key = ctx.key.clone();
-        let route = ctx.route;
-        let route_match = ctx.route_match.clone();
-        let request_id = ctx.request_id.clone();
-        let definitions = ctx.guardrail_definitions.clone();
-        let mut policy = ctx.guardrail_policy.clone();
         let mut pricing_selector = None;
         if !ctx.service_pricing_rules.is_empty() {
             let max_body_bytes = ctx
@@ -1906,7 +1900,7 @@ where
         }
         // Apply the complete original selector before policy cost checks.
         resolve_service_cost_for_ctx(ctx, pricing_selector.as_ref());
-        let analyzed = if route == Some(Route::LiteLlmAudioTranscriptions) {
+        let analyzed = if ctx.route == Some(Route::LiteLlmAudioTranscriptions) {
             CompleteRequestBody {
                 generation: audio_transcription_analysis(
                     &raw_body,
@@ -1944,7 +1938,7 @@ where
             .as_ref()
             .map(|analysis| analysis.features.clone())
             .unwrap_or_default();
-        if let Some(key) = key.as_ref() {
+        if let Some(key) = ctx.key.as_ref() {
             let mut matched = ctx.route_match.clone().expect("route resolved");
             if ctx.fallback_count > 0 {
                 matched.provider = Provider::LiteLlm;
@@ -1984,8 +1978,7 @@ where
                         return Err(PingoraError::new(ErrorType::InternalError));
                     }
                     ctx.policy = Some(effective.policy);
-                    policy = effective.guardrail_policy;
-                    ctx.guardrail_policy = policy.clone();
+                    ctx.guardrail_policy = effective.guardrail_policy;
                 }
                 Err(error) => {
                     ctx.guardrail_error = Some(error);
@@ -2018,32 +2011,25 @@ where
                 return Err(PingoraError::new(ErrorType::InternalError));
             }
         };
-        let mut guardrail_context = ctx.guardrail_context.clone();
-        let mut guardrail_events = Vec::new();
-        let plan = match resolve_guardrail_plan(GuardrailPlanRequest {
-            mode: GuardrailMode::PreCall,
-            definitions: definitions.clone(),
-            policies: GuardrailPolicySet {
-                key_policy: policy.clone(),
-                ..GuardrailPolicySet::default()
-            },
-            client_requested_guardrails: client_requested.clone(),
-        }) {
+        let resolve_plan = |mode, client_requested_guardrails| {
+            resolve_guardrail_plan(GuardrailPlanRequest {
+                mode,
+                definitions: ctx.guardrail_definitions.clone(),
+                policies: GuardrailPolicySet {
+                    key_policy: ctx.guardrail_policy.clone(),
+                    ..GuardrailPolicySet::default()
+                },
+                client_requested_guardrails,
+            })
+        };
+        let plan = match resolve_plan(GuardrailMode::PreCall, client_requested.clone()) {
             Ok(plan) => plan,
             Err(error) => {
                 ctx.guardrail_error = Some(error);
                 return Err(PingoraError::new(ErrorType::InternalError));
             }
         };
-        let post_call_plan = match resolve_guardrail_plan(GuardrailPlanRequest {
-            mode: GuardrailMode::PostCall,
-            definitions: definitions.clone(),
-            policies: GuardrailPolicySet {
-                key_policy: policy.clone(),
-                ..GuardrailPolicySet::default()
-            },
-            client_requested_guardrails: client_requested.clone(),
-        }) {
+        let post_call_plan = match resolve_plan(GuardrailMode::PostCall, client_requested.clone()) {
             Ok(plan) => plan,
             Err(error) => {
                 ctx.guardrail_error = Some(error);
@@ -2051,15 +2037,7 @@ where
             }
         };
         let response_plan = if features.stream {
-            match resolve_guardrail_plan(GuardrailPlanRequest {
-                mode: GuardrailMode::DuringCall,
-                definitions: definitions.clone(),
-                policies: GuardrailPolicySet {
-                    key_policy: policy,
-                    ..GuardrailPolicySet::default()
-                },
-                client_requested_guardrails: client_requested,
-            }) {
+            match resolve_plan(GuardrailMode::DuringCall, client_requested) {
                 Ok(during_call_plan) => {
                     if !guardrail_plan_names_match(&post_call_plan, &during_call_plan) {
                         ctx.guardrail_error = Some(GatewayError::GuardrailUnavailable);
@@ -2106,19 +2084,20 @@ where
         };
         strip_client_guardrails(&mut request_json);
         let result = (|| {
-            let key = key.as_ref().ok_or(GatewayError::MissingAuthorization)?;
-            let mut context = guardrail_context
-                .take()
+            let key = ctx.key.as_ref().ok_or(GatewayError::MissingAuthorization)?;
+            let context = ctx
+                .guardrail_context
+                .clone()
                 .unwrap_or_else(|| GuardrailContext {
-                    request_id: request_id.clone(),
+                    request_id: ctx.request_id.clone(),
                     key_id: Some(key.key_id),
                     project_id: key.project_id,
-                    route,
-                    provider: route_match.as_ref().map(|matched| matched.provider),
+                    route: ctx.route,
+                    provider: ctx.route_match.as_ref().map(|matched| matched.provider),
                     model: features.model.clone(),
                     ..GuardrailContext::default()
                 });
-            let executor = guardrail_executor_for_definitions(&definitions);
+            let executor = guardrail_executor_for_definitions(&ctx.guardrail_definitions);
             let execution = executor.execute(
                 &plan,
                 GuardrailMode::PreCall,
@@ -2126,39 +2105,36 @@ where
                 Some(request_json),
                 None,
             )?;
-            context = execution.context;
-            guardrail_events.extend(execution_events_from_records(
-                &context,
-                &execution.records,
-                Utc::now(),
-            ));
-            guardrail_context = Some(context);
-            crate::body_rewrite::serialize_with_admission(
+            let events =
+                execution_events_from_records(&execution.context, &execution.records, Utc::now());
+            let rewritten = crate::body_rewrite::serialize_with_admission(
                 &execution.request.unwrap_or(serde_json::Value::Null),
-                route_match
+                ctx.route_match
                     .as_ref()
                     .map_or(usize::MAX, |matched| matched.max_body_bytes),
                 ctx.request_body_lease.as_mut(),
                 GatewayError::RequestBodyTooLarge,
-            )
+            )?;
+            Ok((rewritten, execution.context, events))
         })();
 
         drop(analyzed);
-        match result {
-            Ok(rewritten) => *body = Some(Bytes::from(rewritten)),
+        let (rewritten, guardrail_context, guardrail_events) = match result {
+            Ok(rewritten) => rewritten,
             Err(error) => {
                 ctx.guardrail_error = Some(error);
                 *body = Some(Bytes::new());
                 return Err(PingoraError::new(ErrorType::InternalError));
             }
-        }
+        };
+        *body = Some(Bytes::from(rewritten));
         ctx.pre_guardrail_plan = Some(plan);
         if features.stream {
             ctx.during_guardrail_plan = Some(response_plan);
         } else {
             ctx.post_guardrail_plan = Some(response_plan);
         }
-        ctx.guardrail_context = guardrail_context;
+        ctx.guardrail_context = Some(guardrail_context);
         ctx.guardrail_events.extend(guardrail_events);
         if let Some(body) = body.as_ref() {
             ctx.body_prefix.clear();
@@ -4683,54 +4659,54 @@ fn apply_post_call_guardrails(
     end_of_stream: bool,
     ctx: &mut PingoraContext,
 ) -> GatewayResult<()> {
-    if ctx
+    let Some(plan) = ctx
         .post_guardrail_plan
         .as_ref()
-        .is_none_or(|plan| plan.entries.is_empty())
-    {
+        .filter(|plan| !plan.entries.is_empty())
+    else {
         return Ok(());
-    }
+    };
     let Some(rewriter) = ctx.response_rewriter.as_mut() else {
         return Ok(());
     };
-    let plan = ctx.post_guardrail_plan.clone().unwrap_or_default();
-    let context = ctx.guardrail_context.clone();
-    let definitions = ctx.guardrail_definitions.clone();
-    let mut events = Vec::new();
-    rewriter.filter_chunk(body, end_of_stream, |raw_body| {
-        if !end_of_stream {
-            return Ok(raw_body.to_vec());
-        }
-        let response_json = match serde_json::from_slice::<serde_json::Value>(raw_body) {
-            Ok(value) => value,
-            Err(_) => return Ok(raw_body.to_vec()),
-        };
-        let Some(context) = context.clone() else {
-            return Ok(raw_body.to_vec());
-        };
-        let executor = guardrail_executor_for_definitions(&definitions);
-        let execution = executor.execute(
-            &plan,
-            GuardrailMode::PostCall,
-            context,
-            None,
-            Some(response_json),
-        )?;
-        events.extend(execution_events_from_records(
-            &execution.context,
-            &execution.records,
-            Utc::now(),
-        ));
-        crate::body_rewrite::serialize_with_admission(
-            &execution.response.unwrap_or(serde_json::Value::Null),
-            ctx.route_match
-                .as_ref()
-                .map_or(usize::MAX, |matched| matched.max_response_body_bytes),
-            ctx.response_body_lease.as_mut(),
-            GatewayError::ResponseBodyTooLarge,
-        )
-    })?;
+    if !end_of_stream {
+        rewriter.append_chunk(body.as_ref())?;
+        // None signals end-of-body to Pingora. Hold back every partial response.
+        *body = Some(Bytes::new());
+        return Ok(());
+    }
+
+    let raw_body = rewriter.finish_with_chunk(body.take())?;
+    let Some(context) = ctx.guardrail_context.as_ref() else {
+        *body = Some(raw_body);
+        return Ok(());
+    };
+    let Ok(response_json) = serde_json::from_slice::<serde_json::Value>(&raw_body) else {
+        *body = Some(raw_body);
+        return Ok(());
+    };
+    // The parsed value owns its data. Keep the admission charge through
+    // serialization but release the original input before running handlers.
+    drop(raw_body);
+    let executor = guardrail_executor_for_definitions(&ctx.guardrail_definitions);
+    let execution = executor.execute(
+        plan,
+        GuardrailMode::PostCall,
+        context.clone(),
+        None,
+        Some(response_json),
+    )?;
+    let events = execution_events_from_records(&execution.context, &execution.records, Utc::now());
+    let rewritten = crate::body_rewrite::serialize_with_admission(
+        &execution.response.unwrap_or(serde_json::Value::Null),
+        ctx.route_match
+            .as_ref()
+            .map_or(usize::MAX, |matched| matched.max_response_body_bytes),
+        ctx.response_body_lease.as_mut(),
+        GatewayError::ResponseBodyTooLarge,
+    )?;
     ctx.guardrail_events.extend(events);
+    *body = Some(Bytes::from(rewritten));
     Ok(())
 }
 
@@ -4752,8 +4728,7 @@ fn apply_streaming_guardrails(
         *body = Some(Bytes::new());
         return;
     };
-    let mut combined = String::new();
-    combined.push_str(&ctx.guardrail_stream_holdback);
+    let mut combined = std::mem::take(&mut ctx.guardrail_stream_holdback);
     combined.push_str(text);
     let split_at = if end_of_stream {
         combined.len()
@@ -4769,31 +4744,32 @@ fn apply_streaming_guardrails(
     };
     let holdback = combined.split_off(split_at);
     ctx.guardrail_stream_holdback = holdback;
-    let (redacted, metadata) = redact_pii_text(&combined);
+    let (redacted, _) = redact_pii_text(&combined);
     if let (Some(plan), Some(context)) = (
-        ctx.during_guardrail_plan.clone(),
-        ctx.guardrail_context.clone(),
+        ctx.during_guardrail_plan.as_ref(),
+        ctx.guardrail_context.as_ref(),
     ) {
         let executor = guardrail_executor_for_definitions(&ctx.guardrail_definitions);
+        // Keep the last successful context until execution succeeds. A failed
+        // chunk must not leave subsequent chunks without their guardrail.
         match executor.execute(
-            &plan,
+            plan,
             GuardrailMode::DuringCall,
-            context,
+            context.clone(),
             None,
             Some(serde_json::Value::String(redacted)),
         ) {
             Ok(execution) => {
-                ctx.guardrail_context = Some(execution.context.clone());
                 ctx.guardrail_events.extend(execution_events_from_records(
                     &execution.context,
                     &execution.records,
                     Utc::now(),
                 ));
-                let output = execution
-                    .response
-                    .and_then(|value| value.as_str().map(ToOwned::to_owned))
-                    .unwrap_or_default();
-                *body = Some(Bytes::from(output));
+                ctx.guardrail_context = Some(execution.context);
+                *body = Some(match execution.response {
+                    Some(serde_json::Value::String(output)) => Bytes::from(output),
+                    _ => Bytes::new(),
+                });
             }
             Err(error) => {
                 ctx.guardrail_error = Some(error);
@@ -4801,7 +4777,6 @@ fn apply_streaming_guardrails(
             }
         }
     } else {
-        let _ = metadata;
         *body = Some(Bytes::from(redacted));
     }
 }
@@ -7219,6 +7194,76 @@ mod tests {
         assert!(!guardrail_plan_names_match(&first, &second));
     }
 
+    fn post_call_context(maximum: usize) -> PingoraContext {
+        let mut ctx = new_pingora_context_for_tests();
+        let mut route_match = RouteMatch::service(Route::ServiceWildcard, "documents");
+        route_match.max_response_body_bytes = maximum;
+        ctx.route_match = Some(route_match);
+        ctx.response_rewriter = Some(BoundedBodyRewriter::new(maximum));
+        ctx.guardrail_context = Some(GuardrailContext::default());
+        ctx.post_guardrail_plan = Some(GuardrailPlan {
+            entries: vec![gateway_core::GuardrailPlanEntry {
+                definition: gateway_core::pii_redact_definition(),
+            }],
+        });
+        ctx
+    }
+
+    #[test]
+    fn post_call_suppresses_partial_responses_and_executes_once_at_eof() {
+        let mut ctx = post_call_context(1024);
+        for part in [br#"{"contact":"alice@"#.as_slice(), br#"example.org"}"#] {
+            let mut body = Some(Bytes::from_static(part));
+            apply_post_call_guardrails(&mut body, false, &mut ctx).unwrap();
+            assert_eq!(body, Some(Bytes::new()));
+            assert!(ctx.guardrail_events.is_empty());
+        }
+        let mut body = None;
+        apply_post_call_guardrails(&mut body, true, &mut ctx).unwrap();
+        assert_eq!(body.unwrap().as_ref(), br#"{"contact":"[EMAIL_1]"}"#);
+        assert_eq!(ctx.guardrail_events.len(), 1);
+        assert_eq!(ctx.guardrail_events[0].mode, GuardrailMode::PostCall);
+        assert_eq!(ctx.response_rewriter.unwrap().capacity(), 0);
+    }
+
+    #[test]
+    fn post_call_passthrough_reuses_single_chunks_and_preserves_split_bytes() {
+        let mut ctx = post_call_context(1024);
+        for (input, context) in [
+            (b"non-json".as_slice(), Some(GuardrailContext::default())),
+            (br#"{ "ok": true }"#, None),
+        ] {
+            ctx.guardrail_context = context;
+            let mut body = Some(Bytes::from_static(input));
+            apply_post_call_guardrails(&mut body, true, &mut ctx).unwrap();
+            let output = body.unwrap();
+            assert_eq!(output, input);
+            assert_eq!(output.as_ptr(), input.as_ptr());
+        }
+        let mut ctx = post_call_context(1024);
+        let mut body = Some(Bytes::from_static(b"first"));
+        apply_post_call_guardrails(&mut body, false, &mut ctx).unwrap();
+        assert_eq!(body, Some(Bytes::new()));
+        body = Some(Bytes::from_static(b" last"));
+        apply_post_call_guardrails(&mut body, true, &mut ctx).unwrap();
+        assert_eq!(body.unwrap().as_ref(), b"first last");
+        assert!(ctx.guardrail_events.is_empty());
+    }
+
+    #[test]
+    fn post_call_checks_expanded_output_before_publishing_events() {
+        let input = br#"{"label":"[A]"}"#;
+        let mut ctx = post_call_context(input.len());
+        ctx.guardrail_context.as_mut().unwrap().pii_mappings =
+            vec![("[A]".to_owned(), "expanded label".to_owned())];
+        let mut body = Some(Bytes::from_static(input));
+        assert_eq!(
+            apply_post_call_guardrails(&mut body, true, &mut ctx),
+            Err(GatewayError::ResponseBodyTooLarge)
+        );
+        assert!(ctx.guardrail_events.is_empty());
+    }
+
     #[test]
     fn post_call_guardrail_errors_are_propagated() {
         let mut ctx = new_pingora_context_for_tests();
@@ -7264,7 +7309,36 @@ mod tests {
         );
         assert!(output.contains("[EMAIL_1]"));
         assert!(!output.contains("alice@example.com"));
-        assert!(!ctx.guardrail_events.is_empty());
+        assert_eq!(ctx.guardrail_events.len(), 2);
+        assert_eq!(ctx.guardrail_context.unwrap().guardrail_results.len(), 2);
+        assert!(ctx.guardrail_stream_holdback.is_empty());
+    }
+
+    #[test]
+    fn failed_streaming_guardrails_keep_context_and_suppress_later_chunks() {
+        let mut ctx = new_pingora_context_for_tests();
+        ctx.guardrail_context = Some(GuardrailContext::default());
+        ctx.during_guardrail_plan = Some(GuardrailPlan {
+            entries: vec![gateway_core::GuardrailPlanEntry {
+                definition: GuardrailDefinition::new(
+                    "missing-handler",
+                    "Missing handler",
+                    vec![GuardrailMode::DuringCall],
+                    gateway_core::GuardrailFailurePolicy::FailClosed,
+                ),
+            }],
+        });
+        for last in [false, true] {
+            let mut body = Some(Bytes::from_static(b"data: fragment"));
+            apply_streaming_guardrails(&mut body, last, &mut ctx);
+            assert_eq!(
+                ctx.guardrail_error.take(),
+                Some(GatewayError::GuardrailUnavailable)
+            );
+            assert_eq!(body, Some(Bytes::new()));
+            assert!(ctx.guardrail_context.is_some());
+            assert!(ctx.guardrail_events.is_empty());
+        }
     }
 
     #[test]
