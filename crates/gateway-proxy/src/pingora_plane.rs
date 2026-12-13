@@ -596,7 +596,7 @@ pub struct PingoraContext {
     entra_identity: Option<EntraIdentityContext>,
     relayna_key_header: String,
     request_content_type: Option<String>,
-    body_prefix: Vec<u8>,
+    body_prefix: RequestPrefix,
     body_bytes_seen: usize,
     response_body_prefix: Vec<u8>,
     response_cost_observer: gateway_core::response_cost::ResponseCostObserver,
@@ -706,7 +706,7 @@ where
             entra_identity: None,
             relayna_key_header: self.config.relayna_key_header().to_owned(),
             request_content_type: None,
-            body_prefix: Vec::new(),
+            body_prefix: RequestPrefix::default(),
             body_bytes_seen: 0,
             response_body_prefix: Vec::new(),
             response_cost_observer: Default::default(),
@@ -1725,13 +1725,10 @@ where
             *body = Some(Bytes::new());
             return Err(PingoraError::new(ErrorType::InternalError));
         }
+        ctx.body_prefix
+            .observe(body.as_deref().unwrap_or_default(), end_of_stream);
         if let Some(chunk) = body.as_ref() {
             ctx.body_bytes_seen = ctx.body_bytes_seen.saturating_add(chunk.len());
-            if ctx.body_prefix.len() < 65_536 {
-                let remaining = 65_536 - ctx.body_prefix.len();
-                ctx.body_prefix
-                    .extend_from_slice(&chunk[..chunk.len().min(remaining)]);
-            }
             if let Some(matched) = &ctx.route_match {
                 if ctx.body_bytes_seen > matched.max_body_bytes {
                     let error = GatewayError::RequestBodyTooLarge;
@@ -1993,9 +1990,9 @@ where
         // Relayna-key canonical passthrough still enforces body-selected policy,
         // rate limits and budgets, while retaining its released no-rewrite mode.
         if ctx.litellm_passthrough {
-            ctx.body_prefix.clear();
-            ctx.body_prefix
-                .extend_from_slice(&raw_body[..raw_body.len().min(65_536)]);
+            if ctx.foundry.is_some() {
+                ctx.body_prefix = RequestPrefix::complete(raw_body);
+            }
             if wildcard_delegation {
                 *body = Some(analyzed.bytes);
             } else {
@@ -2059,9 +2056,9 @@ where
         };
 
         if plan.entries.is_empty() && response_plan.entries.is_empty() {
-            ctx.body_prefix.clear();
-            ctx.body_prefix
-                .extend_from_slice(&raw_body[..raw_body.len().min(65_536)]);
+            if ctx.foundry.is_some() {
+                ctx.body_prefix = RequestPrefix::complete(raw_body);
+            }
             resolve_service_cost_for_ctx(ctx, pricing_selector.as_ref());
             self.admit_complete_body(session, body, ctx, analyzed)
                 .await?;
@@ -2086,6 +2083,9 @@ where
                 return bind_request_body_admission(body, ctx);
             }
         };
+        // The JSON tree owns its data. Release the original allocation before
+        // executing guardrails, keeping its admission lease through serialization.
+        drop(analyzed);
         strip_client_guardrails(&mut request_json);
         let result = (|| {
             let key = ctx.key.as_ref().ok_or(GatewayError::MissingAuthorization)?;
@@ -2122,7 +2122,6 @@ where
             Ok((rewritten, execution.context, events))
         })();
 
-        drop(analyzed);
         let (rewritten, guardrail_context, guardrail_events) = match result {
             Ok(rewritten) => rewritten,
             Err(error) => {
@@ -2131,6 +2130,7 @@ where
                 return Err(PingoraError::new(ErrorType::InternalError));
             }
         };
+        ctx.body_prefix = RequestPrefix::complete(&rewritten);
         *body = Some(Bytes::from(rewritten));
         ctx.pre_guardrail_plan = Some(plan);
         if features.stream {
@@ -2140,11 +2140,6 @@ where
         }
         ctx.guardrail_context = Some(guardrail_context);
         ctx.guardrail_events.extend(guardrail_events);
-        if let Some(body) = body.as_ref() {
-            ctx.body_prefix.clear();
-            ctx.body_prefix
-                .extend_from_slice(&body[..body.len().min(65_536)]);
-        }
         resolve_service_cost_for_ctx(ctx, pricing_selector.as_ref());
         let analyzed = CompleteRequestBody::new(body.take().unwrap_or_default());
         self.admit_complete_body(session, body, ctx, analyzed)
@@ -2271,7 +2266,9 @@ where
             return Ok(true);
         }
 
-        let mut features = extract_generation_features(&ctx.body_prefix);
+        // Pingora runs this header check before body filtering and upstream
+        // retries. Complete-body policy checks use the exact analyzed bytes.
+        let mut features = extract_generation_features(&ctx.body_prefix.pending);
         apply_registered_service_identity(&mut features, &matched, ctx);
         ctx.is_streaming = features.stream;
         traffic_step(ctx, "policy");
@@ -2355,7 +2352,7 @@ where
         }
         let estimated_tokens =
             if policy.max_input_tokens_per_request.is_some() || policy.tpm_limit.is_some() {
-                estimate_generation_tokens(&ctx.body_prefix)
+                estimate_generation_tokens(&ctx.body_prefix.pending)
             } else {
                 0
             };
@@ -3329,7 +3326,7 @@ where
                 &ctx.request_id,
                 key,
                 route,
-                extract_model(&ctx.body_prefix),
+                ctx.body_prefix.model(),
                 status_code,
                 latency_ms,
                 ctx.budget_reserved_at.unwrap_or_else(Utc::now),
@@ -4113,7 +4110,7 @@ where
             &ctx.request_id,
             key,
             route,
-            extract_model(&ctx.body_prefix),
+            ctx.body_prefix.model(),
             status_code,
             latency_ms,
             now,
@@ -5511,10 +5508,67 @@ fn debug_bundle_for_ctx(ctx: &PingoraContext, status_code: u16) -> gateway_core:
         upstream_latency_ms: Some(
             i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX),
         ),
-        request_hash: hash_prefix(&ctx.body_prefix),
+        request_hash: ctx.body_prefix.hash(),
         response_hash: hash_prefix(&ctx.response_body_prefix),
         redaction_version: 1,
         created_at: Utc::now(),
+    }
+}
+
+// Usage and debug records describe only the first 64 KiB, even if a larger
+// body is valid JSON. Do not hold that allocation while waiting on upstream.
+#[derive(Debug, Default)]
+struct RequestPrefix {
+    pending: Vec<u8>,
+    model: Option<String>,
+    hash: Option<String>,
+}
+
+impl RequestPrefix {
+    const LIMIT: usize = 64 * 1024;
+
+    fn observe(&mut self, chunk: &[u8], end: bool) {
+        if self.hash.is_some() {
+            return;
+        }
+        let remaining = Self::LIMIT - self.pending.len();
+        let complete = end || chunk.len() >= remaining;
+        if complete && self.pending.is_empty() {
+            *self = Self::complete(chunk);
+            return;
+        }
+        self.pending
+            .extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+        if complete {
+            *self = Self::complete(&self.pending);
+        }
+    }
+
+    fn complete(body: &[u8]) -> Self {
+        let prefix = &body[..body.len().min(Self::LIMIT)];
+        Self {
+            pending: Vec::new(),
+            // A truncated JSON string cannot be a complete model-bearing object.
+            model: if prefix.trim_ascii_end().ends_with(b"}") {
+                extract_model(prefix)
+            } else {
+                None
+            },
+            hash: hash_prefix(prefix),
+        }
+    }
+
+    // An interrupted upload may leave only a partial prefix.
+    fn model(&self) -> Option<String> {
+        if self.pending.is_empty() {
+            self.model.clone()
+        } else {
+            extract_model(&self.pending)
+        }
+    }
+
+    fn hash(&self) -> Option<String> {
+        self.hash.clone().or_else(|| hash_prefix(&self.pending))
     }
 }
 
@@ -5628,7 +5682,7 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         entra_identity: None,
         relayna_key_header: ENTRA_DEFAULT_RELAYNA_KEY_HEADER.to_owned(),
         request_content_type: None,
-        body_prefix: Vec::new(),
+        body_prefix: RequestPrefix::default(),
         body_bytes_seen: 0,
         response_body_prefix: Vec::new(),
         response_cost_observer: Default::default(),
@@ -7703,7 +7757,7 @@ mod tests {
             .request_body_filter(&mut session, &mut unmasked, false, &mut ctx)
             .await
             .is_err());
-        assert!(ctx.body_prefix.is_empty());
+        assert!(ctx.body_prefix.hash().is_none());
         ctx.socket_expires_at = Utc::now().timestamp() - 1;
         assert!(proxy
             .response_body_filter(&mut session, &mut None, false, &mut ctx)
@@ -9014,7 +9068,7 @@ mod tests {
         });
         ctx.route_match =
             Some(Route::resolve_match(&http::Method::POST, "/v1/chat/completions").expect("route"));
-        ctx.body_prefix = br#"{"messages":[{"content":"secret prompt"}]}"#.to_vec();
+        ctx.body_prefix = RequestPrefix::complete(br#"{"messages":[{"content":"secret prompt"}]}"#);
         ctx.response_body_prefix =
             br#"{"choices":[{"message":{"content":"secret answer"}}]}"#.to_vec();
 

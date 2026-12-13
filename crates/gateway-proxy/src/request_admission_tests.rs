@@ -374,6 +374,35 @@ async fn complete_body_limits_cover_none_input_tpm_and_both_modes() {
     }
 }
 
+#[test]
+fn request_prefix_releases_fragmented_storage_and_keeps_legacy_metadata() {
+    let mut padded = br#"{"model":" test "}"#.to_vec();
+    padded.resize(RequestPrefix::LIMIT, b' ');
+    let mut truncated = br#"{"model":"test","input":""#.to_vec();
+    truncated.resize(RequestPrefix::LIMIT, b'x');
+    truncated.extend_from_slice(br#""}"#);
+    for body in [
+        Vec::new(),
+        br#"{"model":"a","model":"b"}"#.to_vec(),
+        padded,
+        truncated,
+    ] {
+        for split in [0, 7.min(body.len()), body.len()] {
+            let mut prefix = RequestPrefix::default();
+            prefix.observe(&body[..split], false);
+            // Error logging may run before EOF.
+            let partial = &body[..split.min(RequestPrefix::LIMIT)];
+            assert_eq!(prefix.hash(), hash_prefix(partial));
+            assert_eq!(prefix.model(), extract_model(partial));
+            prefix.observe(&body[split..], true);
+            let expected = &body[..body.len().min(RequestPrefix::LIMIT)];
+            assert_eq!(prefix.hash(), hash_prefix(expected));
+            assert_eq!(prefix.model(), extract_model(expected));
+            assert_eq!(prefix.pending.capacity(), 0);
+        }
+    }
+}
+
 #[tokio::test]
 async fn service_body_uses_one_lookup_and_enforces_the_resolved_rpm_limit() {
     let matched = service_route_match_for_persisted_registration(
@@ -447,6 +476,9 @@ async fn model_tpm_uses_complete_body_beyond_prefix_and_accumulates() {
         ));
         let (ok, suppressed) = h.send(raw.slice(..70_000), false).await;
         assert!(ok && suppressed.is_empty());
+        assert_eq!(h.ctx.body_prefix.pending.capacity(), 0);
+        assert_eq!(h.ctx.body_prefix.hash(), hash_prefix(&raw[..65_536]));
+        assert_eq!(h.ctx.body_prefix.model(), None);
         assert!(h.proxy.control_state.token_calls.lock().unwrap().is_empty());
         let (ok, body) = h.send(raw.slice(70_000..), true).await;
         assert!(ok);
@@ -510,6 +542,12 @@ async fn rewritten_body_gets_new_estimate_and_keeps_original_policy_checks() {
                 vec![Some("gpt-test".into()), Some("gpt-test".into())],
                 "a rewritten body needs a fresh lookup even if the model stayed the same"
             );
+            assert_eq!(h.ctx.body_prefix.pending.capacity(), 0);
+            assert_eq!(
+                debug_bundle_for_ctx(&h.ctx, 200).request_hash,
+                hash_prefix(&body)
+            );
+            assert_eq!(h.ctx.body_prefix.model(), extract_model(&body));
             let estimate = estimate_generation_tokens(&body);
             assert_ne!(estimate, estimate_generation_tokens(&raw));
             assert_eq!(
