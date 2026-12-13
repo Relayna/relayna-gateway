@@ -262,7 +262,7 @@ class Benchmark:
                     (self.output / f"{name}-{tag}.log").write_text(text)
 
 
-def main():
+def parser_for_run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kubeconfig", required=True)
     parser.add_argument("--image", required=True)
@@ -294,6 +294,11 @@ def main():
     parser.add_argument("--host-metadata", action="store_true")
     parser.add_argument("--malloc-mmap-threshold", type=int, help="diagnostic glibc allocator override; omitted for the comparison matrix")
     parser.add_argument("--memory-limit-mib", type=int, default=2048)
+    return parser
+
+
+def main():
+    parser = parser_for_run()
     args = parser.parse_args()
     if not 1 <= args.sequence_seed <= 0xffffffff or args.upload_delay_ms < 0:
         parser.error("invalid sequence seed or upload delay")

@@ -14,10 +14,11 @@ const socketTimeoutMs = Math.max(30000, Number(process.env.BENCH_CLIENT_DEADLINE
 const agent = new http.Agent({ keepAlive: true, maxSockets: 256 });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function request(url, { method = "GET", token, data, timeout = socketTimeoutMs, chunked = false, uploadDelayMs = 0 } = {}) {
+function request(url, { method = "GET", token, data, timeout = socketTimeoutMs, chunked = false, uploadDelayMs = 0, profile = false } = {}) {
   return new Promise((resolve, reject) => {
     const start = performance.now();
     let received = false;
+    let uploadMs;
     let deadline;
     let settled = false;
     const finish = (error, value) => {
@@ -45,9 +46,10 @@ function request(url, { method = "GET", token, data, timeout = socketTimeoutMs, 
       res.on("error", error => finish(error));
       res.on("end", () => finish(null, {
         status: res.statusCode, ms: performance.now() - start,
-        ttfb_ms: ttfb, text: Buffer.concat(chunks).toString(),
+        ttfb_ms: ttfb, upload_ms: uploadMs, text: Buffer.concat(chunks).toString(),
       }));
     });
+    if (profile) req.once("finish", () => { uploadMs = performance.now() - start; });
     // An early rejection may close the upload socket after returning its 503.
     req.on("error", error => { if (!received) finish(error); });
     req.setTimeout(timeout, () => req.destroy(new Error("request timeout")));
@@ -163,13 +165,13 @@ async function run(config) {
   const send = async (pod, scheduled, warmup = false, selected = payloads[0]) => {
     const dispatchLag = performance.now() - scheduled;
     try {
-      const res = await request(`http://${pod.ip}:8080/services/body-benchmark/${warmup ? "warmup" : "work"}`, { method: "POST", token, data: selected.data, chunked: config.chunked ?? false, uploadDelayMs: warmup ? 0 : (config.upload_delay_ms ?? 0) });
+      const res = await request(`http://${pod.ip}:8080/services/body-benchmark/${warmup ? "warmup" : "work"}`, { method: "POST", token, data: selected.data, profile: Boolean(config.bursts), chunked: config.chunked ?? false, uploadDelayMs: warmup ? 0 : (config.upload_delay_ms ?? 0) });
       let verification = true;
       if (res.status === 200) {
         const upstream = JSON.parse(res.text);
         verification = upstream.bytes === selected.bytes && upstream.sha256 === selected.sha256 && upstream.credential_ok === true;
       }
-      results.push({ pod: pod.name, body_class: selected.id, body_bytes: selected.bytes, status: res.status, ms: res.ms, ttfb_ms: res.ttfb_ms, dispatch_lag_ms: dispatchLag, verified: verification,
+      results.push({ pod: pod.name, body_class: selected.id, body_bytes: selected.bytes, status: res.status, ms: res.ms, upload_ms: res.upload_ms, ttfb_ms: res.ttfb_ms, dispatch_lag_ms: dispatchLag, verified: verification,
         ...(res.status !== 200 ? { error_code: JSON.parse(res.text).error?.code } : {}) });
     } catch (error) {
       results.push({ pod: pod.name, body_class: selected.id, body_bytes: selected.bytes, status: 0, error: error.message, dispatch_lag_ms: dispatchLag });
@@ -188,13 +190,18 @@ async function run(config) {
   const sampleTask = (async () => { while (sampling) { await fetchMetrics(); await sleep(250); } })();
   const start = performance.now();
   const startUnix = Date.now();
-  const count = config.concurrent_per_pod ? 2 * config.concurrent_per_pod : Math.round(config.duration_seconds * config.rps);
+  const bursts = config.bursts ?? 1;
+  const batch = config.concurrent_per_pod ? 2 * config.concurrent_per_pod : Math.round(config.duration_seconds * config.rps);
+  const count = bursts * batch;
   // Both pods receive the same weighted sequence; size cannot correlate with pod parity.
   const sequence = schedule(mix, Math.ceil(count / 2), config.sequence_seed ?? 146, config.body_order ?? "shuffled");
-  await Promise.all(Array.from({ length: count }, (_, i) => new Promise(resolve => {
-    const scheduled = config.concurrent_per_pod ? start : start + i * 1000 / config.rps;
-    setTimeout(() => send(config.pods[i % 2], scheduled, false, payloads[sequence[Math.floor(i / 2)]]).then(resolve), Math.max(0, scheduled - performance.now()));
-  })));
+  for (let offset = 0; offset < count; offset += batch) {
+    const batchStart = offset ? performance.now() : start;
+    await Promise.all(Array.from({ length: batch }, (_, i) => new Promise(resolve => {
+      const scheduled = config.concurrent_per_pod ? batchStart : start + i * 1000 / config.rps;
+      setTimeout(() => send(config.pods[i % 2], scheduled, false, payloads[sequence[Math.floor((offset + i) / 2)]]).then(resolve), Math.max(0, scheduled - performance.now()));
+    })));
+  }
   const elapsed = performance.now() - start;
   await sleep(500);
   sampling = false;
@@ -219,6 +226,7 @@ async function run(config) {
     size_classes: summarizeClasses(results, mix, elapsed / 1000, distribution),
     success_latency_ms: distribution(successes.map(result => result.ms)),
     success_ttfb_ms: distribution(successes.map(result => result.ttfb_ms)),
+    ...(config.bursts ? { upload_latency_ms: distribution(successes.map(result => result.upload_ms)) } : {}),
     rejection_latency_ms: distribution(rejected.map(result => result.ms)),
     dispatch_lag_ms: distribution(results.map(result => result.dispatch_lag_ms)),
     results, samples,
