@@ -735,10 +735,7 @@ impl InMemoryGuardrailExecutor {
                 reason: result.reason.clone(),
                 metadata: result.metadata.clone(),
             };
-            execution
-                .context
-                .pii_mappings
-                .extend(result.pii_mappings.clone());
+            execution.context.pii_mappings.extend(result.pii_mappings);
             execution.context.applied_guardrails.push(name);
             execution.context.guardrail_results.push(record.clone());
             execution.records.push(record);
@@ -874,7 +871,7 @@ impl GuardrailHandler for PiiRedactGuardrail {
                 if restore_output {
                     restore_placeholders(&mut response, &input.context);
                 }
-                let result = redact_json_strings(&mut response, true);
+                let result = redact_json_strings(&mut response, false);
                 let mut output = GuardrailResult::modify_response(response);
                 output.metadata = result.metadata();
                 Ok(output)
@@ -1092,7 +1089,9 @@ fn redact_json_strings_inner(
 ) {
     match value {
         Value::String(text) => {
-            *text = redact_text(text, result, collect_mapping);
+            if let Some(redacted) = redact_text(text, result, collect_mapping) {
+                *text = redacted;
+            }
         }
         Value::Array(items) => {
             for item in items {
@@ -1108,15 +1107,21 @@ fn redact_json_strings_inner(
     }
 }
 
-fn redact_text(input: &str, result: &mut RedactionResult, collect_mapping: bool) -> String {
-    let with_email = redact_tokens(input, result, collect_mapping, PiiKind::Email);
-    let with_ssn = redact_tokens(&with_email, result, collect_mapping, PiiKind::Ssn);
-    redact_tokens(&with_ssn, result, collect_mapping, PiiKind::Phone)
+fn redact_text(input: &str, result: &mut RedactionResult, collect_mapping: bool) -> Option<String> {
+    // Each pass must see the placeholders produced by the previous pass.
+    let mut output = None;
+    for kind in [PiiKind::Email, PiiKind::Ssn, PiiKind::Phone] {
+        let text = output.as_deref().unwrap_or(input);
+        if let Some(redacted) = redact_tokens(text, result, collect_mapping, kind) {
+            output = Some(redacted);
+        }
+    }
+    output
 }
 
 pub fn redact_pii_text(input: &str) -> (String, Value) {
     let mut result = RedactionResult::default();
-    let redacted = redact_text(input, &mut result, false);
+    let redacted = redact_text(input, &mut result, false).unwrap_or_else(|| input.to_owned());
     (redacted, result.metadata())
 }
 
@@ -1142,20 +1147,61 @@ fn redact_tokens(
     result: &mut RedactionResult,
     collect_mapping: bool,
     kind: PiiKind,
-) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut token = String::new();
-    for character in input.chars() {
-        if pii_token_character(character, kind) {
-            token.push(character);
-        } else {
-            push_redacted_token(&mut output, &token, result, collect_mapping, kind);
-            token.clear();
-            output.push(character);
-        }
+) -> Option<String> {
+    use std::fmt::Write;
+
+    let possible = match kind {
+        PiiKind::Email => input.contains('@'),
+        PiiKind::Ssn => input.len() >= 11 && input.contains('-'),
+        PiiKind::Phone => input.len() >= 10 && input.bytes().any(|b| b.is_ascii_digit()),
+    };
+    if !possible {
+        return None;
     }
-    push_redacted_token(&mut output, &token, result, collect_mapping, kind);
-    output
+
+    let mut output = None;
+    let mut copied = 0;
+    let mut start = 0;
+    // A final delimiter flushes a token ending exactly at the end of the text.
+    for (end, character) in input
+        .char_indices()
+        .chain(std::iter::once((input.len(), '\0')))
+    {
+        if pii_token_character(character, kind) {
+            continue;
+        }
+        let token = &input[start..end];
+        start = end + character.len_utf8();
+        if token.is_empty() {
+            continue;
+        }
+        // These are the only edge punctuation characters in the token alphabets.
+        let left_trimmed = token.trim_start_matches(['.', '(', ')']);
+        let trimmed = left_trimmed.trim_end_matches(['.', '(', ')']);
+        let count = match kind {
+            PiiKind::Email if looks_like_email(trimmed) => &mut result.email_count,
+            PiiKind::Ssn if looks_like_ssn(trimmed) => &mut result.ssn_count,
+            PiiKind::Phone if looks_like_phone(trimmed) => &mut result.phone_count,
+            _ => continue,
+        };
+        *count += 1;
+        let match_start = end - left_trimmed.len();
+        // Allow room for the first placeholder, including a full-width index.
+        let out =
+            output.get_or_insert_with(|| String::with_capacity(input.len() - trimmed.len() + 32));
+        out.push_str(&input[copied..match_start]);
+        let placeholder_start = out.len();
+        write!(out, "[{}_{}]", kind.label(), *count).expect("writing a string");
+        if collect_mapping {
+            result
+                .mappings
+                .push((out[placeholder_start..].to_owned(), trimmed.to_owned()));
+        }
+        copied = match_start + trimmed.len();
+    }
+    let mut output = output?;
+    output.push_str(&input[copied..]);
+    Some(output)
 }
 
 fn pii_token_character(character: char, kind: PiiKind) -> bool {
@@ -1169,54 +1215,6 @@ fn pii_token_character(character: char, kind: PiiKind) -> bool {
         }
         PiiKind::Ssn => character.is_ascii_digit() || character == '-',
     }
-}
-
-fn push_redacted_token(
-    output: &mut String,
-    token: &str,
-    result: &mut RedactionResult,
-    collect_mapping: bool,
-    kind: PiiKind,
-) {
-    if token.is_empty() {
-        return;
-    }
-    let trimmed = token.trim_matches(|character: char| {
-        matches!(
-            character,
-            ',' | '.' | ';' | ':' | ')' | '(' | '[' | ']' | '{' | '}' | '"' | '\''
-        )
-    });
-    let is_match = match kind {
-        PiiKind::Email => looks_like_email(trimmed),
-        PiiKind::Phone => looks_like_phone(trimmed),
-        PiiKind::Ssn => looks_like_ssn(trimmed),
-    };
-    if !is_match {
-        output.push_str(token);
-        return;
-    }
-    let index = match kind {
-        PiiKind::Email => {
-            result.email_count += 1;
-            result.email_count
-        }
-        PiiKind::Phone => {
-            result.phone_count += 1;
-            result.phone_count
-        }
-        PiiKind::Ssn => {
-            result.ssn_count += 1;
-            result.ssn_count
-        }
-    };
-    let placeholder = format!("[{}_{}]", kind.label(), index);
-    if collect_mapping {
-        result
-            .mappings
-            .push((placeholder.clone(), trimmed.to_owned()));
-    }
-    output.push_str(&token.replacen(trimmed, &placeholder, 1));
 }
 
 fn looks_like_email(value: &str) -> bool {
@@ -1234,14 +1232,13 @@ fn looks_like_email(value: &str) -> bool {
 }
 
 fn looks_like_ssn(value: &str) -> bool {
-    let parts: Vec<&str> = value.split('-').collect();
-    parts.len() == 3
-        && parts[0].len() == 3
-        && parts[1].len() == 2
-        && parts[2].len() == 4
-        && parts
-            .iter()
-            .all(|part| part.chars().all(|character| character.is_ascii_digit()))
+    let bytes = value.as_bytes();
+    bytes.len() == 11
+        && bytes[3] == b'-'
+        && bytes[6] == b'-'
+        && bytes[..3].iter().all(u8::is_ascii_digit)
+        && bytes[4..6].iter().all(u8::is_ascii_digit)
+        && bytes[7..].iter().all(u8::is_ascii_digit)
 }
 
 fn looks_like_phone(value: &str) -> bool {
@@ -1259,7 +1256,9 @@ fn restore_placeholders(value: &mut Value, context: &GuardrailContext) {
     match value {
         Value::String(text) => {
             for (placeholder, original) in &context.pii_mappings {
-                *text = text.replace(placeholder, original);
+                if text.contains(placeholder) {
+                    *text = text.replace(placeholder, original);
+                }
             }
         }
         Value::Array(items) => {
@@ -1906,6 +1905,81 @@ mod tests {
             execution.request,
             Some(json!({"steps": ["first", "second"]}))
         );
+    }
+
+    #[test]
+    fn pii_redact_unchanged_json_keeps_string_allocations() {
+        for text in [
+            "x".repeat(5 * 1024 * 1024),
+            "例 @bad a@b 123-45-678 1234567890123456".into(),
+        ] {
+            let pointer = text.as_ptr();
+            let mut value = Value::String(text);
+            let result = redact_json_strings(&mut value, true);
+            assert_eq!(value.as_str().unwrap().as_ptr(), pointer);
+            assert_eq!(result.metadata(), RedactionResult::default().metadata());
+            assert!(result.mappings.is_empty());
+            restore_placeholders(
+                &mut value,
+                &GuardrailContext {
+                    pii_mappings: vec![("[EMAIL_1]".into(), "a@example.test".into())],
+                    ..Default::default()
+                },
+            );
+            assert_eq!(value.as_str().unwrap().as_ptr(), pointer);
+        }
+    }
+
+    #[test]
+    fn pii_redact_preserves_v190_boundaries_and_mapping_order() {
+        let original = json!([
+            "☎(+15551234567)... 123-45-6789 中文..1234567890@example.test...🙂",
+            {"nested": ["(..a@b.co.)", "+1(555)123.4567", "123-45-6789"]},
+            "123456789 123456789012345 1234567890123456",
+        ]);
+        let expected = json!([
+            "☎([PHONE_1])... [SSN_1] 中文..[EMAIL_1]...🙂",
+            {"nested": ["(..[EMAIL_2].)", "[PHONE_2]", "[SSN_2]"]},
+            "123456789 [PHONE_3] 1234567890123456",
+        ]);
+        for collect in [true, false] {
+            let mut value = original.clone();
+            let result = redact_json_strings(&mut value, collect);
+            assert_eq!(value, expected);
+            assert_eq!(
+                result.metadata(),
+                json!({"email_count":2,"ssn_count":2,"phone_count":3})
+            );
+            if collect {
+                let order: Vec<_> = result
+                    .mappings
+                    .iter()
+                    .map(|(key, _)| key.as_str())
+                    .collect();
+                assert_eq!(
+                    order,
+                    [
+                        "[EMAIL_1]",
+                        "[SSN_1]",
+                        "[PHONE_1]",
+                        "[EMAIL_2]",
+                        "[PHONE_2]",
+                        "[SSN_2]",
+                        "[PHONE_3]"
+                    ]
+                );
+                restore_placeholders(
+                    &mut value,
+                    &GuardrailContext {
+                        pii_mappings: result.mappings,
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(value, original);
+            } else {
+                assert!(result.mappings.is_empty());
+            }
+        }
     }
 
     #[test]

@@ -112,7 +112,10 @@ use the catalog `runtime_config` unless they define their own override.
 ## Built-In `pii-redact`
 
 `pii-redact` scans JSON string leaves for common email, phone-like, and
-SSN-like values.
+SSN-like values. For each string, Gateway checks email addresses first,
+then SSNs, then phone numbers. It keeps the original string allocation
+when no replacement is needed. The order of detection and request-local
+placeholder numbering are unchanged.
 
 - Pre-call replaces detected values with request-local placeholders such as
   `[EMAIL_1]`.
