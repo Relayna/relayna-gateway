@@ -151,9 +151,24 @@ impl Default for HistogramSnapshot {
     }
 }
 
-impl HistogramSnapshot {
+// The bounds are process constants and quantiles are computed after merging.
+// Keep only the observations in each retained second and the lifetime totals.
+#[derive(Debug, Clone, Copy, Default)]
+struct HistogramCounts {
+    bucket_counts: [u64; 26],
+    sample_count: u64,
+    sum_us: u64,
+}
+
+impl HistogramCounts {
     fn observe_us(&mut self, value: u64) {
-        let index = HISTOGRAM_BOUNDS_US.partition_point(|bound| *bound < value);
+        self.observe_at(
+            value,
+            HISTOGRAM_BOUNDS_US.partition_point(|bound| *bound < value),
+        );
+    }
+
+    fn observe_at(&mut self, value: u64, index: usize) {
         self.bucket_counts[index] = self.bucket_counts[index].saturating_add(1);
         self.sample_count = self.sample_count.saturating_add(1);
         self.sum_us = self.sum_us.saturating_add(value);
@@ -165,12 +180,22 @@ impl HistogramSnapshot {
         }
     }
 
+    fn merge_into(&self, snapshot: &mut HistogramSnapshot) {
+        snapshot.merge_counts(&self.bucket_counts, self.sample_count, self.sum_us);
+    }
+}
+
+impl HistogramSnapshot {
     fn merge(&mut self, other: &Self) {
-        for (count, other) in self.bucket_counts.iter_mut().zip(other.bucket_counts) {
-            *count = count.saturating_add(other);
+        self.merge_counts(&other.bucket_counts, other.sample_count, other.sum_us);
+    }
+
+    fn merge_counts(&mut self, counts: &[u64; 26], samples: u64, sum_us: u64) {
+        for (count, other) in self.bucket_counts.iter_mut().zip(counts) {
+            *count = count.saturating_add(*other);
         }
-        self.sample_count = self.sample_count.saturating_add(other.sample_count);
-        self.sum_us = self.sum_us.saturating_add(other.sum_us);
+        self.sample_count = self.sample_count.saturating_add(samples);
+        self.sum_us = self.sum_us.saturating_add(sum_us);
     }
 
     fn valid(&self) -> bool {
@@ -403,12 +428,54 @@ pub struct RuntimeSnapshot {
 }
 
 #[derive(Debug, Clone, Default)]
+struct BucketLatency {
+    http_duration: HistogramCounts,
+    http_success_duration: HistogramCounts,
+    upstream_duration: HistogramCounts,
+    ttfb: HistogramCounts,
+    ttft: HistogramCounts,
+    websocket_handshake: HistogramCounts,
+    websocket_session: HistogramCounts,
+    admission_decision: HistogramCounts,
+    admission_rejection: HistogramCounts,
+    body_retention: HistogramCounts,
+}
+
+impl BucketLatency {
+    fn merge_into(&self, snapshot: &mut RuntimeLatency) {
+        self.http_duration.merge_into(&mut snapshot.http_duration);
+        self.http_success_duration
+            .merge_into(&mut snapshot.http_success_duration);
+        self.upstream_duration
+            .merge_into(&mut snapshot.upstream_duration);
+        self.ttfb.merge_into(&mut snapshot.ttfb);
+        self.ttft.merge_into(&mut snapshot.ttft);
+        self.websocket_handshake
+            .merge_into(&mut snapshot.websocket_handshake);
+        self.websocket_session
+            .merge_into(&mut snapshot.websocket_session);
+        self.admission_decision
+            .merge_into(&mut snapshot.admission_decision);
+        self.admission_rejection
+            .merge_into(&mut snapshot.admission_rejection);
+        self.body_retention.merge_into(&mut snapshot.body_retention);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct AdmissionTotals {
+    admission_decision: HistogramCounts,
+    admission_rejection: HistogramCounts,
+    body_retention: HistogramCounts,
+}
+
+#[derive(Debug, Clone, Default)]
 struct Bucket {
     second: u64,
     counters: RuntimeCounters,
     denials: AdmissionDenials,
     recording_failures: RecordingFailures,
-    latency: RuntimeLatency,
+    latency: BucketLatency,
 }
 
 #[derive(Debug, Default)]
@@ -419,7 +486,7 @@ struct State {
     body_limits: Option<(usize, usize)>,
     admission_denials_total: AdmissionDenials,
     recording_failures_total: RecordingFailures,
-    admission_latency_total: RuntimeLatency,
+    admission_latency_total: AdmissionTotals,
 }
 
 impl State {
@@ -512,7 +579,7 @@ fn aggregate_buckets(
             snapshot
                 .recording_failures
                 .merge(&bucket.recording_failures);
-            snapshot.latency.merge(&bucket.latency);
+            bucket.latency.merge_into(&mut snapshot.latency);
         }
     }
     snapshot.latency.refresh_quantiles();
@@ -794,26 +861,35 @@ pub(super) fn record_admission_denial(reason: &str) {
 }
 
 pub fn record_body_admission_decision(elapsed: Duration, rejected: bool) {
+    // Every chunk updates both a rolling and a lifetime histogram. Compute the
+    // common index once, outside the lock, including for rejected decisions.
+    let elapsed_us = duration_us(elapsed);
+    let index = HISTOGRAM_BOUNDS_US.partition_point(|bound| *bound < elapsed_us);
     let metrics = runtime();
     let mut state = metrics
         .state
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    let elapsed_us = duration_us(elapsed);
     state
         .admission_latency_total
         .admission_decision
-        .observe_us(elapsed_us);
+        .observe_at(elapsed_us, index);
     if rejected {
         state
             .admission_latency_total
             .admission_rejection
-            .observe_us(elapsed_us);
+            .observe_at(elapsed_us, index);
     }
     let bucket = state.bucket(metrics.started.elapsed().as_secs());
-    bucket.latency.admission_decision.observe_us(elapsed_us);
+    bucket
+        .latency
+        .admission_decision
+        .observe_at(elapsed_us, index);
     if rejected {
-        bucket.latency.admission_rejection.observe_us(elapsed_us);
+        bucket
+            .latency
+            .admission_rejection
+            .observe_at(elapsed_us, index);
     }
 }
 
@@ -837,37 +913,36 @@ pub fn record_body_retention(elapsed: Duration) {
 
 pub(super) fn render_prometheus(output: &mut String) {
     let metrics = runtime();
-    let state = metrics
-        .state
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    // Formatting dozens of bucket lines must not stall upload reservations.
+    let (failures, totals, limits) = {
+        let state = metrics
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        (
+            state.recording_failures_total.clone(),
+            state.admission_latency_total,
+            state.body_limits,
+        )
+    };
     output.push_str("# TYPE gateway_diagnostic_recording_failures_total counter\n");
     for (destination, count) in [
-        ("usage_events", state.recording_failures_total.usage_events),
-        (
-            "debug_bundles",
-            state.recording_failures_total.debug_bundles,
-        ),
-        (
-            "request_traffic",
-            state.recording_failures_total.request_traffic,
-        ),
+        ("usage_events", failures.usage_events),
+        ("debug_bundles", failures.debug_bundles),
+        ("request_traffic", failures.request_traffic),
     ] {
         output.push_str(&format!("gateway_diagnostic_recording_failures_total{{destination=\"{destination}\"}} {count}\n"));
     }
     for (name, histogram) in [
         (
             "gateway_body_admission_decision_duration_ms",
-            &state.admission_latency_total.admission_decision,
+            &totals.admission_decision,
         ),
         (
             "gateway_body_admission_rejection_duration_ms",
-            &state.admission_latency_total.admission_rejection,
+            &totals.admission_rejection,
         ),
-        (
-            "gateway_body_retention_duration_ms",
-            &state.admission_latency_total.body_retention,
-        ),
+        ("gateway_body_retention_duration_ms", &totals.body_retention),
     ] {
         output.push_str(&format!("# TYPE {name} histogram\n"));
         let mut cumulative = 0_u64;
@@ -885,7 +960,7 @@ pub(super) fn render_prometheus(output: &mut String) {
             histogram.sum_us as f64 / 1_000.0
         ));
     }
-    if let Some((requests, bytes)) = state.body_limits {
+    if let Some((requests, bytes)) = limits {
         output.push_str(&format!("# TYPE gateway_body_admission_max_requests gauge\ngateway_body_admission_max_requests {requests}\n# TYPE gateway_body_admission_max_bytes gauge\ngateway_body_admission_max_bytes {bytes}\n"));
     }
 }
@@ -996,6 +1071,56 @@ mod tests {
     }
 
     #[test]
+    fn retained_histograms_use_at_most_half_the_snapshot_storage() {
+        let history = std::mem::size_of::<BucketLatency>();
+        let exported = std::mem::size_of::<RuntimeLatency>();
+        assert!(
+            history * 2 <= exported,
+            "{history} vs {exported} bytes per second"
+        );
+        assert!((exported - history) * RETAIN_SECONDS as usize >= 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn retained_histograms_preserve_each_series_and_bucket_boundary() {
+        let mut bucket = BucketLatency::default();
+        let histograms = [
+            &mut bucket.http_duration,
+            &mut bucket.http_success_duration,
+            &mut bucket.upstream_duration,
+            &mut bucket.ttfb,
+            &mut bucket.ttft,
+            &mut bucket.websocket_handshake,
+            &mut bucket.websocket_session,
+            &mut bucket.admission_decision,
+            &mut bucket.admission_rejection,
+            &mut bucket.body_retention,
+        ];
+        for (i, histogram) in histograms.into_iter().enumerate() {
+            histogram.observe_us(i as u64);
+            for bound in HISTOGRAM_BOUNDS_US {
+                histogram.observe_us(bound);
+                histogram.observe_us(bound + 1);
+            }
+        }
+        let mut snapshot = RuntimeLatency::default();
+        bucket.merge_into(&mut snapshot);
+        bucket.merge_into(&mut snapshot);
+        snapshot.refresh_quantiles();
+        for (i, histogram) in snapshot.histograms().into_iter().enumerate() {
+            assert!(histogram.valid());
+            assert_eq!(histogram.sample_count, 102);
+            assert_eq!(histogram.bucket_counts[..25], [4; 25]);
+            assert_eq!(histogram.bucket_counts[25], 2);
+            let expected = HISTOGRAM_BOUNDS_US.iter().sum::<u64>() * 2 + 25 + i as u64;
+            assert_eq!(histogram.sum_us, expected * 2);
+            assert_eq!(histogram.p50_ms, Some(100.0));
+            assert_eq!(histogram.p95_ms, Some(3_600_000.0));
+            assert_eq!(histogram.p99_ms, None);
+        }
+    }
+
+    #[test]
     fn windows_expire_at_the_boundary_and_retention_is_bounded() {
         let metrics = RuntimeMetrics {
             started: Instant::now() - Duration::from_secs(900),
@@ -1080,14 +1205,18 @@ mod tests {
         let mut fast = empty_snapshot(300);
         fast.instance_count = 1;
         fast.body_capacity = Some(BodyCapacitySnapshot::new(8, 1, 100, 10));
+        let mut fast_bucket = BucketLatency::default();
         for _ in 0..99 {
-            fast.latency.http_success_duration.observe_us(1_000);
+            fast_bucket.http_success_duration.observe_us(1_000);
         }
+        fast_bucket.merge_into(&mut fast.latency);
         fast.latency.refresh_quantiles();
         let mut slow = empty_snapshot(300);
         slow.instance_count = 1;
         slow.body_capacity = Some(BodyCapacitySnapshot::new(8, 2, 100, 20));
-        slow.latency.http_success_duration.observe_us(1_000_000);
+        let mut slow_bucket = BucketLatency::default();
+        slow_bucket.http_success_duration.observe_us(1_000_000);
+        slow_bucket.merge_into(&mut slow.latency);
         slow.latency.refresh_quantiles();
         let json = serde_json::to_vec(&fast).unwrap();
         assert!(json.len() < 20_000, "fixed-size full snapshot");
@@ -1107,7 +1236,9 @@ mod tests {
     fn incompatible_buckets_are_reported_and_overflow_is_not_fabricated() {
         let mut valid = empty_snapshot(60);
         valid.instance_count = 1;
-        valid.latency.ttft.observe_us(u64::MAX);
+        let mut overflow = BucketLatency::default();
+        overflow.ttft.observe_us(u64::MAX);
+        overflow.merge_into(&mut valid.latency);
         valid.latency.refresh_quantiles();
         assert_eq!(valid.latency.ttft.sample_count, 1);
         assert_eq!(valid.latency.ttft.p99_ms, None);

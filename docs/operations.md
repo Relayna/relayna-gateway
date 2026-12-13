@@ -385,6 +385,18 @@ Core metric names:
 | `gateway_active_streams` | gauge | none |
 | `gateway_circuit_breaker_state` | gauge | `provider`, `name`, `state` |
 
+The `gateway_body_admission_decision_duration_ms` histogram counts decisions
+for both body slots and nonempty byte reservations. A single upload can record
+many samples. Use `gateway_body_admission_rejection_duration_ms` for rejected
+decisions and `gateway_body_retention_duration_ms` for time spent holding a
+body lease. Waiting uploads can resume as soon as the previous lease releases
+its capacity, before Gateway records the retention sample.
+
+Gateway keeps counts and sums for each active second in its 15-minute runtime
+history. It uses shared histogram bounds and computes percentiles when it
+assembles a monitoring snapshot. This reduces the memory needed for local
+history without changing exported buckets or the body admission limits.
+
 Example Prometheus scrape configuration:
 
 ```yaml
