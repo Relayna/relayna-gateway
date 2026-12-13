@@ -103,7 +103,8 @@ async function seed(control) {
     if (updated.status !== 200) throw new Error(`service update: ${updated.status} ${updated.text}`);
   }
   const created = await post("/admin-ui/admin/keys", {
-    name: "body-admission-benchmark", owner_type: "individual",
+    name: process.env.BENCH_PII ? "guarded-body-benchmark" : "body-admission-benchmark", owner_type: "individual",
+    ...(process.env.BENCH_PII ? { guardrail_policy: { mandatory_guardrails: ["pii-redact"] } } : {}),
     service_names: ["body-benchmark"],
     policy: {
       allowed_routes: ["/services/*"], allowed_services: ["body-benchmark"],

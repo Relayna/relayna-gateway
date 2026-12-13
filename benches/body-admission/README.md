@@ -446,8 +446,12 @@ scripts/bench-body-admission --json run --build --body-mib 5 --repetitions 6 \
   --output target/body-paired
 ```
 
-The harness seeds the service separately and runs two profiles, 128 KiB
-and the selected size. It alternates baseline-first and candidate-first
+The harness seeds the service separately. It runs unguarded uploads of
+128 KiB and the selected size, then uses a separate key with mandatory
+`pii-redact` on a 1 MiB synthetic string without sensitive data. It checks
+the pre-call event count including warmups. This exercises the no-match
+path while preserving the expected payload digest.
+The harness alternates baseline-first and candidate-first
 pairs, replacing both Gateway pods for each arm. Use at least three pairs
 and an even number to balance order. Each pod has two CPUs, 1 GiB of memory,
 eight slots and a 512 MiB serialized-body budget. Each arm warms one request

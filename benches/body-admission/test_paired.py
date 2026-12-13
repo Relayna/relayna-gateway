@@ -41,12 +41,13 @@ class PairedTests(unittest.TestCase):
 
     def test_fresh_arms_alternate_and_aggregate_after_verification(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(paired, "Benchmark") as factory, \
-                patch.object(paired, "BURSTS", 2), patch.object(paired, "memory") as memory:
+                patch.object(paired, "BURSTS", 2), patch.object(paired, "memory") as memory, \
+                patch.object(paired, "guardrail_calls", side_effect=range(0, 34 * 7, 34)):
             output = Path(tmp)
             bench = factory.return_value
-            bench.gateways.side_effect = [[dict(name=f"{i}-{j}", ip=str(j)) for j in range(2)] for i in range(13)]
+            bench.gateways.side_effect = [[dict(name=f"{i}-{j}", ip=str(j)) for j in range(2)] for i in range(19)]
             memory.return_value = {"a": dict(rss_peak=paired.MIB, cgroup_peak=paired.MIB * 2)}
-            times = iter([10, 8, 7, 10, 90, 12] * 2)
+            times = iter([10, 8, 7, 10, 90, 12] * 3)
 
             def fake_driver(*args, **kwargs):
                 if "stdout" not in kwargs:
@@ -63,7 +64,8 @@ class PairedTests(unittest.TestCase):
             bench.kube.side_effect = fake_driver
             paired.measure("unused", output, "new", "old", 5, 3)
             report = json.loads((output / "paired.json").read_text())
-            self.assertEqual([call.args[-1] for call in memory.call_args_list], ["old", "new", "new", "old", "old", "new"] * 2)
+            self.assertEqual([call.args[-1] for call in memory.call_args_list], ["old", "new", "new", "old", "old", "new"] * 3)
+            self.assertEqual(report["profiles"][str(paired.MIB)]["verified_pre_calls"], 34 * 6)
             for profile in report["profiles"].values():
                 medians = profile["medians"]
                 self.assertEqual(medians["baseline"]["p95_ms"], 10)

@@ -73,6 +73,13 @@ def summary(rows):
     return result
 
 
+def guardrail_calls(bench):
+    query = ("SELECT count(*) FROM guardrail_execution_events "
+             "WHERE guardrail_name = 'pii-redact' AND mode = 'pre_call'")
+    return int(bench.kube("exec", "deployment/postgres", "--", "psql", "-U", "benchmark", "-Atc", query,
+                          capture_output=True, timeout=30).stdout)
+
+
 def measure(kubeconfig, output, image, baseline, size, repetitions):
     args = parser_for_run().parse_args([
         "--kubeconfig", str(kubeconfig), "--image", baseline, "--label", "paired",
@@ -82,15 +89,22 @@ def measure(kubeconfig, output, image, baseline, size, repetitions):
     bench = Benchmark(args)
     bench.setup()
     # Seed separately so token creation never contributes to either memory peak.
-    seed = bench.gateways(SLOTS)[0]
+    pods = bench.gateways(SLOTS)
     bench.kube("exec", "deployment/driver", "--", "node", "/bench/workload.mjs", "seed",
-               f"http://{seed['ip']}:8081", capture_output=True, timeout=60)
+               f"http://{pods[0]['ip']}:8081", capture_output=True, timeout=60)
     arms = {"baseline": baseline, "candidate": image}
     report = {"bursts": BURSTS, "slots_per_pod": SLOTS, "mock_delay_ms": 0, "profiles": {}}
-    seen = set()
-    for body_bytes in (128 * 1024, size * MIB):
+    seen = {pod["name"] for pod in pods}
+    for body_bytes, guarded in ((128 * 1024, False), (size * MIB, False), (MIB, True)):
+        if guarded:
+            # The third profile uses a separate key and a fixed 1 MiB string
+            # with no matches. Verify that pre-call redaction actually ran.
+            bench.kube("exec", "deployment/driver", "--", "env", "BENCH_PII=1",
+                       "node", "/bench/workload.mjs", "seed", f"http://{pods[0]['ip']}:8081",
+                       capture_output=True, timeout=60)
+            calls = guardrail_calls(bench)
         rows = []
-        profile = {"trials": rows}
+        profile = {"trials": rows, "guardrail": "pii-redact" if guarded else None}
         report["profiles"][body_bytes] = profile
         mix = json.dumps([{"bytes": body_bytes, "weight": 1}])
         for pair in range(repetitions):
@@ -112,6 +126,12 @@ def measure(kubeconfig, output, image, baseline, size, repetitions):
                 if profile.setdefault("sha256", data["body_sha256"]) != data["body_sha256"]:
                     raise ValueError("paired payload changed")
                 snapshots = memory(bench, names, args.image)
+                if guarded:
+                    total = guardrail_calls(bench)
+                    if total - calls != data["verified_requests"] + len(pods):
+                        raise ValueError("missing pre-call redaction events, including warmups")
+                    profile["verified_pre_calls"] = profile.get("verified_pre_calls", 0) + total - calls
+                    calls = total
                 rows.append(dict(pair=pair + 1, arm=arm, pods=snapshots, verified=data["verified_requests"],
                                  elapsed_ms=data["elapsed_ms"], upload_p95_ms=data["upload_latency_ms"]["p95"],
                                  ttfb_p95_ms=data["success_ttfb_ms"]["p95"],
