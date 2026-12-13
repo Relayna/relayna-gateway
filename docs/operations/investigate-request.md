@@ -22,7 +22,8 @@ the records age out of the rolling window. Press Ctrl+C when finished.
 
 These screenshots use the v1.9.0 console at
 [05d68b26](https://github.com/Relayna/relayna-gateway/commit/05d68b26608ca58ba768cbb3c5a03ec3d4ff7fcb)
-in dark mode. The fixture supplies all measurements and task results.
+with **Theme → Light** selected in the sidebar. The fixture supplies all
+measurements and task results.
 Use [local health checks](../getting-started.md#verify-local-health) to test
 a running Gateway.
 

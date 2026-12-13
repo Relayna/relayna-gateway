@@ -382,7 +382,9 @@ This section documents every LiteLLM passthrough option in one flow.
 
 ### 1) Wildcard passthrough option set
 
-In **Providers → Add provider → LiteLLM → Open LiteLLM routing**, set these foundational fields first:
+In **Providers**, choose **Configure** on a saved LiteLLM connection or
+**Add provider → LiteLLM** for a deployment-configured upstream. Select
+**Open LiteLLM routing → Wildcard passthrough** to set the following fields.
 
 - `Enable wildcard passthrough`: turns on fallback routing once service routes and
   canonical OpenAI routes are not matched.

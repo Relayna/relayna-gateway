@@ -1,14 +1,13 @@
 # Azure Foundry agents and endpoint passthrough
 
-Relayna Gateway 0.1.39 can authenticate and govern requests before forwarding them
+Relayna Gateway can authenticate and govern requests before forwarding them
 to Microsoft Foundry Agent Service. Add an **Azure Foundry connection** in
 Providers, then register a **Foundry service**. Azure runs the agent and its tools;
 Relayna handles caller authentication, service permissions, limits and traffic
 records. The Rust gateway serves the same embedded Admin UI 4.0 deployment.
 
-Screenshots use local sample data captured during development. Some show the
-previous 0.1.38 version label or older background actions; follow the current
-steps below for the 0.1.39 controls.
+The screenshots show Gateway v1.9.0 in light mode with synthetic data and
+simulated connection checks.
 
 ## Choose an integration mode
 
@@ -88,7 +87,8 @@ requires supplying a new secret.
 
 ## Verify the Azure connection
 
-After saving a connection, open **Providers → Verify connection → Check connection**.
+After saving a connection, choose **Configure** on its **Providers** row,
+then **Verify connection → Check connection**.
 Save any identity edits first: the check always uses saved settings. You can check
 a disabled connection without enabling traffic.
 
@@ -120,8 +120,8 @@ The gateway performs two steps:
 
 ![Workload identity failure with repair instructions](assets/screenshots/foundry/verification-workload-error.png)
 
-*Removing the local mock token file fails the identity step and skips the project
-probe. Restore the mount and use Check again; a cached token cannot hide the problem.*
+*In this example, the gateway cannot find the workload token. It skips the
+project check. Restore the mount and choose **Check again**.*
 
 Each result includes the check time and gateway instance ID. A load-balanced
 request tests **only the instance that handled it**, not every replica. Target
@@ -196,7 +196,7 @@ applications require different Azure resource boundaries.
 
 ## 3. Configure caller access
 
-![Saved Foundry services in the catalog](assets/screenshots/foundry/services.png)
+![Services filtered to a registered Foundry agent with its Edit action](assets/screenshots/foundry/services.png)
 
 Open the saved service's **Edit** action to configure permissions, authentication
 profiles, request limits and pricing. Both integration modes require an active,

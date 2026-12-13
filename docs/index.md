@@ -16,7 +16,7 @@ The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-com
 ## Start with a task
 
 These guides follow [Gateway v1.9.0](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.0).
-The [1.0 console tour](v1.0.0.md) preserves earlier screens.
+The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 
 | Goal | Guide | Checkpoint |
 | --- | --- | --- |
