@@ -395,9 +395,14 @@ async fn service_body_uses_one_lookup_and_enforces_the_resolved_rpm_limit() {
     h.ctx.route_match = Some(matched);
     h.ctx.request_rate_count = Some(2);
     h.proxy.store.policy.lock().unwrap().rpm_limit = Some(1);
+    h.proxy.store.policy.lock().unwrap().policy_version = 42;
     let (ok, body) = h.send(Bytes::from_static(br#"{"payload":1}"#), true).await;
     assert!(!ok && body.is_empty());
     assert_eq!(*h.proxy.store.policy_models.lock().unwrap(), vec![None]);
+    assert_eq!(
+        debug_bundle_for_ctx(&h.ctx, 429).policy_trace[0],
+        "policy_version=42"
+    );
     assert!(h.response().await.starts_with("HTTP/1.1 429"));
     assert!(!h.ctx.budget_reserved);
     assert!(h.proxy.control_state.token_calls.lock().unwrap().is_empty());

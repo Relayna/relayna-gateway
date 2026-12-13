@@ -1908,7 +1908,7 @@ where
                 )
                 .await,
                 bytes: Bytes::from(raw_body),
-                resolved_policy: None,
+                policy_resolved: false,
                 tokens: std::sync::OnceLock::new(),
             }
         } else {
@@ -1978,13 +1978,10 @@ where
                         respond_error(session, error, ctx).await?;
                         return Err(PingoraError::new(ErrorType::InternalError));
                     }
-                    if wildcard_delegation {
-                        ctx.policy = Some(effective.policy);
-                    } else {
-                        // No await or route change intervenes before unchanged admission.
-                        // A guardrail rewrite constructs a new body without this policy.
-                        analyzed.resolved_policy = Some(effective.policy);
-                    }
+                    // Keep the selected policy available to diagnostics on every
+                    // error path. A rewrite constructs a new, unresolved body.
+                    ctx.policy = Some(effective.policy);
+                    analyzed.policy_resolved = true;
                     ctx.guardrail_policy = effective.guardrail_policy;
                 }
                 Err(error) => {
@@ -3980,7 +3977,7 @@ where
         session: &mut Session,
         body: &mut Option<Bytes>,
         ctx: &mut PingoraContext,
-        mut analyzed: CompleteRequestBody,
+        analyzed: CompleteRequestBody,
     ) -> PingoraResult<()>
     where
         S: PolicyLookup,
@@ -4013,13 +4010,13 @@ where
             }
             let mut features = analyzed.features();
             apply_registered_service_identity(&mut features, &matched, ctx);
-            let policy = match analyzed.resolved_policy.take() {
-                Some(policy) => policy,
-                None => {
-                    self.effective_complete_policy(key, &matched, &analyzed)
-                        .await?
-                        .policy
-                }
+            // No await or route change intervenes for an unchanged body.
+            let policy = if analyzed.policy_resolved {
+                ctx.policy.clone().ok_or(GatewayError::PolicyDenied)?
+            } else {
+                self.effective_complete_policy(key, &matched, &analyzed)
+                    .await?
+                    .policy
             };
             if let Some(lease) = ctx.request_body_lease.as_mut() {
                 lease.begin_processing()?;
@@ -4865,7 +4862,7 @@ fn retain_request_metadata_workspace(
 struct CompleteRequestBody {
     bytes: Bytes,
     generation: Option<gateway_core::GenerationRequestAnalysis>,
-    resolved_policy: Option<KeyPolicy>,
+    policy_resolved: bool,
     tokens: std::sync::OnceLock<i64>,
 }
 
@@ -4892,7 +4889,7 @@ impl CompleteRequestBody {
     fn new(bytes: Bytes) -> Self {
         Self {
             generation: analyze_generation_request(&bytes),
-            resolved_policy: None,
+            policy_resolved: false,
             bytes,
             tokens: std::sync::OnceLock::new(),
         }
