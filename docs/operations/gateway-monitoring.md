@@ -1,6 +1,8 @@
 # Gateway monitoring and scalable Usage
 
-See the [illustrated v1.0 console tour](../v1.0.0.md#monitor-from-fleet-pressure-to-one-request) for the current Health, Traffic and Usage screens in both themes.
+[Follow an alert through Health and Usage](investigate-request.md) in the
+v1.9.0 console. The [historical v1.0 tour](../v1.0.0.md#monitor-from-fleet-pressure-to-one-request)
+shows earlier Health, Traffic and Usage screens in both themes.
 
 **Monitor → Health** includes a live Gateway section; **Monitor → Traffic**
 includes a compact capacity strip. Select a process or all reporting instances,
@@ -206,7 +208,7 @@ The disposable scale harness at `tests/e2e/monitoring/scale.py` seeds 30 project
 service history. It records one-million/ten-million-row cohorts, one/five/ten
 concurrent readers, 24-hour/7-day/30-day ranges, all-project/project reads,
 per-request outcomes, and query plans. See its
-[run instructions](https://github.com/sarattha/relayna-gateway/blob/main/tests/e2e/monitoring/README.md) in the source repository.
+[run instructions](https://github.com/Relayna/relayna-gateway/blob/main/tests/e2e/monitoring/README.md) in the source repository.
 
 CI requires a continuous ten-minute mixed HTTP/SSE/WebSocket check. The
 [monitoring harness](https://github.com/Relayna/relayna-gateway/blob/main/tests/e2e/monitoring/README.md#mixed-request-latency-and-throughput)
@@ -218,4 +220,4 @@ Extended 24-hour soaks are optional, intentionally started manual runs and do no
 PRs or releases. Choose deployment-specific latency and endurance measurements
 before claiming production capacity; a short CI check does not establish a
 24-hour soak or a safe limit. Version bumps separately
-require the complete [release benchmark procedure](https://github.com/sarattha/relayna-gateway/blob/main/benches/body-admission/README.md).
+require the complete [release benchmark procedure](https://github.com/Relayna/relayna-gateway/blob/main/benches/body-admission/README.md).

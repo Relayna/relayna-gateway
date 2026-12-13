@@ -13,6 +13,19 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 [Get started](docs/getting-started.md) · [Documentation](https://relayna.github.io/relayna-gateway/) · [Admin console](docs/admin-portal.md) · [Deploy](docs/deployment.md) · [Benchmarks](docs/benchmarks/index.md)
 
+## Choose your first task
+
+These workflows target [v1.9.0](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.0).
+Run repository commands from the root of this checkout.
+
+| I want to… | Start here |
+| --- | --- |
+| See the console without credentials | [Preview every console page](#preview-every-console-page) |
+| Verify a local Gateway | [Start empty stores and check readiness](docs/getting-started.md#run-a-disposable-local-gateway) |
+| Investigate a failed call | [Follow one 403 in the console and with curl](docs/operations/investigate-request.md) |
+| Connect an application | [Choose providers](docs/getting-started.md#configure-upstream-access) and [scope a virtual key](docs/admin-portal.md#first-time-admin-setup-manual) |
+| Submit a task through Gateway | [Register an SDK service](docs/relayna-task-services.md) and [read the terminal result](docs/relayna-task-services.md#global-task-api) |
+
 ## Understand the gateway
 
 ```mermaid
@@ -37,13 +50,9 @@ See [gateway monitoring](docs/operations/gateway-monitoring.md), [Traffic](docs/
 
 ## Start locally
 
-Gateway needs PostgreSQL 14+ and Redis 6+. Choose the configured task services and inference providers your deployment needs. Install the repository's Rust toolchain and configure the required connection and credential variables using [Getting Started](docs/getting-started.md), then run:
+Gateway needs PostgreSQL 14+ and Redis 6+. The [disposable startup check](docs/getting-started.md#run-a-disposable-local-gateway) uses Docker, private loopback ports and no upstream. For a development instance you can sign in to, [configure your stores and start Gateway](docs/getting-started.md#start-postgresql). The examples below use these listener addresses.
 
-```bash
-cargo run -p gateway-api
-```
-
-| Listener | Default local URL |
+| Listener | Development URL |
 | --- | --- |
 | Operator console | `http://127.0.0.1:8081/admin-ui` |
 | Readiness | `http://127.0.0.1:8081/admin-ui/readyz` |
@@ -56,15 +65,22 @@ For the full local development environment with synthetic personas, use [`deploy
 
 ### Preview every console page
 
-A loopback-only, GET-only fixture lets you explore all Admin/Owner views without a Gateway, credentials or production data:
+Use Node.js 24.22.1+ on 24.x or 26.12.1+ on 26.x. The loopback-only fixture
+serves the checked-in console and synthetic records without a build.
 
 ```bash
-npm ci
-npm run build:admin-ui
-node tests/fixtures/admin-ui-design-preview.mjs --port 18464
+node tests/fixtures/admin-ui-design-preview.mjs --port 22267
 ```
 
-Open `http://127.0.0.1:18464/admin-ui`. Its charts and status indicators are explicitly synthetic. Node.js requires 24.22.1+ on 24.x or 26.12.1+ on 26.x.
+Open `http://127.0.0.1:22267/admin-ui`. Look for **Design preview** above
+**Overview**. Choose **View reliability** for **catalog-search** and
+[trace the failure](docs/operations/investigate-request.md). The fixture is
+read-only. Never enter credentials. Press Ctrl+C to stop it.
+
+[![Gateway v1.9.0 Overview showing the catalog-search alert and View reliability action](docs/assets/screenshots/v1.9.0/overview.png)](docs/operations/investigate-request.md)
+
+*Gateway v1.9.0 with synthetic data. The alert summarizes recorded errors.
+Use the running Gateway's readiness endpoint to check its stores.*
 
 ## Deploy and operate
 
@@ -87,7 +103,11 @@ Provider keys, operator tokens, virtual keys, Studio credentials and request pro
 
 ## Relayna integration
 
-The Relayna SDK supplies service-side task, status and workflow plumbing. Relayna Studio provides centralized operational visibility, task investigation and assessments.
+The [Relayna SDK](https://github.com/Relayna/relayna-sdk) publishes tasks
+to [Spooltail](https://github.com/Relayna/relayna-spooltail) and runs workers.
+[Studio](https://github.com/Relayna/relayna-studio) lets operators investigate
+task history. For the full stack, see the [Relayna component map](https://github.com/Relayna/relayna)
+and [deployment profiles](https://github.com/Relayna/relayna-deploy).
 
 [Register a Relayna task service](docs/relayna-task-services.md) to submit and cancel tasks, retrieve terminal results and usage, and resume SDK event streams through Gateway.
 
@@ -107,6 +127,11 @@ The Relayna SDK supplies service-side task, status and workflow plumbing. Relayn
 Read [the architecture](docs/architecture.md) and [contributor guide](AGENTS.md) before changing behavior.
 
 ## Verify changes
+
+For documentation, install `mkdocs-material` in a Python virtual environment
+and run `make docs-check` and `make metadata-check`. For UI or runtime work,
+install UI dependencies with `npm ci` and follow the applicable checks in
+[AGENTS.md](AGENTS.md).
 
 ```bash
 npm run build:admin-ui
@@ -181,7 +206,7 @@ remain supported. The owner waived benchmark completion for this release;
 see the [validation record](docs/benchmarks/v1.0.2.md) and
 [upgrade guidance](docs/deployment.md#upgrade-to-102).
 
-Version **1.0.1** refreshes console typography and monitoring readability and updates the proxy/compression dependencies. Its [native amd64 validation](docs/benchmarks/v1.0.1.md) records 212 fresh-pod trials across all six body sizes, audited results and retained evidence. Version **1.0.0** brings scalable all-project Usage, protocol-aware Traffic, live gateway capacity, and an expanded operator console. Follow the [console tour](docs/v1.0.0.md) and [1.0 upgrade guide](docs/deployment.md#upgrade-to-100) for migrations, PostgreSQL connection sizing, and rollout. The major version preserves the released v0.1.49 proxy and accounting contracts.
+Version **1.0.1** refreshes console typography and monitoring readability and updates the proxy/compression dependencies. Its [native amd64 validation](docs/benchmarks/v1.0.1.md) records 212 fresh-pod trials across all six body sizes, audited results and retained evidence. Version **1.0.0** brings scalable all-project Usage, protocol-aware Traffic, live gateway capacity, and an expanded operator console. Follow the [historical 1.0 console tour](docs/v1.0.0.md) and [1.0 upgrade guide](docs/deployment.md#upgrade-to-100) for migrations, PostgreSQL connection sizing, and rollout. The major version preserves the released v0.1.49 proxy and accounting contracts.
 
 New versions require fresh native body-admission benchmarks. Short synthetic UI or protocol checks do not establish production capacity; use the [benchmark methodology](benches/body-admission/README.md) and retain failed as well as completed observations.
 

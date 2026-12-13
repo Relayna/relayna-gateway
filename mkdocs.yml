@@ -34,34 +34,40 @@ theme:
   font: false
 nav:
   - Overview: index.md
-  - 1.0 Console Tour: v1.0.0.md
-  - Architecture: architecture.md
-  - Database: database.md
-  - Redis Keys: redis.md
   - Getting Started: getting-started.md
-  - Admin Portal: admin-portal.md
-  - Traffic Monitor: operations/traffic-monitor.md
-  - Gateway Monitoring and Usage: operations/gateway-monitoring.md
-  - Authentication Profiles: operations/authentication-profiles.md
-  - Entra Portal and Service-owner Monitoring: operations/entra-portal-and-owner-monitoring.md
-  - Entra Integration Requirements: operations/entra-integration-requirements.md
-  - Azure Foundry: azure-foundry.md
-  - Accessa Channels: accessa-channels.md
-  - WebSocket Transport: websocket-transport.md
-  - Relayna Task Services: relayna-task-services.md
-  - OpenAPI Service Pricing: openapi-service-pricing.md
-  - Current Feature Highlights: current-features.md
-  - LiteLLM Passthrough: litellm-passthrough.md
-  - LiteLLM Customer Usage: litellm-customer-usage.md
-  - Entra ID Auth: entra-id-auth.md
-  - Entra Authorization Debug Mode: operations/entra-authorization-debug.md
-  - Apigee Gateway Path: apigee-gateway-path.md
-  - Guardrails: guardrails.md
-  - Provider Intelligence: provider-intelligence.md
-  - Deployment: deployment.md
-  - Operations: operations.md
-  - Security Exceptions: security-exceptions.md
-  - Runtime Image Security: runtime-image-security.md
+  - Operate Gateway:
+      - Investigate a failed request: operations/investigate-request.md
+      - Admin Portal: admin-portal.md
+      - Traffic Monitor: operations/traffic-monitor.md
+      - Gateway Monitoring and Usage: operations/gateway-monitoring.md
+      - Deployment: deployment.md
+      - Operations: operations.md
+  - Connect services and providers:
+      - Relayna Task Services: relayna-task-services.md
+      - LiteLLM Passthrough: litellm-passthrough.md
+      - LiteLLM Customer Usage: litellm-customer-usage.md
+      - Azure Foundry: azure-foundry.md
+      - Accessa Channels: accessa-channels.md
+      - WebSocket Transport: websocket-transport.md
+      - OpenAPI Service Pricing: openapi-service-pricing.md
+      - Provider Intelligence: provider-intelligence.md
+  - Manage access:
+      - Authentication Profiles: operations/authentication-profiles.md
+      - Guardrails: guardrails.md
+      - Entra Portal and Service-owner Monitoring: operations/entra-portal-and-owner-monitoring.md
+      - Entra Integration Requirements: operations/entra-integration-requirements.md
+      - Entra ID Auth: entra-id-auth.md
+      - Entra Authorization Debug Mode: operations/entra-authorization-debug.md
+      - Apigee Gateway Path: apigee-gateway-path.md
+  - Reference:
+      - Architecture: architecture.md
+      - Database: database.md
+      - Redis Keys: redis.md
+      - Security Exceptions: security-exceptions.md
+      - Runtime Image Security: runtime-image-security.md
+      - Current Feature Highlights: current-features.md
+      - Releases: releases.md
+      - Historical console tour (1.0): v1.0.0.md
   - Benchmarks:
       - Release benchmark history: benchmarks/index.md
       - v1.9.0 validation: benchmarks/v1.9.0.md
@@ -78,7 +84,6 @@ nav:
       - v1.0.0 results: benchmarks/v1.0.0.md
       - v0.1.49 results: benchmarks/v0.1.49.md
       - Body-buffer allocation (arm64): benchmarks/body-buffer-allocation-00e996b.md
-  - Releases: releases.md
 markdown_extensions:
   - admonition
   - attr_list

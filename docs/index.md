@@ -13,6 +13,25 @@ The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-com
 
 [What's new in 1.9.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-190) · [Release evidence](benchmarks/v1.9.0.md)
 
+## Start with a task
+
+These guides follow [Gateway v1.9.0](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.0).
+The [1.0 console tour](v1.0.0.md) preserves earlier screens.
+
+| Goal | Guide | Checkpoint |
+| --- | --- | --- |
+| Explore without credentials | [Run the local preview](operations/investigate-request.md#reproduce-the-example) | The console identifies the data as synthetic. |
+| Run the binary | [Start a disposable Gateway](getting-started.md#run-a-disposable-local-gateway) | The control listener returns `ready`. |
+| Explain a failed call | [Trace an alert in the console](operations/investigate-request.md#follow-an-alert) or [query the same record](operations/investigate-request.md#check-the-same-record-from-a-terminal) | Identify the client status, failure stage and upstream evidence. |
+| Give an application access | [First admin setup](admin-portal.md#first-time-admin-setup-manual) | Test the key's policy before sending traffic. |
+| Run a task | [Register an SDK service](relayna-task-services.md) | Follow an accepted ID to terminal status, result and Gateway usage. |
+
+Gateway handles access and metering. The [SDK](https://github.com/Relayna/relayna-sdk)
+runs the worker, [Spooltail](https://github.com/Relayna/relayna-spooltail)
+retains events and [Studio](https://github.com/Relayna/relayna-studio) helps
+you investigate tasks. See the [Relayna component map](https://github.com/Relayna/relayna)
+for the full local stack.
+
 ## What Runs
 
 - Proxy listener for OpenAI-compatible traffic, including `POST /v1/chat/completions` and `POST /v1/responses`.
@@ -41,14 +60,14 @@ The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-com
 - [Database](database.md) documents the PostgreSQL schema, required records,
   endpoint-level usage metadata, keys, and operational data.
 - [Redis Keys](redis.md) documents rate-limit, budget, and reservation keys used in Redis.
-- [Getting Started](getting-started.md) covers local PostgreSQL, Redis, LiteLLM, and gateway startup.
+- [Getting Started](getting-started.md) covers local stores, listener addresses, optional upstreams and startup.
 - [Authentication Profiles](operations/authentication-profiles.md) provides illustrated setup
   for Entra + key and key-only profiles, searchable key assignments and troubleshooting.
 - [Admin Portal](admin-portal.md) covers the embedded operator console.
 - [OpenAPI Service Pricing](openapi-service-pricing.md) explains registered
   service discovery, endpoint billing, multipart selectors, and budget rules.
 - [Current Feature Highlights](current-features.md) covers recent changes and
-  links to the [1.0 console tour](v1.0.0.md).
+  links to the [historical 1.0 console tour](v1.0.0.md).
 - [Entra Portal and Service-owner Monitoring](operations/entra-portal-and-owner-monitoring.md)
   covers browser OIDC, member approval, service assignments, managed
   identities, and local development personas.

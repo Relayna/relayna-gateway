@@ -8,7 +8,7 @@ Filter by request ID, service, project/key UUID, HTTP status or failure reason;
 leading/trailing whitespace in pasted values is removed when applying filters.
 A newly entered key is preserved when its project is submitted at the same time;
 an unchanged key from the old project is cleared on project changes.
-click a reason count to filter its requests, then click the highlighted count
+Click a reason count to filter its requests, then click the highlighted count
 again to clear that reason while preserving other filters. The selected reason
 remains removable even with zero matching records. **Pause** freezes the live display;
 **Resume** reconnects and reports missed updates.
@@ -25,12 +25,15 @@ stay frozen; a fixed end time freezes completed-history refresh.
 
 ## Request investigation
 
+For a worked example with screenshots and API queries, [investigate a
+policy denial](investigate-request.md) from Overview through Usage and Traffic.
+
 The **Routing mode** column distinguishes gateway-managed requests from LiteLLM
 passthrough using recorded request metadata. Passthrough token/cost details say
 **Not metered by gateway**, including when no Usage row exists. Historical or
 unresolved modes show **Not recorded**. Terminal logs include `relayna.routing_mode`.
 
-**Traffic → Inspect** and **Usage & cost → Debug** share one investigation
+**Traffic → Inspect** and **Usage & cost → Inspect request** share one investigation
 layout: outcome and HTTP statuses, request context, network/response timing,
 event timeline, usage and estimated cost, policy/guardrails, routing decisions,
 and expandable raw diagnostics/hashes. Copy actions export only the sanitized
@@ -236,7 +239,7 @@ DELETE FROM request_traffic WHERE id IN (
 
 ## Accessa WebSocket and endpoint identity diagnostics
 
-Open **Inspect** in Traffic or **Debug** in Usage & cost to see WebSocket
+Open **Inspect** in Traffic or **Inspect request** in Usage & cost to see WebSocket
 duration, directional frame bytes, average transfer rates, activity, frame counts,
 close cause and expiry. Traffic samples live connections; Usage retains terminal
 measurements. Upstream idle remaining is an estimate, and session expiry is

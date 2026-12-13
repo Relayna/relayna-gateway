@@ -6,6 +6,23 @@ listener. Gateway applies caller access and serves task usage from its own
 ledger. The SDK publishes and executes tasks and reads status and results from
 Spooltail.
 
+## Choose the API
+
+For new clients, [submit through the global API](#global-task-api). Use
+[service routes](#call-the-task-service) for capabilities and existing IDs
+without a registration prefix. Both paths use the same SDK service. Submit
+once, then keep the returned ID for every read and any retry.
+
+| Connection | Credential | What to check |
+| --- | --- | --- |
+| Operator → private control listener (8081) | Scoped operator token | Service registration, project and key policy |
+| Client → proxy listener (8080) | Virtual key and any required front-door identity | Capabilities, submission, status and usage |
+| Gateway → private SDK origin | Registered service credential | The SDK and worker share the intended Spooltail topics |
+
+The steps below target Gateway **v1.9.0**. For a local echo worker, follow
+[Run locally](#run-locally) first. Keep the control listener private and
+use synthetic inputs only.
+
 ## Register the SDK service
 
 Run the SDK HTTP service and worker with the same configured task destination
@@ -17,7 +34,11 @@ directly for `/relayna/capabilities` discovery and `/history/{task_id}` replay.
 
 Send this example as JSON to `POST /admin-ui/admin/services` on the control
 listener with an operator token that has `services:update`. Set the upstream
-origin and service credential for your deployment.
+origin and service credential for your deployment. The example assumes
+the SDK listens on port 9000 on the same host as Gateway. In a container,
+loopback refers to that container. Stop if Gateway cannot reach the intended
+SDK origin. A successful registration saves configuration without proving
+that the worker is available.
 
 ```json
 {
@@ -33,9 +54,9 @@ origin and service credential for your deployment.
     {"method": "POST", "path_template": "/tasks", "cost_mode": "fixed", "estimated_cost_usd": 0.01},
     {"method": "GET", "path_template": "/status/{task_id}", "cost_mode": "none"},
     {"method": "GET", "path_template": "/history/{task_id}", "cost_mode": "none"},
-      {"method": "GET", "path_template": "/events/{task_id}", "cost_mode": "none"},
-      {"method": "POST", "path_template": "/tasks/{task_id}/cancel", "cost_mode": "none"},
-      {"method": "GET", "path_template": "/relayna/capabilities", "cost_mode": "none"}
+    {"method": "GET", "path_template": "/events/{task_id}", "cost_mode": "none"},
+    {"method": "POST", "path_template": "/tasks/{task_id}/cancel", "cost_mode": "none"},
+    {"method": "GET", "path_template": "/relayna/capabilities", "cost_mode": "none"}
   ]
 }
 ```
@@ -57,6 +78,25 @@ dedicated task project, use `POST /admin-ui/admin/policy-layers` with
 `policy.allowed_providers` to `["internal-service"]`, and
 `policy.allow_streaming` to `true` if the project needs SSE. Apply the
 service grant and streaming permission to the key as well.
+
+For example, after creating a dedicated project in **Discover → Projects**,
+use its UUID for the layer above and for a project-owned key. On
+`POST /admin-ui/admin/keys` (`keys:create`), set `owner_type` to `project`,
+`project_id` to that UUID, and `expires_at` to a short-lived future UTC
+timestamp. This is the key's `policy` object for the example.
+
+```json
+{
+  "allowed_routes": ["/services/*"],
+  "allowed_providers": ["internal-service"],
+  "allowed_services": ["example-tasks"],
+  "allow_streaming": true
+}
+```
+
+Store the show-once `raw_key` securely. Do not log the creation response.
+See [first-time admin setup](admin-portal.md#first-time-admin-setup-manual)
+for the project, service link and policy simulator controls.
 
 Upgrade all Gateway instances before enabling this setting. Before rolling
 back to an earlier version, disable the task registrations and update each with
@@ -89,27 +129,56 @@ timestamp. The SDK supplies a timestamp when omitted. If you include
 `service`, it must match the service configured in the SDK instance. The
 Gateway registration name may differ.
 
+### Check access before submitting
+
+From any directory in a private Bash session, load `RELAYNA_API_KEY` from
+your secret manager. Keep shell tracing off. The helper sends the credential
+through standard input. Use it only with the trusted local proxy below.
+For Entra deployments, adapt the headers to the
+[assigned profile](operations/authentication-profiles.md#credential-contract).
+
 ```bash
-base="http://127.0.0.1:8080/services/example-tasks"
-task_id="example.task-1"
-
-curl -sS "$base/tasks" \
-  -H "Authorization: Bearer $RELAYNA_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"task_id":"example.task-1","payload":{"value":21},"correlation_id":"example-run","spec_version":"1.0"}'
-
-curl -sS "$base/status/$task_id" -H "Authorization: Bearer $RELAYNA_API_KEY"
-curl -sS "$base/history/$task_id" -H "Authorization: Bearer $RELAYNA_API_KEY"
-curl -sS -X POST "$base/tasks/$task_id/cancel" -H "Authorization: Bearer $RELAYNA_API_KEY"
-curl -sS "$base/tasks/$task_id/usage" -H "Authorization: Bearer $RELAYNA_API_KEY"
-curl -sSN "$base/events/$task_id" \
-  -H "Authorization: Bearer $RELAYNA_API_KEY" -H 'Accept: text/event-stream'
-
-# Set last_event_id to the last SSE id the client processed.
-curl -sSN "$base/events/$task_id" \
-  -H "Authorization: Bearer $RELAYNA_API_KEY" -H 'Accept: text/event-stream' \
-  -H "Last-Event-ID: $last_event_id"
+gateway=http://127.0.0.1:8080
+base="$gateway/services/example-tasks"
+task_call() {
+  printf 'Authorization: Bearer %s\n' "${RELAYNA_API_KEY:?Load the virtual key first}" |
+    curl --silent --show-error --max-time 15 --header @- "$@"
+}
+task_call --fail "$base/relayna/capabilities"
 ```
+
+Expect HTTP 200 and the intended SDK capability document. For the reference
+service, check `service_metadata.service_title` (`reference`) and
+`supported_routes` for status, history and events. Stop on an unexpected
+service, 401 or 403. Verify the listener, identity, service grant, methods
+and effective policy before submitting. Keep this shell open for the
+[global example](#global-task-api).
+
+### Work with an existing service task
+
+For an existing unqualified ID, set `task_id` to the exact returned ID. The
+example reads status, history and usage without changing the task.
+
+```bash
+task_id=example.task-1
+task_call --fail "$base/status/$task_id"
+task_call --fail "$base/history/$task_id"
+task_call --fail "$base/tasks/$task_id/usage"
+```
+
+To follow events, run `task_call --fail -N -H 'Accept: text/event-stream' "$base/events/$task_id"`.
+The helper limits each connection to 15 seconds. To resume after an event
+you processed, set `last_event_id` to its SSE `id` and reconnect.
+
+```bash
+task_call --fail -N -H 'Accept: text/event-stream' \
+  -H "Last-Event-ID: ${last_event_id:?Set the last processed SSE ID}" \
+  "$base/events/$task_id"
+```
+
+Only to cancel an authorized, nonterminal task on a service that supports
+cancellation, run `task_call -X POST "$base/tasks/$task_id/cancel"`. Recheck
+status after the acknowledgment.
 
 Gateway forwards the SDK's HTTP statuses, response bodies, and SSE frames.
 An SDK `503` during submission indicates that durable acceptance could not be
@@ -142,16 +211,46 @@ optional envelope `service` unless you intend to assert the SDK's own service
 name. Use the returned ID on subsequent calls. The entire ID remains subject
 to the SDK's 256-byte task ID limit.
 
+### Submit one task and verify the outcome
+
+Use the same Bash session as [Check access](#check-access-before-submitting),
+with OpenSSL and jq installed. Run the first block **once per new task**.
+It creates a unique ID and keeps the submission body for a safe retry.
+
 ```bash
-gateway="http://127.0.0.1:8080"
-task_id="example-tasks~example.task-1"
-curl -sS "$gateway/v1/tasks?service=example-tasks" \
-  -H "Authorization: Bearer $RELAYNA_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"task_id":"example-tasks~example.task-1","payload":{"value":21}}'
-curl -sS "$gateway/v1/tasks/$task_id/result" \
-  -H "Authorization: Bearer $RELAYNA_API_KEY"
+task_id="example-tasks~$(openssl rand -hex 12)"
+body=$(jq -cn --arg id "$task_id" '{task_id:$id,payload:{value:21}}')
+task_url="$gateway/v1/tasks/$task_id"
+task_call --write-out '\nHTTP %{http_code}\n' -H 'Content-Type: application/json' \
+  --data "$body" "$gateway/v1/tasks?service=example-tasks"
 ```
+
+Expect **HTTP 202** and JSON containing that exact `task_id`. This confirms
+acceptance. On a timeout or SDK 503, check status first. If a retry is
+needed, repeat only the `task_call` command with the unchanged body. Stop on
+a conflicting submission (409) and reconcile the original request.
+
+```bash
+task_call --write-out '\nHTTP %{http_code}\n' "$task_url"
+```
+
+Check `event.status`. A 404 immediately after acceptance can mean there is
+no first event yet. For the local echo example, retry the **read** every
+two seconds for up to 30 seconds. If still missing or processing, check the
+worker and topic configuration. Stop on `failed` or `cancelled` and inspect
+history. After `completed`, verify the output and accounting separately.
+
+```bash
+task_call --fail "$task_url/result" | jq -e '{task_id, result}'
+task_call --fail "$task_url/history" | jq -e '{task_id, count}'
+task_call --fail "$task_url/usage" | jq -e '{service, task_id, request_count, truncated}'
+```
+
+The SDK reference worker returns `{"echo":{"value":21}}` in `result`.
+History records the worker's progress. Usage should eventually include the
+accepted submission under `example-tasks`. An empty ledger is insufficient
+evidence to resubmit. For an unexpected response, [investigate the request](operations/investigate-request.md)
+using its request ID and time window.
 
 Result and artifact routes return `409 task_result_pending` when the recorded
 status is nonterminal. They return `404 task_output_not_found` when there is no
@@ -196,6 +295,16 @@ an operator token with the `tasks:read` scope. The scope grants access across
 enabled Relayna task registrations, so grant it only to operators who need
 the task outputs. `usage:read` continues to govern request and spend records.
 
+To reproduce the screenshot without submitting work, [start the read-only
+console fixture](operations/investigate-request.md#reproduce-the-example).
+In **Task drilldown**, enter `design-task-2` and `catalog-search` as the task ID
+and service, then choose **View task details**.
+
+[![Gateway v1.9.0 Task details for design-task-2 on catalog-search, with completed status, a synthetic result and report.txt](assets/screenshots/v1.9.0/task.png)](assets/screenshots/v1.9.0/task.png)
+
+*Task details, v1.9.0 fixture. The attempt, result and downloadable file
+come from the preview. The local echo worker returns JSON without a file.*
+
 ## Usage and pricing
 
 The example uses [endpoint pricing](openapi-service-pricing.md) to price each
@@ -237,11 +346,30 @@ verifies the worker token and confirms the key's sole service grant matches
 the enabled task registration. Requests still undergo regular inference
 policy checks. A workload calls the Cell bridge with its model request.
 
-### Run locally
+## Run locally
 
-Start Gateway using [Getting Started](getting-started.md) or your existing
-Gateway container deployment. Run the SDK reference service,
-worker, and Spooltail on the local network. Use the SDK URL reachable from the
-Gateway process for `upstream_base_url` and the private SDK base URL reachable
+1. From the Gateway checkout, [start a development instance](getting-started.md#start-postgresql)
+   with dedicated stores and an operator token. Use the development listeners
+   on 8080 and 8081. The disposable readiness check uses different ports and
+   keeps its token private.
+2. From a [Relayna SDK 1.17.0 checkout](https://github.com/Relayna/relayna-sdk/tree/sdk-v1.17.0),
+   use Python 3.13+, uv and the GitHub CLI. Run `uv sync --locked --extra spooltail`
+   and `uv run --no-sync relayna-install-spooltail`. Follow the [SDK Spooltail guide](https://github.com/Relayna/relayna-sdk/blob/sdk-v1.17.0/docs/spooltail.md#install-and-start-spooltail)
+   to start a private Spooltail 0.0.8 broker. Use the guide's loopback gRPC listener on 7443.
+3. In another terminal at the SDK checkout root, start the HTTP service and
+   its built-in echo worker. Leave Cell and cancellation settings unset for
+   this example.
+
+```bash
+uv run --no-sync --with uvicorn uvicorn --app-dir examples \
+  spooltail_service:app --host 127.0.0.1 --port 9000
+```
+
+Wait for application startup to complete, then [register the SDK service](#register-the-sdk-service).
+After testing, revoke the temporary virtual key, stop the local processes with
+Ctrl+C and retire only the resources created for the exercise.
+
+For [Studio](https://github.com/Relayna/relayna-studio) integration, use the
+SDK URL reachable from the Gateway process for `upstream_base_url` and the private SDK base URL reachable
 from Studio for discovery and replay. Use separate keys for public task calls
 and the trusted inference bridge.
