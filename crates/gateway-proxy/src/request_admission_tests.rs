@@ -375,6 +375,57 @@ async fn complete_body_limits_cover_none_input_tpm_and_both_modes() {
 }
 
 #[tokio::test]
+async fn service_body_uses_one_lookup_and_enforces_the_resolved_rpm_limit() {
+    let matched = service_route_match_for_persisted_registration(
+        &http::Method::POST,
+        "/services/test/run",
+        "test",
+    );
+    let mut h = Harness::new(
+        KeyPolicy {
+            allowed_routes: vec![matched.route],
+            allowed_providers: vec![matched.provider],
+            allowed_services: vec!["test".into()],
+            ..KeyPolicy::default()
+        },
+        false,
+    )
+    .await;
+    h.ctx.route = Some(matched.route);
+    h.ctx.route_match = Some(matched);
+    h.ctx.request_rate_count = Some(2);
+    h.proxy.store.policy.lock().unwrap().rpm_limit = Some(1);
+    let (ok, body) = h.send(Bytes::from_static(br#"{"payload":1}"#), true).await;
+    assert!(!ok && body.is_empty());
+    assert_eq!(*h.proxy.store.policy_models.lock().unwrap(), vec![None]);
+    assert!(h.response().await.starts_with("HTTP/1.1 429"));
+    assert!(!h.ctx.budget_reserved);
+    assert!(h.proxy.control_state.token_calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn complete_body_loads_fresh_policy_after_upload_and_enforces_late_denial() {
+    for direct in [false, true] {
+        let mut h = Harness::new(KeyPolicy::default(), direct).await;
+        let raw = Bytes::from_static(br#"{"model":"late"}"#);
+        assert!(h.send(raw.slice(..8), false).await.0);
+        assert!(h.proxy.store.policy_models.lock().unwrap().is_empty());
+        h.proxy.store.policy.lock().unwrap().deny = true;
+
+        let (ok, body) = h.send(raw.slice(8..), true).await;
+        assert!(!ok && body.is_empty());
+        assert_eq!(h.ctx.guardrail_error, Some(GatewayError::PolicyDenied));
+        assert!(h.response().await.starts_with("HTTP/1.1 403"));
+        assert!(!h.ctx.budget_reserved);
+        assert!(h.proxy.control_state.token_calls.lock().unwrap().is_empty());
+        assert_eq!(
+            *h.proxy.store.policy_models.lock().unwrap(),
+            vec![Some("late".into())]
+        );
+    }
+}
+
+#[tokio::test]
 async fn model_tpm_uses_complete_body_beyond_prefix_and_accumulates() {
     for direct in [false, true] {
         let mut h = Harness::new(KeyPolicy::default(), direct).await;
@@ -398,6 +449,11 @@ async fn model_tpm_uses_complete_body_beyond_prefix_and_accumulates() {
         assert_eq!(
             *h.proxy.control_state.token_calls.lock().unwrap(),
             vec![(Some(20_001), 20_001)]
+        );
+        assert_eq!(
+            *h.proxy.store.policy_models.lock().unwrap(),
+            vec![Some("late".into())],
+            "unchanged admission reuses the complete-body lookup"
         );
         // A second reservation for the same key exceeds the cumulative bucket.
         h.ctx.budget_reserved = false;
@@ -444,6 +500,11 @@ async fn rewritten_body_gets_new_estimate_and_keeps_original_policy_checks() {
         if limit == 100 {
             assert!(ok);
             assert_ne!(body, raw);
+            assert_eq!(
+                *h.proxy.store.policy_models.lock().unwrap(),
+                vec![Some("gpt-test".into()), Some("gpt-test".into())],
+                "a rewritten body needs a fresh lookup even if the model stayed the same"
+            );
             let estimate = estimate_generation_tokens(&body);
             assert_ne!(estimate, estimate_generation_tokens(&raw));
             assert_eq!(
