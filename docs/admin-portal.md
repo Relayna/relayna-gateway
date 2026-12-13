@@ -4,8 +4,9 @@ Monitor → Traffic shows live request timelines, failure reasons and saved hist
 
 The admin portal is a static operator console embedded in `gateway-api`. It is served from the control listener at `/admin-ui` and calls the same `/admin-ui/admin/*` APIs used by automation.
 
-For current v1.0.0 screenshots and a question-led walkthrough, see the
-[console tour](v1.0.0.md). [Current Feature Highlights](current-features.md)
+For v1.9.0 screenshots, [follow an alert to a request](operations/investigate-request.md)
+or [inspect a task result](relayna-task-services.md#inspect-a-task-in-the-admin-portal).
+The [historical console tour](v1.0.0.md) preserves the v1.0.0 screens. [Current Feature Highlights](current-features.md)
 covers governance, provider intelligence, usage and supply-chain features.
 
 ## Console layout and accessibility
@@ -76,12 +77,10 @@ Run `npm run typecheck:admin-ui` for strict checks of the React components and
 `npm run test:react:coverage` for mounted interaction coverage, alongside
 `npm test` for existing operational regressions. CI checks both suites.
 
-For a local visual tour without a Gateway or credentials, build the assets and
-run `node tests/fixtures/admin-ui-design-preview.mjs --port 18464`, then open
-`http://127.0.0.1:18464/admin-ui`. The loopback-only preview covers Admin and
-Owner workspaces with explicitly synthetic, frozen data. `/fixture` lists its
-session controls and limitations. Writes return 405; its charts and status
-indicators are design examples, not health or performance evidence.
+For a local tour, [start the read-only preview](operations/investigate-request.md#reproduce-the-example).
+It serves the checked-in console without a Gateway, build or credentials.
+The Admin and Owner workspaces use synthetic data frozen at startup.
+`/fixture` lists session controls and limitations. Writes return 405.
 
 ## Configure authentication profiles
 
@@ -177,11 +176,6 @@ drawer. Owner details remain exact-resource scoped and contain only sanitized
 usage metadata plus an optional redacted debug bundle. Project dashboards scope
 usage by persisted project attribution and add service-level breakdowns.
 
-The [v1.0 console tour](v1.0.0.md) shows the current
-interface in both themes. Step-by-step screenshots later in this guide retain
-historical captures where labeled; control names and instructions describe
-the current workflow.
-
 On narrow screens, the same Monitor, Discover, and Govern structure moves into
 an accessible drawer without removing operator workflows. The identity form
 stacks its fields and keeps Save/Cancel visible; key selection uses a separate
@@ -229,7 +223,8 @@ are reachable, and the control listener is serving `/admin-ui`. It shows the
 recommended first setup order for an admin who needs to make the portal usable
 for one application or team.
 
-The screenshots use the real Admin UI with demo values. Do not paste real
+The setup screenshots below show earlier releases with demo values.
+Use the step text for navigation when a label or layout differs in v1.9.0. Do not paste real
 provider keys, service credentials, operator tokens, or raw virtual keys into
 screenshots, tickets, or shared documents.
 
