@@ -5,15 +5,11 @@ different authentication requirements. For example, employee applications can
 require **Entra + Relayna key**, while an internal automation client uses
 **Relayna key only** on the same endpoint.
 
-This guide covers gateway **0.1.39** and **Admin UI 4.0**. The screenshots show
-local sample data and unsaved setup drafts, not production credentials. Setup
-examples use `/v1/embeddings`; the same controls apply to `/v1/chat/completions`,
+The screenshots show Gateway v1.9.0 in light mode with synthetic keys,
+sample route assignments and unsaved drafts. Setup examples use
+`/v1/embeddings`. The same controls apply to `/v1/chat/completions`,
 `/v1/responses` and supported registered services. Click an image to view it at
 full size.
-
-Screenshots use local sample data captured during development. Some show the
-previous 0.1.38 version label or older background actions; follow the current
-steps below for the 0.1.39 controls.
 
 ## Understand the three settings
 
@@ -46,9 +42,10 @@ all its assigned keys; callers do not fall back to another profile.
    models, providers and any project/service restrictions. Assigning a profile
    does **not** grant a route permission that the key's effective policy denies.
 4. For Entra profiles, configure the gateway's Entra verifier under
-   **Settings → Entra ID and Apigee front door**. Tenant, issuer, discovery/JWKS
-   and accepted signing algorithms are shared. A profile uses the Gateway
-   audience from Settings unless it specifies its own. See [Entra setup](../entra-id-auth.md).
+   **Settings → Shared Entra trust and legacy defaults → Microsoft Entra ID**.
+   Tenant, issuer, discovery/JWKS and accepted signing algorithms are shared.
+   A profile uses the Gateway audience from Settings unless it specifies its own.
+   See [Entra setup](../entra-id-auth.md).
 
 Once profiles have been saved on a route, switching that route back to gateway
 defaults, Require Entra or No Entra is unavailable. Plan key assignments before
@@ -181,7 +178,7 @@ The displayed prefix is not a usable API key.*
 5. Select **Apply selection** to update this profile's draft.
 6. Select **Save identity** in the parent editor to persist the assignments.
 
-[![Select keys popup searching QA Production and showing a matching named key with project, status, UUID and Add button](../assets/screenshots/authentication-profiles/03-search-keys.jpg)](../assets/screenshots/authentication-profiles/03-search-keys.jpg)
+[![Select keys popup searching for Customer automation and showing a matching named key with project, status, UUID and Add button](../assets/screenshots/authentication-profiles/03-search-keys.jpg)](../assets/screenshots/authentication-profiles/03-search-keys.jpg)
 
 *Results identify the key and its owner. Keys already selected or assigned to
 another profile on this route are excluded. Service profiles also enforce the

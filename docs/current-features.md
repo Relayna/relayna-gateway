@@ -173,9 +173,9 @@ filters and aligned actions improve day-to-day operation. See
 [Traffic Monitor](operations/traffic-monitor.md) for measurement definitions and
 retention limits, and [Admin Portal](admin-portal.md) for interaction details.
 
-The current console is **Admin UI 4.0**. Screenshots later in this feature
-catalog include historical UI 2.0 captures with sanitized local fixtures;
-see the [v1.9.0 walkthrough](operations/investigate-request.md) and [Admin Portal](admin-portal.md) for navigation.
+The screenshots show **Admin UI 4.0** in light mode with synthetic data.
+Follow the [v1.9.0 walkthrough](operations/investigate-request.md) to explore
+the same console locally.
 
 ## Admin UI 4.0
 
@@ -191,6 +191,17 @@ Administrator navigation is grouped by task:
 - Discover: Projects, Services, Providers, Routes.
 - Govern: Virtual keys, Policies & guardrails, People & identities, Audit log,
   Settings. Workload identities are a tab under People & identities.
+
+![Overview showing request volume and services that need attention](assets/screenshots/v1.9.0/overview.png)
+
+The redesign adds reusable design-system tokens and components, command
+navigation, hash-backed deep links, accessible modal focus handling, compact
+panels, progressive disclosure for long forms, wide-table scrolling,
+responsive drawer navigation, and floating message boxes for async action
+results. The Rust binary still embeds generated assets, so production
+deployments do not need a separate frontend service.
+
+![Responsive Admin UI navigation drawer](assets/screenshots/admin-ui/mobile-navigation.png)
 
 The React/TypeScript/Vite source remains in `crates/gateway-api/admin-ui`. Existing
 `/admin-ui`, `/admin-ui/app.js`, `/admin-ui/app.css`, admin and owner APIs,
@@ -253,15 +264,6 @@ are redacted, and compact tokens, codes, PKCE material, cookie values/hashes,
 and raw Relayna keys are never logged. See
 [Entra Authorization Debug Mode](operations/entra-authorization-debug.md).
 
-![Aurora Teal operational Overview](assets/screenshots/admin-ui-2/aurora-teal-overview.png)
-
-The redesign adds reusable design-system tokens and components, command
-navigation, hash-backed deep links, accessible modal focus handling, compact
-panels, progressive disclosure for long forms, wide-table scrolling,
-responsive drawer navigation, and floating message boxes for async action
-results. The Rust binary still embeds generated assets, so production
-deployments do not need a separate frontend service.
-
 The Usage export panel can apply an exact export-only start and end timestamp,
 or inherit the active Usage time filter. **All rows (download)** requires a
 bounded window and uses the additive server-streaming export path with ordered
@@ -282,8 +284,6 @@ See [OpenAPI Service Import and Endpoint Pricing](openapi-service-pricing.md)
 for preview/sync API examples, cost precedence, multipart OCR selectors,
 budget ceilings, drift handling, and security requirements.
 
-![Responsive Admin UI navigation drawer](assets/screenshots/admin-ui-2/aurora-teal-mobile-navigation.png)
-
 ## Operator Governance
 
 Operator tokens now carry roles and scopes. Bootstrap and rotated owner tokens
@@ -298,7 +298,7 @@ lacks the required scope. Mutating admin operations write append-only audit
 events that include actor token ID, action, target, request metadata, and
 redacted before/after snapshots.
 
-![Operator audit governance view](assets/screenshots/admin-ui-2/aurora-teal-audit.png)
+![Audit log with action counts, filters and recent events](assets/screenshots/admin-ui/audit.png)
 
 ## Policy Governance
 
@@ -314,7 +314,7 @@ requires concrete paths that match the selected service route pattern, such as
 `/translation` or `/services/service-name/test`, and blocks mismatched service
 selections before running a simulation.
 
-![Virtual key and inherited policy governance](assets/screenshots/admin-ui-2/aurora-teal-keys.png)
+![Virtual key inventory and lifecycle summary](assets/screenshots/admin-ui/keys.png)
 
 Effective policy is resolved from global, project, team, key, route, and model
 layers when context is available. Layers use neutral defaults so an empty layer
@@ -330,7 +330,7 @@ circuit breaker state, fallback traces, and debug bundles. Supported routing
 strategies include priority, weighted, least-latency, least-cost, health-aware,
 budget-aware, region-affinity, and capability-aware selection.
 
-![Provider intelligence health view](assets/screenshots/admin-ui-2/aurora-teal-health.png)
+![Current availability, circuit state and cooldown controls](assets/screenshots/admin-first-time-setup/12-health-usage-audit-verification.png)
 
 Fallback remains conservative. Gateway retries only configured safe HTTP status
 classes and timeout classes, strips client credentials before upstream calls,
@@ -370,7 +370,7 @@ form fields are exposed as top-level string selectors, so `/engine` matches an
 metadata. Preflight cost policy and budget reservation use the highest fixed
 service or rule estimate and final accounting reconciles to the matched rule.
 
-![Service registration and governance workflow](assets/screenshots/admin-ui-2/aurora-teal-services.png)
+![Service registration summary and inventory with protocol and identity settings](assets/screenshots/admin-ui/services.png)
 
 See [Provider Intelligence](provider-intelligence.md) for the deeper routing,
 fallback, health, debug bundle, and import rollback reference.
@@ -499,7 +499,7 @@ custom header such as `x-litellm-api-key`. Custom headers default to raw
 credential values, and operators can set `credential_header_value_format` to
 `bearer` for LiteLLM deployments that require `x-litellm-key: Bearer <key>`.
 
-![LiteLLM provider header and mapping controls](assets/screenshots/litellm-credential-mapping/01-provider-header-and-key-mapping.png)
+![LiteLLM connection with a custom credential header and raw value format](assets/screenshots/litellm-credential-mapping/01-provider-header-and-key-mapping.png)
 
 LiteLLM virtual-key mappings can be scoped to a Relayna key or a project.
 Gateway resolves LiteLLM credentials by Relayna key mapping, then project
@@ -571,7 +571,7 @@ aggregates after applying the active filters. Project IDs and key IDs resolve
 to operator-friendly project names and safe key prefixes; raw virtual keys are
 never returned or rendered.
 
-![Usage analytics filters and exports](assets/screenshots/admin-ui-2/aurora-teal-usage.png)
+![Usage and cost summary with request volume and cost over time](assets/screenshots/admin-ui/usage.png)
 
 Every authenticated routed status of 400 or greater counts as an endpoint
 failure regardless of whether Gateway enforcement or the upstream produced it.

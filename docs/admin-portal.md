@@ -6,7 +6,8 @@ The admin portal is a static operator console embedded in `gateway-api`. It is s
 
 For v1.9.0 screenshots, [follow an alert to a request](operations/investigate-request.md)
 or [inspect a task result](relayna-task-services.md#inspect-a-task-in-the-admin-portal).
-The [historical console tour](v1.0.0.md) preserves the v1.0.0 screens. [Current Feature Highlights](current-features.md)
+The [console tour](v1.0.0.md) illustrates the workspaces introduced in v1.0.0.
+[Current Feature Highlights](current-features.md)
 covers governance, provider intelligence, usage and supply-chain features.
 
 ## Console layout and accessibility
@@ -223,10 +224,9 @@ are reachable, and the control listener is serving `/admin-ui`. It shows the
 recommended first setup order for an admin who needs to make the portal usable
 for one application or team.
 
-The setup screenshots below show earlier releases with demo values.
-Use the step text for navigation when a label or layout differs in v1.9.0. Do not paste real
-provider keys, service credentials, operator tokens, or raw virtual keys into
-screenshots, tickets, or shared documents.
+The screenshots show Gateway v1.9.0 in light mode with synthetic data.
+Keep provider keys, service credentials, operator tokens and raw virtual keys
+out of screenshots, tickets and shared documents.
 
 ### 1. Sign in to the Admin portal
 
@@ -254,7 +254,7 @@ After sign-in, start on Overview. Confirm `Readiness` is `ready`, OpenAI routes
 are enabled as expected, and the active key/service counts match a fresh or
 existing installation.
 
-![Overview readiness dashboard](assets/screenshots/admin-first-time-setup/02-overview-readiness.png)
+![Overview readiness dashboard](assets/screenshots/v1.9.0/overview.png)
 
 What to check: readiness must be healthy before setup. If it is not ready,
 verify the database, Redis, and deployment configuration before creating
@@ -286,6 +286,8 @@ Choose **Add provider** again to resume. Re-enter credentials after closing.
 The draft omits endpoints containing user information, a query or a fragment.
 Choose **Discard draft** and confirm to start over. Changing provider type
 also resets the fields.
+
+![Add provider drawer with OpenAI selected and the API key field empty](assets/screenshots/admin-first-time-setup/04-provider-create.png)
 
 What to check: after saving, the provider row should show `enabled` and
 `configured`. The portal should never show the credential value again.
@@ -536,6 +538,8 @@ visible here when Gateway can select a native or LiteLLM upstream for them.
 Route enablement controls whether requests are accepted, while the provider
 group identifies where eligible requests are forwarded.
 
+![Routes showing forwarding modes, precedence and registered services](assets/screenshots/admin-first-time-setup/06-routes-confirmation.png)
+
 What to check: `/v1/chat/completions`, `/v1/responses`, and the canonical
 `/v1/rerank` setting should be enabled when clients need OpenAI-compatible or
 rerank traffic. The rerank setting also governs `/rerank` and `/v2/rerank`.
@@ -604,8 +608,9 @@ multiple keys for the same application.
 
 ### 8. Link services to the project
 
-In the project row, open `Select services`, choose the services the project may
-call, apply the selection, and save the project services.
+In the project row, expand the count under **Linked services** and choose
+**Select services**. Choose the services the project may call, apply the
+selection, then choose **Save services**.
 
 ![Project service selection modal](assets/screenshots/admin-first-time-setup/08-project-link-services.png)
 
@@ -637,7 +642,7 @@ already saved on a policy remains visible and can be removed. Use **Access and l
 and **Guardrail policy** to configure model restrictions, rate and budget
 limits, streaming, tool access, and guardrails.
 
-![Key policy controls](assets/screenshots/admin-first-time-setup/09-policy-layer-or-key-policy.png)
+![Provider access for a project key with linked services and individual API operations](assets/screenshots/admin-first-time-setup/09-policy-layer-or-key-policy.png)
 
 What to check: choose the narrowest route, model, provider, and service access
 that still supports the application. Set budgets and rate limits before handing
@@ -654,7 +659,7 @@ the form preselects it. Check the linked services after changing projects, set a
 expiration or select **No expiration** intentionally, then create the key.
 The raw virtual key is shown once.
 
-![Virtual key shown once modal](assets/screenshots/admin-first-time-setup/10-key-create.png)
+![Create virtual key drawer showing project ownership and expiration settings](assets/screenshots/admin-first-time-setup/10-key-create.png)
 
 What to check: store the raw key immediately in your secret manager. After the
 modal is closed, the portal only shows the key prefix. Do not paste raw
@@ -667,7 +672,7 @@ that key selected. Enter the route, model, provider, request size, response
 size, streaming and tools settings that the application will use. Choose
 **Simulate** to check policy without sending traffic to the provider.
 
-![Policy simulator result](assets/screenshots/admin-first-time-setup/11-policy-simulator.png)
+![Policy simulator with a key selected and fields for a test request](assets/screenshots/admin-first-time-setup/11-policy-simulator.png)
 
 What to check: the result should allow the request and show the expected route
 match, provider, policy version, guardrail plan, rate-limit projection, and
@@ -679,7 +684,7 @@ After setup, open Health, Usage, and Audit. Health confirms provider and service
 status, Usage confirms traffic and cost reporting once requests start, and
 Audit confirms setup actions were recorded without exposing secrets.
 
-![Health verification view](assets/screenshots/admin-first-time-setup/12-health-usage-audit-verification.png)
+![Current availability and circuit state for registered services](assets/screenshots/admin-first-time-setup/12-health-usage-audit-verification.png)
 
 What to check: providers and services should be healthy or intentionally
 disabled, usage filters should show the project/key/service once requests run,
@@ -780,8 +785,9 @@ First-time setup is complete when:
 
 ## Entra ID and Apigee Front-Door Settings
 
-Open **Settings** and use **Entra ID and Apigee front door** to manage the
-enterprise-auth front door from the Admin portal. These controls update the
+Open **Settings → Shared Entra trust and legacy defaults**. Expand **Gateway
+headers** for Relayna and Apigee settings or **Microsoft Entra ID** for token
+verification settings. These controls update the
 same runtime configuration that can also be supplied by deployment environment
 variables in [Entra ID Auth](entra-id-auth.md) and
 [Apigee Gateway Path](apigee-gateway-path.md).
@@ -792,7 +798,7 @@ The panel shows the current auth source in the Settings summary:
 - `environment`: Gateway is using deployment environment variables.
 - `persisted`: Gateway is using Admin API settings saved from the portal.
 
-![Settings view with Entra ID and Apigee panel](assets/screenshots/admin-auth-settings/01-settings-auth-panel-context.png)
+![Settings showing the Entra verification and Apigee trust status above the shared defaults](assets/screenshots/admin-auth-settings/01-settings-auth-panel-context.png)
 
 Saved Admin portal settings apply immediately to new proxy requests on the pod
 handling the save. Other pods sharing PostgreSQL refresh every five seconds;
@@ -805,10 +811,10 @@ Existing secret values are write-only and are never rendered back into the brows
 
 ### Enablement and Relayna key header
 
-![Enablement and Relayna key header controls](assets/screenshots/admin-auth-settings/03-enable-and-key-header.png)
+![Gateway headers with troubleshooting mode, Relayna key header and Apigee controls](assets/screenshots/admin-auth-settings/03-enable-and-key-header.png)
 
-Use the first row to choose which enterprise-auth path is active and which
-header carries the Relayna virtual key.
+Choose which authentication path is active and which header carries the
+Relayna virtual key. Enable Entra verification under **Microsoft Entra ID**.
 
 | UI option | Environment variable | What it does | How to set it |
 | --- | --- | --- | --- |

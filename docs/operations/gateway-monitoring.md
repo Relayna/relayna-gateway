@@ -1,8 +1,8 @@
 # Gateway monitoring and scalable Usage
 
 [Follow an alert through Health and Usage](investigate-request.md) in the
-v1.9.0 console. The [historical v1.0 tour](../v1.0.0.md#monitor-from-fleet-pressure-to-one-request)
-shows earlier Health, Traffic and Usage screens in both themes.
+v1.9.0 console. The [console tour](../v1.0.0.md#monitor-from-fleet-pressure-to-one-request)
+shows Health, Traffic and Usage & cost with synthetic data.
 
 **Monitor → Health** includes a live Gateway section; **Monitor → Traffic**
 includes a compact capacity strip. Select a process or all reporting instances,
