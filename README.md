@@ -15,7 +15,7 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [v1.9.0](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.0).
+These workflows target [v1.9.1](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.1).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
@@ -146,6 +146,10 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.9.1** reduces duplicate policy queries and releases buffered
+request data earlier. See the [upgrade guide](docs/deployment.md#upgrade-to-191)
+and [benchmark results](docs/benchmarks/v1.9.1.md).
 
 Version **1.9.0** connects Overview alerts to request diagnostics and adds
 project shortcuts for key creation and customer reporting. It also checks the

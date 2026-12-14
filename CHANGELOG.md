@@ -4,6 +4,36 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.9.1 - 2026-12-14
+
+### Performance
+
+- Gateway reuses the policy selected after upload when the buffered request
+  is unchanged. A guardrail rewrite still triggers a fresh policy lookup.
+- Gateway releases request buffers earlier and avoids copying JSON strings
+  when the PII redactor finds no matches.
+- Admission returns slots before recording telemetry. Compact latency
+  histograms reduce memory use while preserving the monitoring API.
+
+### Compatibility
+
+- No configuration changes or database migrations are required from v1.9.0.
+  See the [upgrade and rollback guide](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-191).
+
+### Release validation
+
+- The [v1.9.1 benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.1/)
+  covered 246 native amd64 trials with 5, 10, 20, 40, 80 and 100 MiB JSON.
+  All six sizes met the resource stability requirement. Five of 18
+  confirmations lost some HTTP denial responses under overload. Every
+  admitted request completed and passed body verification.
+- In a separate comparison with v1.9.0 across 9,216 verified uploads,
+  median trial p95 fell 37.5% for 1 MiB PII scans without matches.
+  Peak container memory fell 8.0% for unguarded 5 MiB requests.
+  At 128 KiB, median p99 rose 3.2%. The delayed-upstream comparison had a
+  24.8 ms increase in worst p95 and a 1.04 MiB increase in peak container
+  memory. Use the results for your workload when sizing replicas.
+
 ## 1.9.0 - 2026-12-13
 
 ### Added

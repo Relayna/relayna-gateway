@@ -10,6 +10,21 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.9.1
+
+From v1.9.0, deploy `ghcr.io/relayna/relayna-gateway:1.9.1` with your existing
+configuration. PostgreSQL and Redis need no migration. For earlier versions,
+review the [v1.9.0 upgrade steps](#upgrade-to-190) first.
+
+1. Verify `/admin-ui/readyz` on each replica. Send a permitted request and
+   confirm a denied request still stops before the upstream.
+2. Compare p95 response time, peak container memory and admission rejections
+   at the same request size and concurrency. Check guarded traffic separately.
+   Keep your existing limits until you have measured headroom on your workload.
+3. To roll back, redeploy the previous v1.9.0 image with the same settings.
+
+[Release benchmark results](benchmarks/v1.9.1.md).
+
 ## Upgrade to 1.9.0
 
 Upgrading from v1.8.0 needs no PostgreSQL or Redis migration. If you run

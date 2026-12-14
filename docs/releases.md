@@ -1,5 +1,19 @@
 # Releases
 
+## 1.9.1 Buffered request performance
+
+Gateway checks policy after upload and reuses that decision when the
+request stays unchanged. If a guardrail rewrites the body, Gateway resolves
+policy again before forwarding it. No decision is shared across requests.
+
+The proxy releases the original JSON bytes after parsing and keeps the
+admission reservation through serialization. The PII redactor leaves
+unmatched strings in place. Monitoring uses smaller latency histograms
+and spends less time holding the lock that protects them.
+
+[Upgrade and rollback](deployment.md#upgrade-to-191) ·
+[Release benchmark results](benchmarks/v1.9.1.md).
+
 ## 1.9.0 Reliability investigations, project setup and streaming guardrails
 
 Overview panels load independently. Under **Gateway attention**, choose

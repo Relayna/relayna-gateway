@@ -1,5 +1,11 @@
 # Current Feature Highlights
 
+## Buffered requests (1.9.1)
+
+Gateway reduces repeat policy lookups and releases request buffers earlier.
+The [release benchmarks](benchmarks/v1.9.1.md) separate capacity under
+overload from latency and memory at equal completed work.
+
 ## From reliability alerts to individual requests (1.9.0)
 
 When **Gateway attention** flags an elevated rate, choose **View reliability**
