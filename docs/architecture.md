@@ -133,6 +133,13 @@ when their project context matches. Policy state is not cached across requests.
 Callers that omit project context retain the existing distinction between
 inherited key policy and caller-context guardrails.
 
+For buffered requests, Gateway resolves policy again after upload so that
+model selectors anywhere in the body and policy changes during upload
+are visible. When forwarding the same body, final admission uses that
+request-local result and still enforces the request limits and budget.
+A guardrail rewrite triggers a fresh policy lookup for the rewritten body,
+even when the model stays the same.
+
 HTTP guardrails share a client and connection pool across calls, with bearer
 credentials and deadlines applied per request. Their synchronous executor still
 waits on an OS thread per call. Provider forwarding continues to use Pingora's

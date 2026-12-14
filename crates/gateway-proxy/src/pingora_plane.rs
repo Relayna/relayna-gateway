@@ -1900,7 +1900,7 @@ where
         }
         // Apply the complete original selector before policy cost checks.
         resolve_service_cost_for_ctx(ctx, pricing_selector.as_ref());
-        let analyzed = if ctx.route == Some(Route::LiteLlmAudioTranscriptions) {
+        let mut analyzed = if ctx.route == Some(Route::LiteLlmAudioTranscriptions) {
             CompleteRequestBody {
                 generation: audio_transcription_analysis(
                     &raw_body,
@@ -1908,6 +1908,7 @@ where
                 )
                 .await,
                 bytes: Bytes::from(raw_body),
+                policy_resolved: false,
                 tokens: std::sync::OnceLock::new(),
             }
         } else {
@@ -1977,7 +1978,10 @@ where
                         respond_error(session, error, ctx).await?;
                         return Err(PingoraError::new(ErrorType::InternalError));
                     }
+                    // Keep the selected policy available to diagnostics on every
+                    // error path. A rewrite constructs a new, unresolved body.
                     ctx.policy = Some(effective.policy);
+                    analyzed.policy_resolved = true;
                     ctx.guardrail_policy = effective.guardrail_policy;
                 }
                 Err(error) => {
@@ -3995,7 +3999,8 @@ where
                 let additional_bytes = analyzed.bytes.len().saturating_sub(lease.reserved_bytes());
                 lease.try_reserve(additional_bytes)?;
             }
-            let key = ctx.key.clone().ok_or(GatewayError::MissingAuthorization)?;
+            let key = ctx.key.as_ref().ok_or(GatewayError::MissingAuthorization)?;
+            let key_id = key.key_id;
             let mut matched = ctx
                 .route_match
                 .clone()
@@ -4005,18 +4010,23 @@ where
             }
             let mut features = analyzed.features();
             apply_registered_service_identity(&mut features, &matched, ctx);
-            let effective = self
-                .effective_complete_policy(&key, &matched, &analyzed)
-                .await?;
+            // No await or route change intervenes for an unchanged body.
+            let policy = if analyzed.policy_resolved {
+                ctx.policy.clone().ok_or(GatewayError::PolicyDenied)?
+            } else {
+                self.effective_complete_policy(key, &matched, &analyzed)
+                    .await?
+                    .policy
+            };
             if let Some(lease) = ctx.request_body_lease.as_mut() {
                 lease.begin_processing()?;
             }
-            check_complete_request_policy(&effective.policy, &matched, &analyzed, &features)?;
+            check_complete_request_policy(&policy, &matched, &analyzed, &features)?;
             if ctx.budget_reserved {
-                ctx.policy = Some(effective.policy);
+                ctx.policy = Some(policy);
                 return Ok(());
             }
-            if effective.policy.rpm_limit.is_some_and(|limit| {
+            if policy.rpm_limit.is_some_and(|limit| {
                 limit <= 0 || ctx.request_rate_count.unwrap_or(0) > i64::from(limit)
             }) {
                 gateway_telemetry::record_rate_limit_rejection(matched.route.as_str(), "request");
@@ -4024,14 +4034,11 @@ where
                     retry_after_seconds: None,
                 });
             }
-            let tokens = effective
-                .policy
-                .tpm_limit
-                .map_or(0, |_| analyzed.estimated_tokens());
+            let tokens = policy.tpm_limit.map_or(0, |_| analyzed.estimated_tokens());
             retain_request_metadata_workspace(ctx, &analyzed)?;
             match self
                 .control_state
-                .check_token_rate_limit(key.key_id, effective.policy.tpm_limit, tokens, Utc::now())
+                .check_token_rate_limit(key_id, policy.tpm_limit, tokens, Utc::now())
                 .await?
             {
                 RateLimitDecision::Allowed { .. } => {}
@@ -4048,10 +4055,10 @@ where
             let reserved_at = Utc::now();
             match self
                 .admit_request_budget(
-                    key.key_id,
+                    key_id,
                     &ctx.reservation_id,
                     matched.estimated_cost_usd.unwrap_or(0.0),
-                    &effective.policy,
+                    &policy,
                     reserved_at,
                 )
                 .await?
@@ -4068,7 +4075,7 @@ where
             if ctx.is_streaming {
                 gateway_telemetry::stream_started();
             }
-            ctx.policy = Some(effective.policy);
+            ctx.policy = Some(policy);
             Ok(())
         }
         .await;
@@ -4855,6 +4862,7 @@ fn retain_request_metadata_workspace(
 struct CompleteRequestBody {
     bytes: Bytes,
     generation: Option<gateway_core::GenerationRequestAnalysis>,
+    policy_resolved: bool,
     tokens: std::sync::OnceLock<i64>,
 }
 
@@ -4881,6 +4889,7 @@ impl CompleteRequestBody {
     fn new(bytes: Bytes) -> Self {
         Self {
             generation: analyze_generation_request(&bytes),
+            policy_resolved: false,
             bytes,
             tokens: std::sync::OnceLock::new(),
         }
@@ -8239,7 +8248,7 @@ mod tests {
         litellm_passthrough_settings: Mutex<LiteLlmPassthroughSettings>,
         active_litellm_config: Mutex<Option<gateway_core::ProviderRuntimeConfig>>,
         litellm_credential_mapping: Mutex<Option<gateway_core::LiteLlmCredentialMappingRuntime>>,
-        policy_models: Mutex<Vec<Option<String>>>,
+        pub(super) policy_models: Mutex<Vec<Option<String>>>,
     }
 
     #[async_trait]
