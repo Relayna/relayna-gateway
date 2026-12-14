@@ -56,9 +56,16 @@ route body limit. Token estimation runs when an input-token or token-per-minute
 limit needs it; policy and guardrail checks still inspect the complete body.
 Metadata analysis and any required token estimate are retained with the exact
 immutable body bytes and reused by subsequent admission checks. Guardrail
-rewrites receive fresh analysis, and the original buffer is released before
-final admission of the rewritten body. Both original and rewritten bodies
-remain subject to policy checks; TPM is charged once from the forwarded body.
+rewrites receive fresh analysis. Once the guardrail JSON tree owns the input,
+Gateway releases the original bytes before running request guardrails and
+keeps their admission reservation through serialization. Both original and
+rewritten bodies remain subject to policy checks. TPM is charged once from
+the forwarded body.
+
+Usage model reporting and the debug hash still use the first 64 KiB of the
+request. Once that prefix is complete, Gateway retains the derived model and
+hash instead of the prefix bytes. A rewrite refreshes these fields from the
+rewritten prefix. Model policy checks still use the complete buffered body.
 These allocation savings do not establish a new safe slot count. Validate
 slot and byte settings with representative traffic and pod memory headroom.
 The [native arm64 allocation comparison](benchmarks/body-buffer-allocation-00e996b.md)
