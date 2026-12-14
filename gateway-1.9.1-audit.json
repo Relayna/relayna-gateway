@@ -1,0 +1,915 @@
+{
+  "runtime_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+  "trials": 246,
+  "sizes": [
+    {
+      "body_mib": 5,
+      "slots": 92,
+      "stable_trials": 3,
+      "http_clean_trials": 3,
+      "label": "tested lower bound",
+      "rss_peak_mib": 934.95703125,
+      "cgroup_peak_mib": 1019.0234375,
+      "headroom_mib": 4.9765625,
+      "adjacent_oom_trials": 1,
+      "adjacent_trials": 3,
+      "adjacent_slots": 93,
+      "trials": 46,
+      "occupied_peak": 92,
+      "elapsed_ms": 15703.603127999999,
+      "success_range": [
+        184,
+        184
+      ],
+      "http_503_range": [
+        676,
+        758
+      ],
+      "http_429_range": [
+        7250,
+        7332
+      ],
+      "transport_errors": 0,
+      "confirmed_oom_trials": 0,
+      "confirmed_restarts": 0,
+      "censored_trials": 15,
+      "all_oom_trials": 15,
+      "all_restarts": 27,
+      "all_transport_errors": 3920,
+      "missing_transport_trials": 0,
+      "initial_cohort": 512,
+      "final_cohort": 4096,
+      "success_latency_ms": {
+        "p50": 15014.45932,
+        "p95": 15609.751574999998,
+        "p99": 15650.027887
+      },
+      "missing_success_latency_ms": 0,
+      "rejection_latency_ms": {
+        "p50": 4025.7603519999993,
+        "p95": 4283.190863,
+        "p99": 4298.676589
+      },
+      "missing_rejection_latency_ms": 0
+    },
+    {
+      "body_mib": 10,
+      "slots": 45,
+      "stable_trials": 3,
+      "http_clean_trials": 2,
+      "label": "tested lower bound",
+      "rss_peak_mib": 921.6953125,
+      "cgroup_peak_mib": 1000.99609375,
+      "headroom_mib": 23.00390625,
+      "adjacent_oom_trials": 1,
+      "adjacent_trials": 3,
+      "adjacent_slots": 46,
+      "trials": 44,
+      "occupied_peak": 45,
+      "elapsed_ms": 14367.886212000001,
+      "success_range": [
+        90,
+        90
+      ],
+      "http_503_range": [
+        615,
+        660
+      ],
+      "http_429_range": [
+        7442,
+        7478
+      ],
+      "transport_errors": 9,
+      "confirmed_oom_trials": 0,
+      "confirmed_restarts": 0,
+      "censored_trials": 14,
+      "all_oom_trials": 14,
+      "all_restarts": 26,
+      "all_transport_errors": 2999,
+      "missing_transport_trials": 0,
+      "initial_cohort": 256,
+      "final_cohort": 4096,
+      "success_latency_ms": {
+        "p50": 13887.559142999999,
+        "p95": 14321.606833,
+        "p99": 14336.868681
+      },
+      "missing_success_latency_ms": 0,
+      "rejection_latency_ms": {
+        "p50": 2442.179355,
+        "p95": 2607.924639,
+        "p99": 2619.613355
+      },
+      "missing_rejection_latency_ms": 0
+    },
+    {
+      "body_mib": 20,
+      "slots": 79,
+      "stable_trials": 3,
+      "http_clean_trials": 3,
+      "label": "tested lower bound",
+      "rss_peak_mib": 975.45703125,
+      "cgroup_peak_mib": 1020.19921875,
+      "headroom_mib": 3.80078125,
+      "adjacent_oom_trials": 2,
+      "adjacent_trials": 3,
+      "adjacent_slots": 80,
+      "trials": 27,
+      "occupied_peak": 79,
+      "elapsed_ms": 14476.573876,
+      "success_range": [
+        50,
+        50
+      ],
+      "http_503_range": [
+        655,
+        671
+      ],
+      "http_429_range": [
+        7471,
+        7487
+      ],
+      "transport_errors": 0,
+      "confirmed_oom_trials": 0,
+      "confirmed_restarts": 0,
+      "censored_trials": 8,
+      "all_oom_trials": 8,
+      "all_restarts": 16,
+      "all_transport_errors": 2647,
+      "missing_transport_trials": 0,
+      "initial_cohort": 128,
+      "final_cohort": 4096,
+      "success_latency_ms": {
+        "p50": 14022.367297,
+        "p95": 14411.608492,
+        "p99": 14417.14922
+      },
+      "missing_success_latency_ms": 0,
+      "rejection_latency_ms": {
+        "p50": 2348.497389,
+        "p95": 2509.180263,
+        "p99": 3612.8960230000002
+      },
+      "missing_rejection_latency_ms": 0
+    },
+    {
+      "body_mib": 40,
+      "slots": 43,
+      "stable_trials": 3,
+      "http_clean_trials": 2,
+      "label": "tested lower bound",
+      "rss_peak_mib": 977.95703125,
+      "cgroup_peak_mib": 1017.99609375,
+      "headroom_mib": 6.00390625,
+      "adjacent_oom_trials": 1,
+      "adjacent_trials": 3,
+      "adjacent_slots": 44,
+      "trials": 31,
+      "occupied_peak": 43,
+      "elapsed_ms": 15247.062267,
+      "success_range": [
+        24,
+        24
+      ],
+      "http_503_range": [
+        793,
+        859
+      ],
+      "http_429_range": [
+        7309,
+        7361
+      ],
+      "transport_errors": 14,
+      "confirmed_oom_trials": 0,
+      "confirmed_restarts": 0,
+      "censored_trials": 8,
+      "all_oom_trials": 8,
+      "all_restarts": 13,
+      "all_transport_errors": 2019,
+      "missing_transport_trials": 0,
+      "initial_cohort": 64,
+      "final_cohort": 4096,
+      "success_latency_ms": {
+        "p50": 14747.938258,
+        "p95": 15163.472713,
+        "p99": 15170.419354
+      },
+      "missing_success_latency_ms": 0,
+      "rejection_latency_ms": {
+        "p50": 3576.2612500000005,
+        "p95": 3751.3636619999997,
+        "p99": 3770.350659
+      },
+      "missing_rejection_latency_ms": 0
+    },
+    {
+      "body_mib": 80,
+      "slots": 38,
+      "stable_trials": 3,
+      "http_clean_trials": 3,
+      "label": "tested lower bound",
+      "rss_peak_mib": 962.62890625,
+      "cgroup_peak_mib": 1023.68359375,
+      "headroom_mib": 0.31640625,
+      "adjacent_oom_trials": 1,
+      "adjacent_trials": 3,
+      "adjacent_slots": 39,
+      "trials": 49,
+      "occupied_peak": 38,
+      "elapsed_ms": 14649.33249,
+      "success_range": [
+        12,
+        12
+      ],
+      "http_503_range": [
+        789,
+        814
+      ],
+      "http_429_range": [
+        7366,
+        7391
+      ],
+      "transport_errors": 0,
+      "confirmed_oom_trials": 0,
+      "confirmed_restarts": 0,
+      "censored_trials": 11,
+      "all_oom_trials": 11,
+      "all_restarts": 19,
+      "all_transport_errors": 2446,
+      "missing_transport_trials": 0,
+      "initial_cohort": 32,
+      "final_cohort": 4096,
+      "success_latency_ms": {
+        "p50": 14334.939142000001,
+        "p95": 14616.046404,
+        "p99": 14616.046404
+      },
+      "missing_success_latency_ms": 0,
+      "rejection_latency_ms": {
+        "p50": 3033.235226,
+        "p95": 3217.133687,
+        "p99": 3233.5108880000007
+      },
+      "missing_rejection_latency_ms": 0
+    },
+    {
+      "body_mib": 100,
+      "slots": 25,
+      "stable_trials": 3,
+      "http_clean_trials": 0,
+      "label": "tested lower bound",
+      "rss_peak_mib": 988.09765625,
+      "cgroup_peak_mib": 1010.6015625,
+      "headroom_mib": 13.3984375,
+      "adjacent_oom_trials": 1,
+      "adjacent_trials": 3,
+      "adjacent_slots": 26,
+      "trials": 49,
+      "occupied_peak": 25,
+      "elapsed_ms": 14414.342237,
+      "success_range": [
+        10,
+        10
+      ],
+      "http_503_range": [
+        636,
+        715
+      ],
+      "http_429_range": [
+        7466,
+        7507
+      ],
+      "transport_errors": 85,
+      "confirmed_oom_trials": 0,
+      "confirmed_restarts": 0,
+      "censored_trials": 12,
+      "all_oom_trials": 12,
+      "all_restarts": 19,
+      "all_transport_errors": 2814,
+      "missing_transport_trials": 0,
+      "initial_cohort": 32,
+      "final_cohort": 4096,
+      "success_latency_ms": {
+        "p50": 14144.121262,
+        "p95": 14371.757206999999,
+        "p99": 14371.757206999999
+      },
+      "missing_success_latency_ms": 0,
+      "rejection_latency_ms": {
+        "p50": 2423.775132,
+        "p95": 2581.876837,
+        "p99": 2595.4944130000003
+      },
+      "missing_rejection_latency_ms": 0
+    }
+  ],
+  "provenance": [
+    {
+      "schema_version": 1,
+      "run_id": "3552dd6e13a1",
+      "status": "completed",
+      "stage": "finished",
+      "started_at": "2026-12-14T12:16:41.730412+00:00",
+      "body_mib": [
+        5
+      ],
+      "mode": "capacity",
+      "repetitions": 3,
+      "cluster": "relayna-body-bench-3552dd6e13a1",
+      "native_verified": true,
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "resources": {
+        "pods": 2,
+        "cpu_per_pod": 2,
+        "memory_mib_per_pod": 1024,
+        "body_budget_mib_per_pod": 512
+      },
+      "completed_sizes": [
+        5
+      ],
+      "errors": [],
+      "preflight": {
+        "schema_version": 1,
+        "ready": true,
+        "python": "3.12.3",
+        "host": {
+          "system": "Linux",
+          "architecture": "x86_64",
+          "cpu_model": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"
+        },
+        "tools": {
+          "docker": "/usr/bin/docker",
+          "kind": "/usr/local/bin/kind",
+          "kubectl": "/usr/bin/kubectl"
+        },
+        "docker": {
+          "Architecture": "x86_64",
+          "NCPU": 4,
+          "MemTotal": 16759283712,
+          "KernelVersion": "7.0.0-1020-azure",
+          "ServerVersion": "28.0.4",
+          "OperatingSystem": "Ubuntu 24.04.5 LTS",
+          "CgroupVersion": "2"
+        },
+        "errors": [],
+        "architecture": "amd64"
+      },
+      "architecture": "amd64",
+      "harness_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+      "harness_dirty": false,
+      "harness_sha256": {
+        "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+        "benchmark.py": "e58af6c5d99ea9037596f8b4e65840d4cbbdad1b861798e4d3b908ba477dc16c",
+        "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+        "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+        "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+        "paired.py": "424ae49b6fe936de9e08774f6addd330ab785933a280f81509d27ece12e1a8b8",
+        "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+        "run.py": "f97dac2efbe5ca00b352ebc78894fe8ff904596c660d05205883203fa10286b6",
+        "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+        "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+        "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+        "test_paired.py": "f6e8df04fa2bb2e5cfa18a5f1b4b2ea63e40575e310fa0eaa6accf1c3c501af6",
+        "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+        "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+        "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+        "workload.mjs": "90d1822c096551ddc803bde02e1ba4aa9330c28bf8940cc9f2679dfd55e5d2b2"
+      },
+      "image": {
+        "reference": "relayna-body-benchmark:3552dd6e13a1",
+        "loaded_reference": "relayna-body-benchmark:3552dd6e13a1",
+        "id": "sha256:34e64a56a7e08f7c134371f56ed12d19357a3708d6b8f47106935a320a987450",
+        "architecture": "amd64",
+        "source_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+        "version": "unknown"
+      },
+      "nodes": [
+        {
+          "architecture": "amd64",
+          "bootID": "6e33a4a7-cdaa-4f0e-8611-32fdeb35ab88",
+          "containerRuntimeVersion": "containerd://2.3.1",
+          "kernelVersion": "7.0.0-1020-azure",
+          "kubeProxyVersion": "",
+          "kubeletVersion": "v1.36.1",
+          "machineID": "60c1186b5c3346bd9bb488ae4e02d6c5",
+          "operatingSystem": "linux",
+          "osImage": "Debian GNU/Linux 13 (trixie)",
+          "swap": {
+            "capacity": 3221221376
+          },
+          "systemUUID": "a7badb97-af9d-45f3-850f-b1b2b007f50f"
+        }
+      ],
+      "finished_at": "2026-12-14T12:50:41.374279+00:00"
+    },
+    {
+      "schema_version": 1,
+      "run_id": "f9c7e2628343",
+      "status": "completed",
+      "stage": "finished",
+      "started_at": "2026-12-14T12:16:48.915720+00:00",
+      "body_mib": [
+        10
+      ],
+      "mode": "capacity",
+      "repetitions": 3,
+      "cluster": "relayna-body-bench-f9c7e2628343",
+      "native_verified": true,
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "resources": {
+        "pods": 2,
+        "cpu_per_pod": 2,
+        "memory_mib_per_pod": 1024,
+        "body_budget_mib_per_pod": 512
+      },
+      "completed_sizes": [
+        10
+      ],
+      "errors": [],
+      "preflight": {
+        "schema_version": 1,
+        "ready": true,
+        "python": "3.12.3",
+        "host": {
+          "system": "Linux",
+          "architecture": "x86_64",
+          "cpu_model": "Intel(R) Xeon(R) 6975P-C"
+        },
+        "tools": {
+          "docker": "/usr/bin/docker",
+          "kind": "/usr/local/bin/kind",
+          "kubectl": "/usr/bin/kubectl"
+        },
+        "docker": {
+          "Architecture": "x86_64",
+          "NCPU": 4,
+          "MemTotal": 16464277504,
+          "KernelVersion": "7.0.0-1018-aws",
+          "ServerVersion": "28.0.4",
+          "OperatingSystem": "Ubuntu 24.04.5 LTS",
+          "CgroupVersion": "2"
+        },
+        "errors": [],
+        "architecture": "amd64"
+      },
+      "architecture": "amd64",
+      "harness_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+      "harness_dirty": false,
+      "harness_sha256": {
+        "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+        "benchmark.py": "e58af6c5d99ea9037596f8b4e65840d4cbbdad1b861798e4d3b908ba477dc16c",
+        "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+        "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+        "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+        "paired.py": "424ae49b6fe936de9e08774f6addd330ab785933a280f81509d27ece12e1a8b8",
+        "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+        "run.py": "f97dac2efbe5ca00b352ebc78894fe8ff904596c660d05205883203fa10286b6",
+        "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+        "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+        "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+        "test_paired.py": "f6e8df04fa2bb2e5cfa18a5f1b4b2ea63e40575e310fa0eaa6accf1c3c501af6",
+        "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+        "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+        "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+        "workload.mjs": "90d1822c096551ddc803bde02e1ba4aa9330c28bf8940cc9f2679dfd55e5d2b2"
+      },
+      "image": {
+        "reference": "relayna-body-benchmark:f9c7e2628343",
+        "loaded_reference": "relayna-body-benchmark:f9c7e2628343",
+        "id": "sha256:a1bdd8770898da1810f897eaca5342efd88b3d76a7be6a5f51f7b96aaedfc74c",
+        "architecture": "amd64",
+        "source_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+        "version": "unknown"
+      },
+      "nodes": [
+        {
+          "architecture": "amd64",
+          "bootID": "52e04b7f-8997-49e6-bc35-6fe319c914bd",
+          "containerRuntimeVersion": "containerd://2.3.1",
+          "kernelVersion": "7.0.0-1018-aws",
+          "kubeProxyVersion": "",
+          "kubeletVersion": "v1.36.1",
+          "machineID": "694979abed8c4902918118de3177f671",
+          "operatingSystem": "linux",
+          "osImage": "Debian GNU/Linux 13 (trixie)",
+          "swap": {
+            "capacity": 3221221376
+          },
+          "systemUUID": "1d0dc818-6c7d-4654-aafd-059f1cf2a054"
+        }
+      ],
+      "finished_at": "2026-12-14T12:46:43.308559+00:00"
+    },
+    {
+      "schema_version": 1,
+      "run_id": "cf4818de511a",
+      "status": "completed",
+      "stage": "finished",
+      "started_at": "2026-12-14T12:16:50.071277+00:00",
+      "body_mib": [
+        20
+      ],
+      "mode": "capacity",
+      "repetitions": 3,
+      "cluster": "relayna-body-bench-cf4818de511a",
+      "native_verified": true,
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "resources": {
+        "pods": 2,
+        "cpu_per_pod": 2,
+        "memory_mib_per_pod": 1024,
+        "body_budget_mib_per_pod": 512
+      },
+      "completed_sizes": [
+        20
+      ],
+      "errors": [],
+      "preflight": {
+        "schema_version": 1,
+        "ready": true,
+        "python": "3.12.3",
+        "host": {
+          "system": "Linux",
+          "architecture": "x86_64",
+          "cpu_model": "Intel(R) Xeon(R) 6975P-C"
+        },
+        "tools": {
+          "docker": "/usr/bin/docker",
+          "kind": "/usr/local/bin/kind",
+          "kubectl": "/usr/bin/kubectl"
+        },
+        "docker": {
+          "Architecture": "x86_64",
+          "NCPU": 4,
+          "MemTotal": 16464277504,
+          "KernelVersion": "7.0.0-1018-aws",
+          "ServerVersion": "28.0.4",
+          "OperatingSystem": "Ubuntu 24.04.5 LTS",
+          "CgroupVersion": "2"
+        },
+        "errors": [],
+        "architecture": "amd64"
+      },
+      "architecture": "amd64",
+      "harness_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+      "harness_dirty": false,
+      "harness_sha256": {
+        "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+        "benchmark.py": "e58af6c5d99ea9037596f8b4e65840d4cbbdad1b861798e4d3b908ba477dc16c",
+        "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+        "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+        "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+        "paired.py": "424ae49b6fe936de9e08774f6addd330ab785933a280f81509d27ece12e1a8b8",
+        "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+        "run.py": "f97dac2efbe5ca00b352ebc78894fe8ff904596c660d05205883203fa10286b6",
+        "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+        "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+        "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+        "test_paired.py": "f6e8df04fa2bb2e5cfa18a5f1b4b2ea63e40575e310fa0eaa6accf1c3c501af6",
+        "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+        "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+        "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+        "workload.mjs": "90d1822c096551ddc803bde02e1ba4aa9330c28bf8940cc9f2679dfd55e5d2b2"
+      },
+      "image": {
+        "reference": "relayna-body-benchmark:cf4818de511a",
+        "loaded_reference": "relayna-body-benchmark:cf4818de511a",
+        "id": "sha256:17c748c425e5770404efd57499a1bca30455e60c08c79cac5d0b8088bd309e2d",
+        "architecture": "amd64",
+        "source_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+        "version": "unknown"
+      },
+      "nodes": [
+        {
+          "architecture": "amd64",
+          "bootID": "549ac8f3-3aa0-4dab-b85b-cd6af9a964eb",
+          "containerRuntimeVersion": "containerd://2.3.1",
+          "kernelVersion": "7.0.0-1018-aws",
+          "kubeProxyVersion": "",
+          "kubeletVersion": "v1.36.1",
+          "machineID": "621168fd780042dfb5a4c05349518ad8",
+          "operatingSystem": "linux",
+          "osImage": "Debian GNU/Linux 13 (trixie)",
+          "swap": {
+            "capacity": 3221221376
+          },
+          "systemUUID": "45116565-0e33-495d-8c46-f2fcb1e0e19a"
+        }
+      ],
+      "finished_at": "2026-12-14T12:36:45.817585+00:00"
+    },
+    {
+      "schema_version": 1,
+      "run_id": "172fdfc3a4be",
+      "status": "completed",
+      "stage": "finished",
+      "started_at": "2026-12-14T12:16:47.630206+00:00",
+      "body_mib": [
+        40
+      ],
+      "mode": "capacity",
+      "repetitions": 3,
+      "cluster": "relayna-body-bench-172fdfc3a4be",
+      "native_verified": true,
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "resources": {
+        "pods": 2,
+        "cpu_per_pod": 2,
+        "memory_mib_per_pod": 1024,
+        "body_budget_mib_per_pod": 512
+      },
+      "completed_sizes": [
+        40
+      ],
+      "errors": [],
+      "preflight": {
+        "schema_version": 1,
+        "ready": true,
+        "python": "3.12.3",
+        "host": {
+          "system": "Linux",
+          "architecture": "x86_64",
+          "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C"
+        },
+        "tools": {
+          "docker": "/usr/bin/docker",
+          "kind": "/usr/local/bin/kind",
+          "kubectl": "/usr/bin/kubectl"
+        },
+        "docker": {
+          "Architecture": "x86_64",
+          "NCPU": 4,
+          "MemTotal": 16759283712,
+          "KernelVersion": "7.0.0-1020-azure",
+          "ServerVersion": "28.0.4",
+          "OperatingSystem": "Ubuntu 24.04.5 LTS",
+          "CgroupVersion": "2"
+        },
+        "errors": [],
+        "architecture": "amd64"
+      },
+      "architecture": "amd64",
+      "harness_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+      "harness_dirty": false,
+      "harness_sha256": {
+        "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+        "benchmark.py": "e58af6c5d99ea9037596f8b4e65840d4cbbdad1b861798e4d3b908ba477dc16c",
+        "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+        "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+        "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+        "paired.py": "424ae49b6fe936de9e08774f6addd330ab785933a280f81509d27ece12e1a8b8",
+        "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+        "run.py": "f97dac2efbe5ca00b352ebc78894fe8ff904596c660d05205883203fa10286b6",
+        "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+        "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+        "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+        "test_paired.py": "f6e8df04fa2bb2e5cfa18a5f1b4b2ea63e40575e310fa0eaa6accf1c3c501af6",
+        "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+        "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+        "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+        "workload.mjs": "90d1822c096551ddc803bde02e1ba4aa9330c28bf8940cc9f2679dfd55e5d2b2"
+      },
+      "image": {
+        "reference": "relayna-body-benchmark:172fdfc3a4be",
+        "loaded_reference": "relayna-body-benchmark:172fdfc3a4be",
+        "id": "sha256:5fe160134184f80acb853ee205364aded5e42af1ca666b1c05cf2bae250dff1a",
+        "architecture": "amd64",
+        "source_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+        "version": "unknown"
+      },
+      "nodes": [
+        {
+          "architecture": "amd64",
+          "bootID": "728c5136-7390-438e-8467-b880f1564087",
+          "containerRuntimeVersion": "containerd://2.3.1",
+          "kernelVersion": "7.0.0-1020-azure",
+          "kubeProxyVersion": "",
+          "kubeletVersion": "v1.36.1",
+          "machineID": "21ddeac0038342609c93b95794ba70b1",
+          "operatingSystem": "linux",
+          "osImage": "Debian GNU/Linux 13 (trixie)",
+          "swap": {
+            "capacity": 3221221376
+          },
+          "systemUUID": "f3393c02-8586-4fd5-a208-a5232d1cb648"
+        }
+      ],
+      "finished_at": "2026-12-14T12:42:15.166957+00:00"
+    },
+    {
+      "schema_version": 1,
+      "run_id": "f33804faca20",
+      "status": "completed",
+      "stage": "finished",
+      "started_at": "2026-12-14T12:16:39.790013+00:00",
+      "body_mib": [
+        80
+      ],
+      "mode": "capacity",
+      "repetitions": 3,
+      "cluster": "relayna-body-bench-f33804faca20",
+      "native_verified": true,
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "resources": {
+        "pods": 2,
+        "cpu_per_pod": 2,
+        "memory_mib_per_pod": 1024,
+        "body_budget_mib_per_pod": 512
+      },
+      "completed_sizes": [
+        80
+      ],
+      "errors": [],
+      "preflight": {
+        "schema_version": 1,
+        "ready": true,
+        "python": "3.12.3",
+        "host": {
+          "system": "Linux",
+          "architecture": "x86_64",
+          "cpu_model": "AMD EPYC 9V45 96-Core Processor"
+        },
+        "tools": {
+          "docker": "/usr/bin/docker",
+          "kind": "/usr/local/bin/kind",
+          "kubectl": "/usr/bin/kubectl"
+        },
+        "docker": {
+          "Architecture": "x86_64",
+          "NCPU": 4,
+          "MemTotal": 16760320000,
+          "KernelVersion": "7.0.0-1020-azure",
+          "ServerVersion": "28.0.4",
+          "OperatingSystem": "Ubuntu 24.04.5 LTS",
+          "CgroupVersion": "2"
+        },
+        "errors": [],
+        "architecture": "amd64"
+      },
+      "architecture": "amd64",
+      "harness_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+      "harness_dirty": false,
+      "harness_sha256": {
+        "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+        "benchmark.py": "e58af6c5d99ea9037596f8b4e65840d4cbbdad1b861798e4d3b908ba477dc16c",
+        "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+        "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+        "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+        "paired.py": "424ae49b6fe936de9e08774f6addd330ab785933a280f81509d27ece12e1a8b8",
+        "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+        "run.py": "f97dac2efbe5ca00b352ebc78894fe8ff904596c660d05205883203fa10286b6",
+        "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+        "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+        "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+        "test_paired.py": "f6e8df04fa2bb2e5cfa18a5f1b4b2ea63e40575e310fa0eaa6accf1c3c501af6",
+        "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+        "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+        "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+        "workload.mjs": "90d1822c096551ddc803bde02e1ba4aa9330c28bf8940cc9f2679dfd55e5d2b2"
+      },
+      "image": {
+        "reference": "relayna-body-benchmark:f33804faca20",
+        "loaded_reference": "relayna-body-benchmark:f33804faca20",
+        "id": "sha256:4e4ce8c24f8e09a04b5fdfdd7e88084d6d19454d47673958a2c6e096eb4908fb",
+        "architecture": "amd64",
+        "source_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+        "version": "unknown"
+      },
+      "nodes": [
+        {
+          "architecture": "amd64",
+          "bootID": "c5bc3079-3587-4479-8b8a-8122d62aff17",
+          "containerRuntimeVersion": "containerd://2.3.1",
+          "kernelVersion": "7.0.0-1020-azure",
+          "kubeProxyVersion": "",
+          "kubeletVersion": "v1.36.1",
+          "machineID": "7a19a361c77d4e08a04587ce3eed1935",
+          "operatingSystem": "linux",
+          "osImage": "Debian GNU/Linux 13 (trixie)",
+          "swap": {
+            "capacity": 3221221376
+          },
+          "systemUUID": "e52c95da-8d29-4dc2-99c6-e2f88b96d1c7"
+        }
+      ],
+      "finished_at": "2026-12-14T12:51:06.440012+00:00"
+    },
+    {
+      "schema_version": 1,
+      "run_id": "87d1044c2557",
+      "status": "completed",
+      "stage": "finished",
+      "started_at": "2026-12-14T12:16:49.374874+00:00",
+      "body_mib": [
+        100
+      ],
+      "mode": "capacity",
+      "repetitions": 3,
+      "cluster": "relayna-body-bench-87d1044c2557",
+      "native_verified": true,
+      "client_deadline_ms": 180000,
+      "condition_timeout_seconds": 300,
+      "trial_timeout_seconds": 600,
+      "resources": {
+        "pods": 2,
+        "cpu_per_pod": 2,
+        "memory_mib_per_pod": 1024,
+        "body_budget_mib_per_pod": 512
+      },
+      "completed_sizes": [
+        100
+      ],
+      "errors": [],
+      "preflight": {
+        "schema_version": 1,
+        "ready": true,
+        "python": "3.12.3",
+        "host": {
+          "system": "Linux",
+          "architecture": "x86_64",
+          "cpu_model": "Intel(R) Xeon(R) 6975P-C"
+        },
+        "tools": {
+          "docker": "/usr/bin/docker",
+          "kind": "/usr/local/bin/kind",
+          "kubectl": "/usr/bin/kubectl"
+        },
+        "docker": {
+          "Architecture": "x86_64",
+          "NCPU": 4,
+          "MemTotal": 16464261120,
+          "KernelVersion": "7.0.0-1018-aws",
+          "ServerVersion": "28.0.4",
+          "OperatingSystem": "Ubuntu 24.04.5 LTS",
+          "CgroupVersion": "2"
+        },
+        "errors": [],
+        "architecture": "amd64"
+      },
+      "architecture": "amd64",
+      "harness_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+      "harness_dirty": false,
+      "harness_sha256": {
+        "analysis_benchmark.py": "d933758b57e21eb2306da7e5db70f63f74bdf6de4fb42ffe11a002c626645b91",
+        "benchmark.py": "e58af6c5d99ea9037596f8b4e65840d4cbbdad1b861798e4d3b908ba477dc16c",
+        "capacity_report.py": "7349bcb4959648ad743b167472570d6ec47d3a5540ae6f0f72b8eccb100113fb",
+        "capacity_sweep.py": "85e2cf1a5565c25f881e109a52c727f3eb9d1f9e876bfde16bfe65ad4c6d14ab",
+        "html_report.py": "49f53b81a8ebb44cdb32bb71f71e9ea5509532aadbd4fc5aca83eeea07272276",
+        "paired.py": "424ae49b6fe936de9e08774f6addd330ab785933a280f81509d27ece12e1a8b8",
+        "plot.py": "f2fe631c87919878c647cd063df519ce8de90e2e18069f25d5766863f7939cb3",
+        "run.py": "f97dac2efbe5ca00b352ebc78894fe8ff904596c660d05205883203fa10286b6",
+        "summarize.py": "e1a151ee55ab8de246cc5842d5f0fef6c08495611a658083103f377eab3faea8",
+        "summarize_probes.py": "ab6ed60e0d8d3df631556604f176b3dd6a3e8a3543b57d4d124d2b95d3dd5dea",
+        "test_benchmark.py": "3df4226ad8ef6c4f8908e7d4ce067eabddb2ec42ab473e8785f5cb5020ae752a",
+        "test_paired.py": "f6e8df04fa2bb2e5cfa18a5f1b4b2ea63e40575e310fa0eaa6accf1c3c501af6",
+        "mixed_workload.mjs": "370c33e23edad8d3259e45ce54d3b43d60254304863bb2654d4ec9b8396f1584",
+        "mixed_workload.test.mjs": "f6d1b3917266d45a93d11d1246ba939a75e2cebdf3cb34b70b75d105e89f0ab4",
+        "mock.mjs": "564c25aa58de00b2436cf3a16bde0ad8ea459c59a17eb634e571d332aee3aa13",
+        "workload.mjs": "90d1822c096551ddc803bde02e1ba4aa9330c28bf8940cc9f2679dfd55e5d2b2"
+      },
+      "image": {
+        "reference": "relayna-body-benchmark:87d1044c2557",
+        "loaded_reference": "relayna-body-benchmark:87d1044c2557",
+        "id": "sha256:039495e0ea6c10db2e5e81c20dbe42fbc8c55430552bcbbe513db2a1d48174fe",
+        "architecture": "amd64",
+        "source_commit": "3b44f3742a179028f39d807e0b79aadca064474d",
+        "version": "unknown"
+      },
+      "nodes": [
+        {
+          "architecture": "amd64",
+          "bootID": "e968b3d3-bc75-4718-85a4-21302bbe9f58",
+          "containerRuntimeVersion": "containerd://2.3.1",
+          "kernelVersion": "7.0.0-1018-aws",
+          "kubeProxyVersion": "",
+          "kubeletVersion": "v1.36.1",
+          "machineID": "ae0bb329a75842e8964eda7518b1ff9d",
+          "operatingSystem": "linux",
+          "osImage": "Debian GNU/Linux 13 (trixie)",
+          "swap": {
+            "capacity": 3221221376
+          },
+          "systemUUID": "a1e5c4af-ea84-4ea3-87d6-803e006a56ac"
+        }
+      ],
+      "finished_at": "2026-12-14T12:50:52.247846+00:00"
+    }
+  ],
+  "method": "Reanalyze original trials with the benchmark harness. Verify source hashes, caps, native architecture, body integrity, request reconciliation and fresh pods. Require at least three stable trials and an OOM in every trial of the repeated adjacent setting for a resource edge, with no lower-slot resource failure at the same cohort. Otherwise report a tested lower bound.",
+  "archive": {
+    "filename": "gateway-1.9.1-resource-evidence.tar.gz",
+    "files": 2597,
+    "redacted_database_authorities": 984
+  },
+  "supplemental_runs": []
+}
