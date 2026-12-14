@@ -138,7 +138,7 @@ npm run build:admin-ui
 npm test
 npm run typecheck:admin-ui
 npm run test:react:coverage
-bash .codex/skills/code-change-verification/scripts/run.sh
+make verify
 make docs-check
 make metadata-check
 ```

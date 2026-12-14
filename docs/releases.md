@@ -380,7 +380,7 @@ runtime image scans, Gitleaks, and Semgrep.
    npm test
    npm run typecheck:admin-ui
    npm run test:react:coverage
-   bash .codex/skills/code-change-verification/scripts/run.sh
+   make verify
    cargo build --workspace --all-features --locked
    make metadata-check docs-check
    ```

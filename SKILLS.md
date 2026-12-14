@@ -155,7 +155,7 @@ npm run build:admin-ui
 npm test
 ```
 
-Run the full `$code-change-verification` stack when the change also touches
+Run `make verify` when the change also touches
 Rust runtime code, tests, packaging, build/test behavior, or anything required
 by `AGENTS.md`.
 
