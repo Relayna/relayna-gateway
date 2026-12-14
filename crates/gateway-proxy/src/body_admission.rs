@@ -127,6 +127,11 @@ impl BodyWaitQueue {
     }
 
     pub(crate) fn try_slot(&self, expected: Option<usize>) -> Option<UploadSlot> {
+        // At saturation, avoid acquiring and immediately returning a class
+        // permit. The semaphore acquisitions below still decide ownership.
+        if self.slots.available_permits() == 0 {
+            return None;
+        }
         let large = match self.large_slots(expected) {
             Some(slots) => Some(slots.clone().try_acquire_owned().ok()?),
             None => None,
@@ -439,8 +444,17 @@ impl BodyAdmissionLease {
     /// before growing the buffer. Unknown lengths use shared (large) capacity.
     /// Growth is fail-fast; partial bodies never wait while holding memory.
     pub fn prepare_buffer(&mut self, length: usize, capacity: usize) -> GatewayResult<()> {
+        // Both pre-allocation and post-allocation checks run for each chunk.
+        // Fixed-count admission charges actual bytes separately in try_reserve.
+        if self.state.size_policy.is_none() {
+            return Ok(());
+        }
         let capacity = self.allocation_capacity.max(capacity);
         let extent = length.max(self.expected_length.unwrap_or(0));
+        if self.working_bytes != 0 && extent == self.extent && capacity == self.allocation_capacity
+        {
+            return Ok(());
+        }
         let large = self.expected_length.is_none() || extent > SMALL_BODY_MAX_BYTES;
         self.update_working(extent, capacity, large, self.processing)?;
         self.allocation_capacity = capacity;
@@ -451,8 +465,10 @@ impl BodyAdmissionLease {
     /// Upgrade before analysis, transformations or JSON materialization. Never
     /// wait holding a partial/full body when workspace is unavailable.
     pub fn begin_processing(&mut self) -> GatewayResult<()> {
-        self.update_working(self.extent, self.allocation_capacity, self.large, true)?;
-        self.processing = true;
+        if !self.processing {
+            self.update_working(self.extent, self.allocation_capacity, self.large, true)?;
+            self.processing = true;
+        }
         Ok(())
     }
 
@@ -668,6 +684,9 @@ impl Drop for BodyAdmissionLease {
         }
         self.state.active_requests.fetch_sub(1, Ordering::Relaxed);
         gateway_telemetry::buffered_request_finished();
+        // Wake queued uploads once the accounting is clear, before competing
+        // for the runtime histogram lock.
+        drop(self.slot.take());
         gateway_telemetry::runtime::record_body_retention(self.admitted_at.elapsed());
     }
 }
@@ -1178,6 +1197,34 @@ mod tests {
         drop(lease);
         assert_eq!(controller.active_requests(), 0);
         assert!(controller.try_acquire().is_ok());
+    }
+
+    #[test]
+    fn repeated_buffer_checks_preserve_actual_byte_and_workspace_limits() {
+        for policy in [None, elastic(4, 32).size_policy()] {
+            let controller = BodyAdmissionController::with_size_policy(2, 4096, policy).unwrap();
+            let mut lease = controller.try_acquire_sized(Some(4096)).unwrap();
+            let initial_charge = lease.working_bytes;
+            for end in (128..=4096).step_by(128) {
+                lease.prepare_buffer(end, 4096).unwrap();
+                lease.try_reserve(128).unwrap();
+                lease.prepare_buffer(end, 4096).unwrap();
+                assert_eq!(lease.working_bytes, initial_charge);
+                assert_eq!(controller.active_bytes(), end);
+            }
+            assert_eq!(lease.try_reserve(1), Err(GatewayError::GatewayOverloaded));
+            lease.begin_processing().unwrap();
+            lease.begin_processing().unwrap();
+            if policy.is_some() {
+                assert_eq!(lease.working_bytes, initial_charge + 2 * 4096);
+                lease.prepare_buffer(4096, 8192).unwrap();
+                assert_eq!(lease.working_bytes, initial_charge + 3 * 4096);
+            }
+            drop(lease);
+            assert_eq!(controller.active_bytes(), 0);
+            assert_eq!(controller.active_requests(), 0);
+            assert_eq!(controller.state.working.lock().unwrap().bytes, 0);
+        }
     }
 
     #[test]
