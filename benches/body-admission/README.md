@@ -430,3 +430,46 @@ other heavy work. `--prepare-only` builds the probe and records `measure_command
 in `provenance.json` so measurement can be deferred until the host is idle.
 This probe excludes network I/O, authentication, policy storage, guardrail
 execution and admission contention; use the two-pod harness for system results.
+
+## Compare latency and memory at equal completed work
+
+Use the paired diagnostic to evaluate a candidate against an immutable release
+on one native runner. The example uses the published amd64 v1.9.0 image.
+Select the same architecture as the baseline. The GitHub Actions workflow
+offers the same test in `paired` mode with six pairs. Choose one body size
+of 5, 10, 20 or 40 MiB. Larger sizes exceed the intended headroom at eight
+simultaneous uploads.
+
+```sh
+scripts/bench-body-admission --json run --build --body-mib 5 --repetitions 6 \
+  --paired-baseline ghcr.io/relayna/relayna-gateway@sha256:e4e144b40353f494a213c47e4ba0d8dfd37c58cdf88e76866b766cae1e9de0b8 \
+  --output target/body-paired
+```
+
+The harness seeds the service separately. It runs unguarded uploads of
+128 KiB and the selected size, then uses a separate key with mandatory
+`pii-redact` on a 1 MiB synthetic string without sensitive data. It checks
+the pre-call event count including warmups. This exercises the no-match
+path while preserving the expected payload digest.
+The harness alternates baseline-first and candidate-first
+pairs, replacing both Gateway pods for each arm. Use at least three pairs
+and an even number to balance order. Each pod has two CPUs, 1 GiB of memory,
+eight slots and a 512 MiB serialized-body budget. Each arm warms one request
+per pod and then runs 16 sequential bursts of eight concurrent requests
+per pod. Both pods finish each burst before the next begins. The mock has
+zero artificial delay. Each trial must complete all 256 uploads with HTTP
+200, matching byte counts, hashes and upstream credentials. Any denial,
+transport failure, pod restart, missing peak or mismatched work invalidates
+the comparison. The separate capacity search remains the release gate.
+
+Use `run.json` for provenance, per-trial JSON for request timings and
+`paired.json` for checkpoints and medians. Confirm that the run completed
+before interpreting results. Negative percentage changes indicate lower
+values. Compare the medians of trial p95 latency, elapsed time and the
+larger of the two per-pod memory peaks. Check individual pairs for noise.
+Upload timing ends when Node finishes handing bytes to the operating
+system. TTFB and total latency also include Gateway, upstream and network
+time. Kernel VmHWM and cgroup memory.peak cover startup, warmup and all
+bursts. Post-trial memory.stat counters describe memory remaining after
+the run and cannot identify which allocation caused the peak. This mode
+does not produce capacity HTML or estimate overload tolerance.

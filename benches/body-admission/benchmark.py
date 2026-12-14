@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -17,6 +18,7 @@ import uuid
 
 import capacity_sweep
 import capacity_report
+import paired
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -105,8 +107,11 @@ def run(args):
              "trial_timeout_seconds": capacity_sweep.TRIAL_TIMEOUT_SECONDS,
             "resources": {"pods": 2, "cpu_per_pod": 2, "memory_mib_per_pod": 1024, "body_budget_mib_per_pod": 512},
             "completed_sizes": [], "errors": []}
+    if args.paired_baseline:
+        meta["mode"] = "paired"
     capacity_report.write_json(output / "run.json", meta)
-    capacity_report.generate(output)
+    if not args.paired_baseline:
+        capacity_report.generate(output)
     attempted_cluster = False
     exit_code = 0
     handlers = {}
@@ -159,6 +164,15 @@ def run(args):
         meta["image"] = {"reference": reference, "loaded_reference": image, "id": inspected["Id"], "architecture": arch,
                          "source_commit": labels.get("org.opencontainers.image.revision", "unknown"),
                          "version": labels.get("org.opencontainers.image.version", "unknown")}
+        if args.paired_baseline:
+            call(["docker", "pull", "--platform", f"linux/{arch}", args.paired_baseline])
+            baseline = inspect_image(args.paired_baseline)
+            if baseline["Os"] != "linux" or architecture(baseline["Architecture"]) != arch:
+                raise RuntimeError("baseline architecture does not match native runner")
+            baseline_tag = f"relayna-body-baseline:{run_id}"
+            call(["docker", "tag", baseline["Id"], baseline_tag])
+            meta["baseline"] = {"reference": args.paired_baseline, "id": baseline["Id"],
+                                "loaded_reference": baseline_tag, "architecture": arch}
         for dependency in [NODE_IMAGE, *DEPENDENCIES]:
             call(["docker", "pull", "--platform", f"linux/{arch}", dependency])
         with tempfile.TemporaryDirectory(prefix="relayna-body-bench-") as temporary:
@@ -176,7 +190,14 @@ def run(args):
             call(["docker", "exec", f"{cluster}-control-plane", "sh", "-c",
                   "test -r /sys/fs/cgroup/memory.peak && test -r /sys/fs/cgroup/cpu.stat"])
             meta["native_verified"] = True
-            for size in args.body_mib:
+            sweep_sizes = args.body_mib
+            if args.paired_baseline:
+                sweep_sizes = []
+                call(["kind", "load", "docker-image", baseline_tag, "--name", cluster])
+                persist("paired latency and memory")
+                paired.measure(kubeconfig, output, image, baseline_tag, args.body_mib[0], args.repetitions)
+                meta["completed_sizes"].extend(args.body_mib)
+            for size in sweep_sizes:
                 persist(f"measure {size} MiB")
                 command = ["--kubeconfig", str(kubeconfig), "--image", image,
                            "--source-commit", meta["image"]["source_commit"], "--body-mib", str(size),
@@ -217,9 +238,10 @@ def run(args):
             meta["stage"] = "finished"
             meta["finished_at"] = now()
             capacity_report.write_json(output / "run.json", meta)
-            capacity_report.generate(output)
+            if not args.paired_baseline:
+                capacity_report.generate(output)
     return exit_code, {"schema_version": 1, "status": meta["status"], "output": str(output),
-                       "report": str(output / "report.html"), "architecture": meta.get("architecture"), "errors": meta["errors"]}
+                       "report": str(output / ("paired.json" if args.paired_baseline else "report.html")), "architecture": meta.get("architecture"), "errors": meta["errors"]}
 
 
 def parser():
@@ -234,6 +256,7 @@ def parser():
     execute.add_argument("--output", type=Path, required=True, help="new artifact directory; existing directories are never overwritten")
     execute.add_argument("--body-mib", nargs="+", type=int, choices=capacity_sweep.GRIDS, default=list(capacity_sweep.GRIDS))
     execute.add_argument("--slots", nargs="+", type=int, help="fixed slot sweep; omit for adaptive boundary discovery")
+    execute.add_argument("--paired-baseline", help="immutable baseline image for equal-work burst comparisons")
     execute.add_argument("--repetitions", type=int, default=3)
     execute.add_argument("--max-search-slots", type=int, default=4096)
     report = commands.add_parser("report", help="regenerate HTML/JSON/CSV from complete or partial local checkpoints; no Docker needed")
@@ -249,7 +272,12 @@ def main(argv=None):
         cli.error("repetitions/slots must be positive and slots cannot exceed the search bound")
     if args.command == "run":
         args.body_mib = list(dict.fromkeys(args.body_mib))
-        if args.slots:
+        if args.paired_baseline is not None:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}", args.paired_baseline):
+                cli.error("paired baseline must be pinned by sha256 digest")
+            if args.slots or len(args.body_mib) != 1 or args.body_mib[0] > 40 or args.repetitions < 3:
+                cli.error("paired comparison requires one size up to 40 MiB, no --slots and at least three pairs")
+        elif args.slots:
             args.slots = sorted(set(args.slots))
         elif args.max_search_slots < max(max(capacity_sweep.GRIDS[size]) for size in args.body_mib):
             cli.error("search bound must cover the initial grid; use --slots for a smaller fixed sweep")

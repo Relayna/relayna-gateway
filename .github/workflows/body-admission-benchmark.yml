@@ -11,9 +11,9 @@ on:
         default: amd64
         required: true
       mode:
-        description: Pilot, adaptive search, fixed-slot latency, or same-runner comparison
+        description: Pilot, adaptive search, fixed-slot latency, overload comparison, or paired bursts
         type: choice
-        options: [pilot, full, latency, comparison]
+        options: [pilot, full, latency, comparison, paired]
         default: pilot
         required: true
       body_mib:
@@ -27,7 +27,7 @@ on:
         type: string
         required: false
       baseline_image:
-        description: Immutable baseline image digest required for comparison mode
+        description: Immutable baseline image digest for comparison or paired mode
         type: string
         required: false
 
@@ -72,7 +72,9 @@ jobs:
           if [ "$BENCH_SIZE" != all ]; then
             args+=(--body-mib "$BENCH_SIZE")
           fi
-          if [ "$BENCH_MODE" = pilot ]; then
+          if [ "$BENCH_MODE" = paired ]; then
+            args+=(--paired-baseline "$BENCH_BASELINE_IMAGE" --repetitions 6)
+          elif [ "$BENCH_MODE" = pilot ]; then
             args+=(--slots 1 4 --repetitions 1)
           elif [ "$BENCH_MODE" = latency ] || [ "$BENCH_MODE" = comparison ]; then
             args+=(--slots 8 --repetitions 3)
@@ -93,6 +95,7 @@ jobs:
       - name: Recover partial report and clean up owned cluster
         if: always()
         env:
+          BENCH_MODE: ${{ inputs.mode }}
           BENCH_SIZE: ${{ inputs.body_mib }}
         run: |
           python3 - <<'PY_REPORT'
@@ -108,7 +111,9 @@ jobs:
           PY_REPORT
           for root in target/body-capacity target/body-baseline-latency; do
             if [ ! -f "$root/run.json" ]; then continue; fi
-            scripts/bench-body-admission --json report "$root"
+            if [ "$BENCH_MODE" != paired ]; then
+              scripts/bench-body-admission --json report "$root"
+            fi
             export BENCH_CLEANUP_ROOT="$root"
             python3 - <<'PY'
           import json, os, re, subprocess, tempfile
