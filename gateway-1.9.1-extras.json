@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "comparison",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/49274775206",
+    "folder": "comparison-1.9.1",
+    "note": "Gateway v1.9.1 on the same native runner with 5 MiB JSON, eight slots and three trials."
+  },
+  {
+    "kind": "comparison",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/49274775206",
+    "folder": "comparison-1.9.0",
+    "note": "Gateway v1.9.0 on the same native runner with 5 MiB JSON, eight slots and three trials."
+  },
+  {
+    "kind": "latency",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/49274775303",
+    "folder": "paired",
+    "note": "Six alternating pairs per request profile against the v1.9.0 release, with no artificial upstream delay."
+  }
+]
