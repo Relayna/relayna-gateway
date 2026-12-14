@@ -22,8 +22,17 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ### Release validation
 
-- See the [v1.9.1 benchmark results](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.1/)
-  for capacity measurements and a separate comparison with v1.9.0.
+- The [v1.9.1 benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.9.1/)
+  covered 246 native amd64 trials with 5, 10, 20, 40, 80 and 100 MiB JSON.
+  All six sizes met the resource stability requirement. Five of 18
+  confirmations lost some HTTP denial responses under overload. Every
+  admitted request completed and passed body verification.
+- In a separate comparison with v1.9.0 across 9,216 verified uploads,
+  median trial p95 fell 37.5% for 1 MiB PII scans without matches.
+  Peak container memory fell 8.0% for unguarded 5 MiB requests.
+  At 128 KiB, median p99 rose 3.2%. The delayed-upstream comparison had a
+  24.8 ms increase in worst p95 and a 1.04 MiB increase in peak container
+  memory. Use the results for your workload when sizing replicas.
 
 ## 1.9.0 - 2026-12-13
 
