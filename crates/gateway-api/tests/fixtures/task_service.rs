@@ -32,6 +32,24 @@ struct MockSdk {
     finish_stream: Semaphore,
 }
 
+fn capabilities() -> Value {
+    json!({
+        "topology_kind":"spooltail",
+        "feature_flags":["relayna.interactions.v1"],
+        "interaction":{
+            "version":"1.0","title":"Translation","description":"Translate text",
+            "input_schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},
+            "actions":[{"name":"change_language","title":"Change language",
+                "input_schema":{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}}]
+        }
+    })
+}
+
+fn interaction() -> Value {
+    json!({"interaction_id":"i-1","action":"change_language",
+        "expected_revision":0,"input":{"language":"es"}})
+}
+
 fn status_event(event_id: &str, status: &str) -> Value {
     let mut event = json!({
         "task_id": TASK_ID,
@@ -62,6 +80,9 @@ async fn sdk(
         )
     );
     for header in [
+        "api-key",
+        "x-access-token",
+        "cookie",
         "x-litellm-key",
         "x-relayna-worker-token",
         "x-relayna-task-id",
@@ -102,8 +123,39 @@ async fn sdk(
             assert!(state.submitted.load(Ordering::SeqCst));
             Json(json!({"task_id":TASK_ID,"event":completed})).into_response()
         }
-        (Method::GET, "/relayna/capabilities") => {
-            Json(json!({"topology_kind":"spooltail"})).into_response()
+        (Method::GET, "/relayna/capabilities") => Json(capabilities()).into_response(),
+        (Method::POST, path) if path.ends_with("/interactions") => {
+            let service = headers["x-relayna-service"].to_str().unwrap();
+            let task_id = path
+                .strip_prefix("/tasks/")
+                .unwrap()
+                .strip_suffix("/interactions")
+                .unwrap();
+            assert!(task_id == "local" || task_id == format!("{service}~local"));
+            assert_eq!(headers["accept-encoding"], "identity");
+            assert!(Uuid::parse_str(headers["x-relayna-key-id"].to_str().unwrap()).is_ok());
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            if request["action"] == "unknown_action" {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({"detail":"unknown action"})),
+                )
+                    .into_response();
+            }
+            if request != interaction() {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({"detail":"interaction conflict"})),
+                )
+                    .into_response();
+            }
+            (
+                StatusCode::ACCEPTED,
+                Json(json!({
+                    "task_id":task_id,"interaction_id":"i-1","status":"received","offset":17
+                })),
+            )
+                .into_response()
         }
         (Method::POST, "/tasks/core.task-1/cancel") => {
             assert!(body.is_empty());
@@ -231,10 +283,13 @@ pub(super) async fn check_contract(
                     "access": {"relayna_tasks": true},
                     "credential": SERVICE_CREDENTIAL,
                     "allowed_methods": ["GET", "POST"],
+                    "max_body_bytes": 1024,
                     "cost_mode": "none",
                     "endpoint_pricing_rules": [
                         {"method":"POST","path_template":"/tasks","cost_mode":"fixed",
-                         "estimated_cost_usd":0.01}
+                         "estimated_cost_usd":0.01},
+                        {"method":"POST","path_template":"/tasks/{task_id}/interactions",
+                         "cost_mode":"fixed","estimated_cost_usd":0.02}
                     ],
                 }))
                 .unwrap(),
@@ -272,6 +327,7 @@ pub(super) async fn check_contract(
         (Method::GET, "/events/core.task-1"),
         (Method::GET, "/relayna/capabilities"),
         (Method::POST, "/tasks/core.task-1/cancel"),
+        (Method::POST, "/tasks/local/interactions"),
         (Method::GET, "/tasks/core.task-1/usage"),
     ] {
         for (credential, expected) in [
@@ -287,6 +343,7 @@ pub(super) async fn check_contract(
         (&no_stream, "/events/core.task-1", StatusCode::FORBIDDEN),
         (&key, "/docs", StatusCode::NOT_FOUND),
         (&key, "/status/core.task-1%2Fevents", StatusCode::NOT_FOUND),
+        (&key, "/tasks/local/interactions", StatusCode::NOT_FOUND),
     ] {
         let response = send(Method::GET, path, Some(&credential.raw_key))
             .send()
@@ -295,6 +352,16 @@ pub(super) async fn check_contract(
         assert_eq!(response.status(), expected, "{path}");
     }
     assert_eq!(state.requests.load(Ordering::SeqCst), 0);
+    check_interactions(
+        client,
+        proxy_url,
+        &service,
+        &other_task_service,
+        &no_stream,
+        &no_service,
+        &state,
+    )
+    .await;
 
     let mut envelope = json!({"task_id":TASK_ID,"payload":{"value":21},
         "service":SDK_SERVICE,"correlation_id":"example-correlation","spec_version":"1.0"});
@@ -372,11 +439,7 @@ pub(super) async fn check_contract(
 
     let mut read_requests = Vec::new();
     for (path, expected_status, expected_body) in [
-        (
-            "/relayna/capabilities",
-            StatusCode::OK,
-            json!({"topology_kind":"spooltail"}),
-        ),
+        ("/relayna/capabilities", StatusCode::OK, capabilities()),
         (
             "/status/core.task-1",
             StatusCode::OK,
@@ -537,6 +600,151 @@ pub(super) async fn check_contract(
         .unwrap()
         .get("relayna_tasks")
         .is_none());
+}
+
+async fn check_interactions(
+    client: &reqwest::Client,
+    proxy: &str,
+    service: &str,
+    other_service: &str,
+    key: &VirtualKeyMaterial,
+    ungranted: &VirtualKeyMaterial,
+    state: &MockSdk,
+) {
+    let task = format!("{service}~local");
+    let global = format!("{proxy}/v1/tasks/{task}");
+    let registered = format!("{proxy}/services/{service}/tasks");
+    let post = |base: &str| client.post(format!("{base}/interactions"));
+    let send = |base: &str| post(base).bearer_auth(&key.raw_key);
+    let mut oversized = interaction();
+    oversized["input"]["language"] = json!("x".repeat(1024));
+    for (request, expected) in [
+        (post(&global).json(&interaction()), StatusCode::UNAUTHORIZED),
+        (
+            post(&global)
+                .bearer_auth(&ungranted.raw_key)
+                .json(&interaction()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            send(&format!("{proxy}/v1/tasks/{other_service}~local")).json(&interaction()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            send(&global).header("content-type", "application/json"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            send(&global).body(interaction().to_string()),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            send(&global).json(&json!({"action":"pause"})),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            send(&format!("{registered}/local")).json(&json!({
+                "interaction_id":"i-1","action":"approve","input":{"approved":true}
+            })),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            send(&global).json(&oversized),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ] {
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::UNPROCESSABLE_ENTITY {
+            assert_eq!(
+                response.json::<Value>().await.unwrap()["error"]["code"],
+                "invalid_task_interaction"
+            );
+        }
+    }
+    assert_eq!(state.requests.load(Ordering::SeqCst), 0);
+
+    // Both aliases pass the exact ID and body to the same SDK, even on retries.
+    for (base, id) in [
+        (format!("{registered}/local"), "local"),
+        (global.clone(), task.as_str()),
+        (format!("{registered}/{task}"), task.as_str()),
+    ] {
+        let response = send(&base)
+            .header("accept-encoding", "gzip")
+            .header("api-key", "untrusted")
+            .header("cookie", "untrusted")
+            .header("x-access-token", "untrusted")
+            .header("x-relayna-worker-token", "untrusted")
+            .header("x-relayna-task-service", other_service)
+            .header("x-relayna-service", other_service)
+            .header("x-relayna-key-id", "untrusted")
+            .header("x-relayna-project-id", "untrusted-project")
+            .header("x-relayna-task-id", "untrusted")
+            .header("x-relayna-run-id", "untrusted")
+            .json(&interaction())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"task_id":id,"interaction_id":"i-1","status":"received","offset":17})
+        );
+    }
+    let mut changed = interaction();
+    changed["input"]["language"] = json!("th");
+    let conflict = send(&global).json(&changed).send().await.unwrap();
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        conflict.json::<Value>().await.unwrap()["detail"],
+        "interaction conflict"
+    );
+    changed["action"] = json!("unknown_action");
+    let invalid = send(&global).json(&changed).send().await.unwrap();
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        invalid.json::<Value>().await.unwrap()["detail"],
+        "unknown action"
+    );
+
+    for (base, id, count) in [
+        (global, task.as_str(), 2),
+        (format!("{registered}/local"), "local", 1),
+    ] {
+        let usage = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let response = client
+                    .get(format!("{base}/usage"))
+                    .bearer_auth(&key.raw_key)
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let usage = response.json::<TaskUsage>().await.unwrap();
+                if usage.request_count >= count {
+                    break usage;
+                }
+                time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("interaction receipts in the task ledger");
+        assert_eq!(usage.request_count, count);
+        assert_eq!(usage.service, service);
+        assert_eq!(usage.task_id, id);
+        for event in usage.observations {
+            assert_eq!(event.status_code, 202);
+            assert_eq!(event.http_method.as_deref(), Some("POST"));
+            assert_eq!(
+                event.endpoint_path,
+                Some(format!("/tasks/{id}/interactions"))
+            );
+            assert_eq!(event.estimated_cost_usd, Some(0.02));
+            assert_eq!(event.run_id, None);
+            assert_eq!(event.total_tokens, None);
+        }
+    }
 }
 
 async fn check_scoped_usage(

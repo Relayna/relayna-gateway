@@ -1858,6 +1858,17 @@ where
         }
 
         let mut raw_body = rewriter.take_buffer();
+        if let Some(TaskOperation::Interact { target, .. }) = &mut ctx.task_operation {
+            match task_api::InteractionTarget::parse(&raw_body) {
+                Ok(parsed) => *target = Some(parsed),
+                Err(error) => {
+                    drop(raw_body);
+                    ctx.guardrail_error = Some(error.clone());
+                    respond_error(session, error, ctx).await?;
+                    return Err(PingoraError::new(ErrorType::InternalError));
+                }
+            }
+        }
         if let Some(task) = ctx
             .global_task
             .as_ref()
@@ -2305,6 +2316,7 @@ where
                         &matched,
                         ctx.task_operation.as_ref(),
                         body_empty,
+                        ctx.request_content_type.as_deref(),
                     )
                 } else {
                     Ok(())
@@ -2730,8 +2742,11 @@ where
         let upstream = self
             .upstream_for(ctx)
             .ok_or_else(|| PingoraError::new(ErrorType::InternalError))?;
-        if (ctx.socket && ctx.direct_litellm_passthrough) || ctx.provider_managed_service {
-            // Strip LiteLLM's alternate socket credential before injecting any
+        if (ctx.socket && ctx.direct_litellm_passthrough)
+            || ctx.provider_managed_service
+            || ctx.access.is_task_service()
+        {
+            // Strip alternate client credentials before injecting any
             // configured header (which may itself be named api-key).
             upstream_request.remove_header("api-key");
         }
@@ -2762,13 +2777,14 @@ where
         // Cost metadata must remain readable even when a caller requests gzip
         // or Brotli. Selectors can still switch the final price mode after these
         // upstream headers are prepared, so include possible passthrough rules.
-        if matches!(
-            ctx.task_operation,
-            Some(TaskOperation::Submit | TaskOperation::Cancel(_))
-        ) || ctx
-            .resolved_service_cost
+        if ctx
+            .task_operation
             .as_ref()
-            .is_some_and(|cost| cost.cost_mode == ServiceCostMode::Passthrough)
+            .is_some_and(TaskOperation::expects_receipt)
+            || ctx
+                .resolved_service_cost
+                .as_ref()
+                .is_some_and(|cost| cost.cost_mode == ServiceCostMode::Passthrough)
             || ctx
                 .service_pricing_rules
                 .iter()
@@ -2893,6 +2909,7 @@ where
 
         if ctx.access.is_task_service() {
             for name in [
+                "x-access-token",
                 "x-relayna-task-id",
                 "x-relayna-run-id",
                 "x-relayna-project-id",
@@ -4018,6 +4035,17 @@ where
             if let Some(lease) = ctx.request_body_lease.as_mut() {
                 lease.begin_processing()?;
             }
+            if let Some(TaskOperation::Interact { target, .. }) = &ctx.task_operation {
+                // The service grant can change during upload. Never let a rewrite
+                // redirect an answer or approval to a different decision.
+                require_service_grant(&policy, &matched)?;
+                if ctx.pre_guardrail_plan.is_some()
+                    && target.as_ref()
+                        != Some(&task_api::InteractionTarget::parse(&analyzed.bytes)?)
+                {
+                    return Err(GatewayError::InvalidTaskInteraction);
+                }
+            }
             check_complete_request_policy(&policy, &matched, &analyzed, &features)?;
             if ctx.budget_reserved {
                 ctx.policy = Some(policy);
@@ -4485,10 +4513,20 @@ fn apply_registered_service_identity(
 enum TaskOperation {
     Submit,
     Cancel(String),
+    Interact {
+        task_id: String,
+        target: Option<task_api::InteractionTarget>,
+    },
     Usage(String),
     Read,
     Events,
     Output(String, task_api::Output),
+}
+
+impl TaskOperation {
+    fn expects_receipt(&self) -> bool {
+        matches!(self, Self::Submit | Self::Cancel(_) | Self::Interact { .. })
+    }
 }
 
 fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
@@ -4503,6 +4541,10 @@ fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
         if valid_task_id(task_id) {
             return match (method.as_str(), suffix) {
                 ("POST", "cancel") => Some(TaskOperation::Cancel(task_id.to_owned())),
+                ("POST", "interactions") => Some(TaskOperation::Interact {
+                    task_id: task_id.to_owned(),
+                    target: None,
+                }),
                 ("GET", "usage") => Some(TaskOperation::Usage(task_id.to_owned())),
                 ("GET", "result") => Some(TaskOperation::Output(
                     task_id.to_owned(),
@@ -4551,10 +4593,16 @@ fn authorize_task_service(
     matched: &RouteMatch,
     operation: Option<&TaskOperation>,
     body_empty: bool,
+    content_type: Option<&str>,
 ) -> GatewayResult<()> {
     require_service_grant(policy, matched)?;
     match operation {
         Some(TaskOperation::Events) if !policy.allow_streaming => Err(GatewayError::PolicyDenied),
+        Some(TaskOperation::Interact { .. })
+            if body_empty || !content_type.is_some_and(is_json_content_type) =>
+        {
+            Err(GatewayError::InvalidTaskInteraction)
+        }
         Some(TaskOperation::Cancel(_) | TaskOperation::Usage(_) | TaskOperation::Output(..))
             if !body_empty =>
         {
@@ -4567,13 +4615,19 @@ fn authorize_task_service(
 
 fn accepted_task_id(ctx: &PingoraContext, status_code: u16) -> Option<String> {
     let operation = ctx.task_operation.as_ref()?;
-    if !matches!(operation, TaskOperation::Submit | TaskOperation::Cancel(_))
+    if !operation.expects_receipt()
         || status_code != 202
         || ctx.traffic.diagnostics.upstream_status != Some(202)
         || ctx.response_body_prefix.len() > 1024
         || ctx.response_body_prefix.len() != ctx.response_bytes_seen
     {
         return None;
+    }
+    if let TaskOperation::Interact { task_id, target } = operation {
+        return target
+            .as_ref()?
+            .matches_receipt(task_id, &ctx.response_body_prefix)
+            .then(|| task_id.clone());
     }
     #[derive(serde::Deserialize)]
     struct TaskAcceptance {
@@ -6168,6 +6222,45 @@ mod tests {
     };
     use std::sync::Mutex;
     use uuid::Uuid;
+
+    #[test]
+    fn task_usage_requires_a_complete_matching_interaction_receipt() {
+        let mut ctx = new_pingora_context_for_tests();
+        ctx.task_operation = task_operation(&http::Method::POST, "/tasks/t1/interactions");
+        let Some(TaskOperation::Interact { target, .. }) = &mut ctx.task_operation else {
+            panic!("missing interaction route");
+        };
+        *target = Some(
+            task_api::InteractionTarget::parse(
+                br#"{"interaction_id":"i1","action":"pause","input":{}}"#,
+            )
+            .unwrap(),
+        );
+        ctx.traffic.diagnostics.upstream_status = Some(202);
+        let receipt = serde_json::json!({"task_id":"t1","interaction_id":"i1","status":"received","offset":0});
+        for (field, value) in [
+            ("task_id", serde_json::json!("t2")),
+            ("interaction_id", serde_json::json!("i2")),
+            ("status", serde_json::json!("applied")),
+            ("offset", serde_json::json!(-1)),
+            ("offset", serde_json::json!(true)),
+        ] {
+            let mut wrong = receipt.clone();
+            wrong[field] = value;
+            ctx.response_body_prefix = serde_json::to_vec(&wrong).unwrap();
+            ctx.response_bytes_seen = ctx.response_body_prefix.len();
+            assert_eq!(accepted_task_id(&ctx, 202), None);
+        }
+        ctx.response_body_prefix = serde_json::to_vec(&receipt).unwrap();
+        ctx.response_bytes_seen = ctx.response_body_prefix.len();
+        assert_eq!(accepted_task_id(&ctx, 202).as_deref(), Some("t1"));
+        assert_eq!(accepted_task_id(&ctx, 409), None);
+        ctx.response_bytes_seen += 1;
+        assert_eq!(accepted_task_id(&ctx, 202), None);
+        ctx.response_body_prefix.resize(1025, b' ');
+        ctx.response_bytes_seen = ctx.response_body_prefix.len();
+        assert_eq!(accepted_task_id(&ctx, 202), None);
+    }
 
     #[test]
     fn socket_diagnostics_handle_untracked_chunks_and_transport_end() {
