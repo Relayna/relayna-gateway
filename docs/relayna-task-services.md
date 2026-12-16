@@ -116,6 +116,7 @@ in `Authorization` and the Relayna key in the configured Relayna key header.
 | `POST /tasks` | Returns `202 {"task_id":"..."}` after durable publication or confirmation of an equivalent submission. A conflicting submission for the same ID returns `409 {"detail":"..."}`. |
 | `POST /tasks/{task_id}/interactions` | [Send an interaction](#send-an-interaction) to an existing task and receive the SDK receipt. |
 | `POST /tasks/{task_id}/cancel` | Takes an empty body. Returns `202 {"task_id":"..."}` after durable acceptance of a cancellation request, `404` for an unknown task, or `409` if the SDK observes a terminal status before acceptance. |
+| `GET /tasks/{task_id}/revisions/usage` | Read [worker measurements by revision](#read-revision-usage) on conversational task registrations. |
 | `GET /status/{task_id}` | Returns `{task_id,event}`. The terminal event is `completed`, `failed`, or `cancelled` and includes the result when recorded. An ID with no status yet returns `404`. |
 | `GET /history/{task_id}?after=<event_id>` | Returns `{task_id,count,events}` after the optional exclusive cursor. An unavailable cursor returns `410` with `detail.earliest_event_id`, which may be null. |
 | `GET /events/{task_id}` | Streams SSE frames. Reconnect with `Last-Event-ID` to resume after that event. If replay is unavailable, the SDK emits an `event: gap` frame with `earliest_event_id`. Read latest status or request retained history to recover. |
@@ -203,6 +204,7 @@ and permit the HTTP method. SSE also requires streaming permission.
 | `POST /v1/tasks/{task_id}/cancel` | Request cancellation on an SDK service that enables it. |
 | `POST /v1/tasks/{task_id}/interactions` | Send an interaction to the registration identified by the qualified task ID. |
 | `GET /v1/tasks/{task_id}/usage` | Read the service-scoped Gateway ledger. |
+| `GET /v1/tasks/{task_id}/revisions/usage` | Read [worker measurements by revision](#read-revision-usage) for this qualified ID. |
 | `GET /v1/tasks/{task_id}/result` | Return `{task_id,result}` from retained terminal status. |
 | `GET /v1/tasks/{task_id}/artifacts` | List attachment names from the terminal result. |
 | `GET /v1/tasks/{task_id}/artifacts/{name}` | Download a named attachment. |
@@ -351,7 +353,7 @@ patch that omits either flag preserves it. Turning off task mode also clears
 conversation validation. Before rolling back to an older Gateway, patch
 `relayna_conversation` to `false` on participating registrations. Leave it
 off for legacy services that define their own message or restore formats.
-This setting only validates requests. It never changes SDK discovery.
+The setting also enables revision usage reads. SDK discovery stays unchanged.
 
 Send commands to either [interaction URL](#send-an-interaction). With
 conversation validation enabled, **every interaction** requires the current
@@ -394,6 +396,54 @@ For `output: sources`, `result.text` contains a JSON array of source objects
 with `title`, `url` and `snippet`. The worker may also supply `result.sources`.
 Treat retrieved content as untrusted data. Keep message text out of logs
 and metadata. The coordinator owns session access and conversation history.
+
+### Read revision usage
+
+With both [conversation flags](#enable-conversation-commands) enabled, use
+the same service grant and GET permission as for history. Send an empty body.
+For a qualified ID, both commands return the same measurements.
+
+```bash
+task_call --fail "$task_url/revisions/usage"
+task_call --fail "$base/tasks/$task_id/revisions/usage"
+```
+
+```json
+{
+  "task_id": "example-tasks~sample",
+  "history_truncated": false,
+  "revisions": [
+    {"content_revision": 1, "latency_ms": 430, "input_tokens": 82, "output_tokens": 41},
+    {"content_revision": 2, "latency_ms": 15, "reused_segments": 3}
+  ]
+}
+```
+
+Gateway reads the SDK's retained history using the registration credential.
+It ignores client cursors and measurements. Each complete public text snapshot
+in `running`, `revising` or `completed` can supply `meta.revision_usage`
+alongside `meta.conversation`. Gateway returns the first valid report per
+content revision in ascending order. A restore has its own revision.
+Partials, replies without a snapshot and reports missing a nonnegative integer
+`latency_ms` are skipped. Empty history or no usable reports gives an empty
+array. Missing values are unknown, even when other fields report zero.
+
+Latency measures worker rendering time in milliseconds. Optional fields are
+nonnegative integer `input_tokens`, `output_tokens` and `reused_segments`,
+a finite nonnegative `estimated_cost_usd` and a short model identifier
+(up to 128 ASCII characters). Gateway omits invalid fields, unsafe model
+identifiers and all other metadata and content. Use public model names only.
+The read counts against request limits. It adds no token or cost charge, even
+with endpoint pricing. Use `/usage` for the separate Gateway ledger.
+
+Gateway follows the last event ID until an empty page, with one service
+timeout, at most 16 pages of 1 MiB each and 1,024 distinct snapshots.
+`history_truncated` flags an unfinished scan, a missing or repeated cursor,
+an SDK cursor gap (410), or a detectable gap in snapshot numbers starting
+at 1. Retention can remove all evidence of older events. A false flag cannot
+guarantee complete accounting. A disabled conversation flag or SDK 404 gives
+404. Oversized pages or responses above the caller's limit give 413.
+Malformed or mismatched history gives 502 and a timeout gives 504.
 
 ### Publish and download attachments
 

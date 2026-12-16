@@ -4535,7 +4535,7 @@ impl TaskOperation {
     }
 }
 
-fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
+fn task_operation(method: &http::Method, path: &str, conversation: bool) -> Option<TaskOperation> {
     match (method.as_str(), path) {
         ("POST", "/tasks") => return Some(TaskOperation::Submit),
         ("GET", "/relayna/capabilities") => return Some(TaskOperation::Read),
@@ -4552,6 +4552,10 @@ fn task_operation(method: &http::Method, path: &str) -> Option<TaskOperation> {
                     target: None,
                 }),
                 ("GET", "usage") => Some(TaskOperation::Usage(task_id.to_owned())),
+                ("GET", "revisions/usage") if conversation => Some(TaskOperation::Output(
+                    task_id.to_owned(),
+                    task_api::Output::RevisionUsage,
+                )),
                 ("GET", "result") => Some(TaskOperation::Output(
                     task_id.to_owned(),
                     task_api::Output::Result,
@@ -5407,7 +5411,11 @@ fn configure_service_pricing_context(
         .or_else(|| route_pattern_wildcard_suffix(public_path, &registration.route_pattern))
         .unwrap_or_else(|| public_path.to_owned());
     if registration.access.is_task_service() {
-        ctx.task_operation = task_operation(method, &endpoint_path);
+        ctx.task_operation = task_operation(
+            method,
+            &endpoint_path,
+            registration.access.is_conversation_service(),
+        );
     }
     ctx.http_method = Some(method.as_str().to_ascii_uppercase());
     ctx.endpoint_path = Some(endpoint_path.clone());
@@ -6232,7 +6240,7 @@ mod tests {
     #[test]
     fn task_usage_requires_a_complete_matching_interaction_receipt() {
         let mut ctx = new_pingora_context_for_tests();
-        ctx.task_operation = task_operation(&http::Method::POST, "/tasks/t1/interactions");
+        ctx.task_operation = task_operation(&http::Method::POST, "/tasks/t1/interactions", false);
         let Some(TaskOperation::Interact { target, .. }) = &mut ctx.task_operation else {
             panic!("missing interaction route");
         };

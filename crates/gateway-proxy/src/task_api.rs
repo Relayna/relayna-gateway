@@ -1,7 +1,7 @@
 use crate::PingoraUpstreamConfig;
 use bytes::Bytes;
 use gateway_core::{
-    task_outputs::{read_status, valid_artifact_name, valid_task_id},
+    task_outputs::{read_revision_usage, read_status, valid_artifact_name, valid_task_id},
     validate_service_name, GatewayError, GatewayResult,
 };
 use http::{Method, Uri};
@@ -44,7 +44,7 @@ impl GlobalTaskRoute {
             (&Method::GET, "") if tail == id => format!("/status/{id}"),
             (&Method::GET, "history") => format!("/history/{id}"),
             (&Method::GET, "events") => format!("/events/{id}"),
-            (&Method::GET, "usage" | "result" | "artifacts")
+            (&Method::GET, "usage" | "revisions/usage" | "result" | "artifacts")
             | (&Method::POST, "cancel" | "interactions") => {
                 format!("/tasks/{id}/{suffix}")
             }
@@ -236,6 +236,7 @@ pub(crate) fn submission_id(body: &[u8], service: &str) -> GatewayResult<String>
 
 #[derive(Debug)]
 pub(crate) enum Output {
+    RevisionUsage,
     Result,
     Artifacts,
     Download(String),
@@ -255,23 +256,20 @@ pub(crate) async fn fetch_output(
 ) -> GatewayResult<OutputResponse> {
     let scheme = if upstream.tls { "https" } else { "http" };
     let origin = format!("{scheme}://{}", upstream.host_header_value());
-    let status = read_status(
-        &origin,
-        Some(&upstream.service_key),
-        timeout,
-        task_id,
-        request_id,
-    )
-    .await?;
+    let credential = Some(upstream.service_key.as_str());
+    let status = || read_status(&origin, credential, timeout, task_id, request_id);
     match output {
+        Output::RevisionUsage => json_response(
+            read_revision_usage(&origin, credential, timeout, task_id, request_id).await?,
+        ),
         Output::Result => {
-            json_response(json!({"task_id": task_id, "result": status.into_result()?}))
+            json_response(json!({"task_id": task_id, "result": status().await?.into_result()?}))
         }
-        Output::Artifacts => {
-            json_response(json!({"task_id": task_id, "artifacts": status.artifact_names()?}))
-        }
+        Output::Artifacts => json_response(
+            json!({"task_id": task_id, "artifacts": status().await?.artifact_names()?}),
+        ),
         Output::Download(name) => Ok(OutputResponse {
-            body: Bytes::from(status.download(name)?),
+            body: Bytes::from(status().await?.download(name)?),
             filename: Some(name.clone()),
         }),
     }

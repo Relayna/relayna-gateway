@@ -2348,6 +2348,7 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
         .await
         .unwrap();
     assert!(events.contains("id: done"));
+    task_service::check_revision_usage(&client, &proxy, &store, project.id).await;
     let result: Value = get("/result")
         .send()
         .await

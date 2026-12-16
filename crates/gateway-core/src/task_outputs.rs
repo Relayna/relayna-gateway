@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{sync::OnceLock, time::Duration};
 
+mod revision_usage;
+pub use revision_usage::read_revision_usage;
+
 pub const MAX_STATUS_BYTES: usize = 1024 * 1024;
 const MAX_ARTIFACT_BYTES: usize = 512 * 1024;
 
@@ -50,6 +53,12 @@ pub async fn read_status(
     task_id: &str,
     request_id: &str,
 ) -> GatewayResult<TaskStatus> {
+    let url = task_url(upstream, "status", task_id)?;
+    let response = task_get(url, credential, timeout, request_id).await?;
+    decode_status(&read_document(response).await?, task_id)
+}
+
+fn task_url(upstream: &str, resource: &str, task_id: &str) -> GatewayResult<url::Url> {
     if !valid_task_id(task_id) {
         return Err(GatewayError::UnsupportedRoute);
     }
@@ -63,8 +72,16 @@ pub async fn read_status(
         .map_err(|_| GatewayError::InvalidServiceUpstream)?;
     url.set_query(None);
     url.set_fragment(None);
-    url.set_path(&format!("/status/{task_id}"));
+    url.set_path(&format!("/{resource}/{task_id}"));
+    Ok(url)
+}
 
+async fn task_get(
+    url: url::Url,
+    credential: Option<&str>,
+    timeout: Duration,
+    request_id: &str,
+) -> GatewayResult<reqwest::Response> {
     static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
     let client = CLIENT
         .get_or_init(|| {
@@ -83,7 +100,10 @@ pub async fn read_status(
     if let Some(credential) = credential.filter(|value| !value.is_empty()) {
         request = request.bearer_auth(credential);
     }
-    let mut response = request.send().await.map_err(upstream_error)?;
+    request.send().await.map_err(upstream_error)
+}
+
+async fn read_document(mut response: reqwest::Response) -> GatewayResult<Vec<u8>> {
     match response.status() {
         http::StatusCode::OK => {}
         http::StatusCode::NOT_FOUND => return Err(GatewayError::MissingTaskOutput),
@@ -95,14 +115,14 @@ pub async fn read_status(
     {
         return Err(GatewayError::ResponseBodyTooLarge);
     }
-    let mut status = Vec::new();
+    let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(upstream_error)? {
-        if status.len().saturating_add(chunk.len()) > MAX_STATUS_BYTES {
+        if body.len().saturating_add(chunk.len()) > MAX_STATUS_BYTES {
             return Err(GatewayError::ResponseBodyTooLarge);
         }
-        status.extend_from_slice(&chunk);
+        body.extend_from_slice(&chunk);
     }
-    decode_status(&status, task_id)
+    Ok(body)
 }
 
 fn upstream_error(error: reqwest::Error) -> GatewayError {
