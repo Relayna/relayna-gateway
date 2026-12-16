@@ -35,12 +35,20 @@ struct MockSdk {
 fn capabilities() -> Value {
     json!({
         "topology_kind":"spooltail",
-        "feature_flags":["relayna.interactions.v1"],
+        "feature_flags":["relayna.interactions.v1","relayna.conversation.v1"],
+        "conversation":{
+            "version":"1.0","natural_language":true,"strategy":"incremental",
+            "streaming":true,"revisions":true,"side_effects":"read_only","output":"text"
+        },
         "interaction":{
             "version":"1.0","title":"Translation","description":"Translate text",
             "input_schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},
             "actions":[{"name":"change_language","title":"Change language",
-                "input_schema":{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}}]
+                "input_schema":{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}},
+                {"name":"message","title":"Message",
+                "input_schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+                {"name":"restore","title":"Restore",
+                "input_schema":{"type":"object","properties":{"content_revision":{"type":"integer","minimum":1}},"required":["content_revision"]}}]
         }
     })
 }
@@ -48,6 +56,29 @@ fn capabilities() -> Value {
 fn interaction() -> Value {
     json!({"interaction_id":"i-1","action":"change_language",
         "expected_revision":0,"input":{"language":"es"}})
+}
+
+fn message() -> Value {
+    json!({"interaction_id":"i-2","action":"message","expected_revision":1,"input":{"text":"α"}})
+}
+
+fn restore() -> Value {
+    json!({"interaction_id":"i-3","action":"restore","expected_revision":2,"input":{"content_revision":1}})
+}
+
+fn conversation_events(task: &str) -> [Value; 2] {
+    let mut partial = status_event("cursor-7", "running");
+    partial["task_id"] = json!(task);
+    partial["meta"] = json!({"interaction":{"revision":2},
+        "conversation":{"reply_to":"i-2","partial":true,"sequence":0}});
+    partial["result"] = json!({"text":"A"});
+    let mut snapshot = status_event("cursor-8", "completed");
+    snapshot["task_id"] = json!(task);
+    snapshot["message"] = json!("Restored");
+    snapshot["meta"] = json!({"interaction":{"revision":3},
+        "conversation":{"reply_to":"i-3","content_revision":3,"parent_content_revision":1}});
+    snapshot["result"] = json!({"text":"AB"});
+    [partial, snapshot]
 }
 
 fn status_event(event_id: &str, status: &str) -> Value {
@@ -94,7 +125,25 @@ async fn sdk(
     assert_ne!(headers["x-relayna-project-id"], "untrusted-project");
     let running = status_event("event-1", "running");
     let completed = status_event("event-2", "completed");
+    let task = format!("{}~local", headers["x-relayna-service"].to_str().unwrap());
     match (method, uri.path()) {
+        (Method::GET, path) if path == format!("/status/{task}") => {
+            let [_, snapshot] = conversation_events(&task);
+            Json(json!({"task_id":task,"event":snapshot})).into_response()
+        }
+        (Method::GET, path) if path == format!("/history/{task}") => {
+            assert_eq!(uri.query(), Some("after=cursor-6"));
+            Json(json!({"task_id":task,"count":2,"events":conversation_events(&task)}))
+                .into_response()
+        }
+        (Method::GET, path) if path == format!("/events/{task}") => {
+            assert_eq!(headers["last-event-id"], "cursor-6");
+            let [partial, snapshot] = conversation_events(&task);
+            let body = format!(
+                "id: cursor-7\nevent: status\ndata: {partial}\n\nid: cursor-8\nevent: status\ndata: {snapshot}\n\n"
+            );
+            ([("content-type", "text/event-stream")], body).into_response()
+        }
         (Method::POST, "/tasks") => {
             let envelope: Value = serde_json::from_slice(&body).unwrap();
             if envelope["task_id"] == "unavailable" {
@@ -142,7 +191,7 @@ async fn sdk(
                 )
                     .into_response();
             }
-            if request != interaction() {
+            if ![interaction(), message(), restore()].contains(&request) {
                 return (
                     StatusCode::CONFLICT,
                     Json(json!({"detail":"interaction conflict"})),
@@ -152,7 +201,7 @@ async fn sdk(
             (
                 StatusCode::ACCEPTED,
                 Json(json!({
-                    "task_id":task_id,"interaction_id":"i-1","status":"received","offset":17
+                    "task_id":task_id,"interaction_id":request["interaction_id"],"status":"received","offset":17
                 })),
             )
                 .into_response()
@@ -297,6 +346,15 @@ pub(super) async fn check_contract(
             .await
             .expect("register SDK service");
     }
+    let upgraded = store
+        .patch_service(
+            &service,
+            serde_json::from_value(json!({"access":{"relayna_conversation":true}})).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(upgraded.access.is_conversation_service());
     let edited = store
         .patch_service(
             &service,
@@ -306,6 +364,19 @@ pub(super) async fn check_contract(
         .unwrap()
         .unwrap();
     assert!(edited.access.is_task_service());
+    assert!(edited.access.is_conversation_service());
+    let registration = store.get_service(&service).await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::to_value(registration.access).unwrap()["relayna_conversation"],
+        true
+    );
+    assert!(!store
+        .get_service(&other_task_service)
+        .await
+        .unwrap()
+        .unwrap()
+        .access
+        .is_conversation_service());
 
     let key = task_key(store, project_id, vec![service.clone()], true).await;
     let no_stream = task_key(store, project_id, vec![service.clone()], false).await;
@@ -362,6 +433,8 @@ pub(super) async fn check_contract(
         &state,
     )
     .await;
+
+    check_conversation_replay(client, proxy_url, &service, &key, &no_stream, &no_service).await;
 
     let mut envelope = json!({"task_id":TASK_ID,"payload":{"value":21},
         "service":SDK_SERVICE,"correlation_id":"example-correlation","spec_version":"1.0"});
@@ -596,6 +669,7 @@ pub(super) async fn check_contract(
         .await
         .unwrap()
         .unwrap();
+    assert!(!disabled.access.is_conversation_service());
     assert!(serde_json::to_value(disabled.access)
         .unwrap()
         .get("relayna_tasks")
@@ -616,9 +690,24 @@ async fn check_interactions(
     let registered = format!("{proxy}/services/{service}/tasks");
     let post = |base: &str| client.post(format!("{base}/interactions"));
     let send = |base: &str| post(base).bearer_auth(&key.raw_key);
+    let mut missing_revision = message();
+    missing_revision
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_revision");
+    let mut invalid_restore = restore();
+    invalid_restore["input"]["content_revision"] = json!(0);
     let mut oversized = interaction();
     oversized["input"]["language"] = json!("x".repeat(1024));
     for (request, expected) in [
+        (
+            send(&global).json(&missing_revision),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            send(&format!("{registered}/{task}")).json(&invalid_restore),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
         (post(&global).json(&interaction()), StatusCode::UNAUTHORIZED),
         (
             post(&global)
@@ -692,6 +781,21 @@ async fn check_interactions(
             json!({"task_id":id,"interaction_id":"i-1","status":"received","offset":17})
         );
     }
+    // A retry via the other alias is still a separately priced HTTP request.
+    for command in [message(), restore()] {
+        for base in [&global, &format!("{registered}/{task}")] {
+            let response = send(base).json(&command).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+            assert_eq!(
+                response.json::<Value>().await.unwrap()["interaction_id"],
+                command["interaction_id"]
+            );
+        }
+    }
+    let mut stale = restore();
+    stale["expected_revision"] = json!(1);
+    let rejected = send(&global).json(&stale).send().await.unwrap();
+    assert_eq!(rejected.status(), StatusCode::CONFLICT);
     let mut changed = interaction();
     changed["input"]["language"] = json!("th");
     let conflict = send(&global).json(&changed).send().await.unwrap();
@@ -709,7 +813,7 @@ async fn check_interactions(
     );
 
     for (base, id, count) in [
-        (global, task.as_str(), 2),
+        (global, task.as_str(), 6),
         (format!("{registered}/local"), "local", 1),
     ] {
         let usage = time::timeout(Duration::from_secs(5), async {
@@ -744,6 +848,68 @@ async fn check_interactions(
             assert_eq!(event.run_id, None);
             assert_eq!(event.total_tokens, None);
         }
+    }
+}
+
+async fn check_conversation_replay(
+    client: &reqwest::Client,
+    proxy: &str,
+    service: &str,
+    key: &VirtualKeyMaterial,
+    no_stream: &VirtualKeyMaterial,
+    ungranted: &VirtualKeyMaterial,
+) {
+    let task = format!("{service}~local");
+    let global = format!("{proxy}/v1/tasks/{task}");
+    let registered = format!("{proxy}/services/{service}");
+    let [partial, snapshot] = conversation_events(&task);
+    for (status, history, events) in [
+        (
+            global.clone(),
+            format!("{global}/history"),
+            format!("{global}/events"),
+        ),
+        (
+            format!("{registered}/status/{task}"),
+            format!("{registered}/history/{task}"),
+            format!("{registered}/events/{task}"),
+        ),
+    ] {
+        for (url, expected) in [
+            (status, json!({"task_id":task,"event":snapshot})),
+            (
+                format!("{history}?after=cursor-6"),
+                json!({"task_id":task,"count":2,"events":[partial,snapshot]}),
+            ),
+        ] {
+            let response = client
+                .get(url)
+                .bearer_auth(&no_stream.raw_key)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.json::<Value>().await.unwrap(), expected);
+        }
+        let replay = |key: &VirtualKeyMaterial| {
+            client
+                .get(&events)
+                .bearer_auth(&key.raw_key)
+                .header("Last-Event-ID", "cursor-6")
+        };
+        for denied in [no_stream, ungranted] {
+            assert_eq!(
+                replay(denied).send().await.unwrap().status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        let response = replay(key).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        let expected = format!(
+            "id: cursor-7\nevent: status\ndata: {partial}\n\nid: cursor-8\nevent: status\ndata: {snapshot}\n\n"
+        );
+        assert_eq!(response.text().await.unwrap(), expected);
     }
 }
 

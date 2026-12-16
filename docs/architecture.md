@@ -184,7 +184,10 @@ The global task API routes service-qualified IDs to an exact task service
 registration. It reuses registered service authorization and delegates durable
 submission, interactions, status, history, and replay to the SDK. Result
 and attachment endpoints project retained SDK status without adding task
-state to Gateway.
+state to Gateway. Task registrations can opt into [conversation command
+validation](relayna-task-services.md#enable-conversation-commands). Gateway
+preserves the command revision and selected snapshot across guardrail
+rewrites. The SDK and worker own live revision checks and published content.
 [Task API contract](relayna-task-services.md#global-task-api).
 
 Canonical OpenAI-compatible and Anthropic-compatible routes can run in

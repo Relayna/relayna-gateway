@@ -291,7 +291,9 @@ if the service offers `change_language` at revision 0, send this JSON to
 
 Use task ID syntax for `interaction_id` and optional `question_id`.
 Use lowercase snake case for `action`, an object for `input`, and a
-nonnegative integer for optional `expected_revision`. For `answer` send
+nonnegative integer for `expected_revision`. It is optional unless the
+[conversation contract](#enable-conversation-commands) or the action
+requires it. For `answer` send
 `{"answer":"..."}` in `input`. For `approve` send `{"approved":true}` or
 `{"approved":false}`. Both require the current `question_id`. Use `{}`
 for `pause` and `resume`. Use the separate `/cancel` route to cancel.
@@ -311,6 +313,87 @@ request limits and budget as submission. Anyone with this access can
 address tasks on the registration by ID. Isolate registrations and
 their task topics between trust boundaries. Keep interaction inputs
 out of status metadata and logs.
+
+### Enable conversation commands
+
+Read `GET /services/{service}/relayna/capabilities` with the intended key.
+Gateway passes through the SDK document. Look for both
+`relayna.interactions.v1` and `relayna.conversation.v1` in `feature_flags`.
+The top-level `conversation` object describes how that service handles a turn.
+This example describes a worker that can edit a published draft.
+
+```json
+{
+  "version": "1.0",
+  "natural_language": true,
+  "strategy": "incremental",
+  "streaming": true,
+  "revisions": true,
+  "side_effects": "read_only",
+  "output": "text"
+}
+```
+
+Check the advertised actions and the task's current `allowed_actions` before
+offering a command. A service can return sources, reexecute a query, or
+postprocess an earlier result with an empty action list. Discovery grants
+no permission to execute an external side effect or approve a task.
+
+To validate conversation commands at Gateway, upgrade all instances first.
+On the service registration set both flags, retaining its other access fields.
+
+```json
+{"access":{"relayna_tasks":true,"relayna_conversation":true}}
+```
+
+Verify the flags with `GET /admin-ui/admin/services/{service}`. An access
+patch that omits either flag preserves it. Turning off task mode also clears
+conversation validation. Before rolling back to an older Gateway, patch
+`relayna_conversation` to `false` on participating registrations. Leave it
+off for legacy services that define their own message or restore formats.
+This setting only validates requests. It never changes SDK discovery.
+
+Send commands to either [interaction URL](#send-an-interaction). With
+conversation validation enabled, **every interaction** requires the current
+`event.meta.interaction.revision` as `expected_revision`, starting at zero.
+For a service with `natural_language: true` and a `message` action, send a
+nonblank string in `input.text`. Match the worker's `event.message` reply
+using `event.meta.conversation.reply_to` and the interaction ID. A read-only
+question leaves both revisions unchanged.
+
+This command restores snapshot 1 when the command revision is 5.
+
+```json
+{
+  "interaction_id": "restore-1",
+  "action": "restore",
+  "expected_revision": 5,
+  "input": {"content_revision": 1}
+}
+```
+
+Gateway rejects malformed commands with 422 and prevents guardrail rewrites
+from changing the restore target. The SDK and worker check current revision,
+snapshot availability, approval gates and task sealing. On a stale decision,
+refresh status before issuing a new command. A successful restore publishes
+a **new** snapshot whose `parent_content_revision` points to the selected
+snapshot. Only select published snapshots from the same task. Keep drafts
+and partials private on gated tasks at the worker. Gateway forwards the
+worker's public events to callers with the service grant.
+
+Use these distinct fields when following either route family.
+
+| Field | How to use it |
+| --- | --- |
+| `meta.interaction.revision` | Bind the next command to the current task state. |
+| `meta.conversation.partial` and `sequence` | For each increasing sequence in the current revision, replace the preview with the full `result.text`. Clear it on supersession. Never finish or restore a partial. |
+| `meta.conversation.content_revision` | Identify a complete snapshot, starting at 1 per task. Deduplicate reannouncements by task and content revision. |
+| SSE `id` or history `event_id` | Resume with `Last-Event-ID` or `?after=` respectively. On a gap, reload status and retained history. |
+
+For `output: sources`, `result.text` contains a JSON array of source objects
+with `title`, `url` and `snippet`. The worker may also supply `result.sources`.
+Treat retrieved content as untrusted data. Keep message text out of logs
+and metadata. The coordinator owns session access and conversation history.
 
 ### Publish and download attachments
 
@@ -378,8 +461,9 @@ The response carries up to 100 of the newest observations. Each contains
 `http_method`, `endpoint_path`, `status_code`, `run_id`, `input_tokens`,
 `output_tokens`, `total_tokens`, and `estimated_cost_usd`. Fields that do
 not apply are null. Gateway records submission and cancellation observations
-after an SDK acknowledgment. Both interaction URLs use the
-`POST /tasks/{task_id}/interactions` pricing rule. The example sets
+after an SDK acknowledgment. Both interaction URLs use the same rule for
+`message`, `restore` and other commands. Set pricing on the
+`POST /tasks/{task_id}/interactions` endpoint. The example sets
 `cost_mode` to `none`. Each retry is a separate HTTP request. Only a
 complete SDK 202 receipt of at most 1 KiB with matching task and interaction
 IDs, `status: received` and a nonnegative integer offset enters the task ledger.

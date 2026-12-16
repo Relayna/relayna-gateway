@@ -1859,7 +1859,10 @@ where
 
         let mut raw_body = rewriter.take_buffer();
         if let Some(TaskOperation::Interact { target, .. }) = &mut ctx.task_operation {
-            match task_api::InteractionTarget::parse(&raw_body) {
+            match task_api::InteractionTarget::parse(
+                &raw_body,
+                ctx.access.is_conversation_service(),
+            ) {
                 Ok(parsed) => *target = Some(parsed),
                 Err(error) => {
                     drop(raw_body);
@@ -4037,11 +4040,14 @@ where
             }
             if let Some(TaskOperation::Interact { target, .. }) = &ctx.task_operation {
                 // The service grant can change during upload. Never let a rewrite
-                // redirect an answer or approval to a different decision.
+                // redirect a decision or change the selected snapshot.
                 require_service_grant(&policy, &matched)?;
                 if ctx.pre_guardrail_plan.is_some()
                     && target.as_ref()
-                        != Some(&task_api::InteractionTarget::parse(&analyzed.bytes)?)
+                        != Some(&task_api::InteractionTarget::parse(
+                            &analyzed.bytes,
+                            ctx.access.is_conversation_service(),
+                        )?)
                 {
                     return Err(GatewayError::InvalidTaskInteraction);
                 }
@@ -6233,6 +6239,7 @@ mod tests {
         *target = Some(
             task_api::InteractionTarget::parse(
                 br#"{"interaction_id":"i1","action":"pause","input":{}}"#,
+                false,
             )
             .unwrap(),
         );

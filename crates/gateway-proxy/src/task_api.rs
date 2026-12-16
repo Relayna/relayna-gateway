@@ -7,7 +7,7 @@ use gateway_core::{
 use http::{Method, Uri};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
-use std::time::Duration;
+use std::{borrow::Cow, num::NonZeroU64, time::Duration};
 
 #[derive(Debug)]
 pub(crate) struct GlobalTaskRoute {
@@ -72,6 +72,7 @@ pub(crate) struct InteractionTarget {
     action: String,
     question_id: Option<String>,
     expected_revision: Option<u64>,
+    restore_revision: Option<NonZeroU64>,
 }
 
 // Optional fields may be omitted, but an explicit null is not a string or revision.
@@ -82,7 +83,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 impl InteractionTarget {
-    pub fn parse(body: &[u8]) -> GatewayResult<Self> {
+    pub fn parse(body: &[u8], conversation: bool) -> GatewayResult<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Interaction<'a> {
@@ -119,7 +120,16 @@ impl InteractionTarget {
         {
             return Err(GatewayError::InvalidTaskInteraction);
         }
+        let restore_revision = if conversation {
+            request
+                .expected_revision
+                .ok_or(GatewayError::InvalidTaskInteraction)?;
+            conversation_target(action, request.input.get())?
+        } else {
+            None
+        };
         Ok(Self {
+            restore_revision,
             interaction_id: request.interaction_id,
             action: request.action,
             question_id: request.question_id,
@@ -142,6 +152,37 @@ impl InteractionTarget {
                     && receipt.interaction_id == self.interaction_id
                     && receipt.status == "received"
             })
+    }
+}
+
+// Retain the immutable restore target for the post-guardrail comparison.
+// Message text may be redacted and must never enter the request context.
+fn conversation_target(action: &str, input: &str) -> GatewayResult<Option<NonZeroU64>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Message<'a> {
+        #[serde(borrow)]
+        text: Cow<'a, str>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Restore {
+        content_revision: NonZeroU64,
+    }
+
+    match action {
+        "message" => {
+            let message: Message<'_> =
+                serde_json::from_str(input).map_err(|_| GatewayError::InvalidTaskInteraction)?;
+            if message.text.trim().is_empty() {
+                return Err(GatewayError::InvalidTaskInteraction);
+            }
+            Ok(None)
+        }
+        "restore" => serde_json::from_str::<Restore>(input)
+            .map(|restore| Some(restore.content_revision))
+            .map_err(|_| GatewayError::InvalidTaskInteraction),
+        _ => Ok(None),
     }
 }
 
@@ -268,7 +309,8 @@ mod tests {
     fn interaction_envelope_is_an_unambiguous_object() {
         let request = json!({"interaction_id":"i~2","action":"change_language",
             "input":{"language":"es","options":[true,1]},"expected_revision":0});
-        let parse = |value: &Value| InteractionTarget::parse(&serde_json::to_vec(value).unwrap());
+        let parse =
+            |value: &Value| InteractionTarget::parse(&serde_json::to_vec(value).unwrap(), false);
         let target = parse(&request).unwrap();
         for (field, invalid) in [
             ("interaction_id", json!("a".repeat(257))),
@@ -304,7 +346,7 @@ mod tests {
             r#"{"interaction_id":"i","action":"pause","input":{}"#,
         ] {
             assert_eq!(
-                InteractionTarget::parse(invalid.as_bytes()),
+                InteractionTarget::parse(invalid.as_bytes(), false),
                 Err(GatewayError::InvalidTaskInteraction)
             );
         }
@@ -320,6 +362,66 @@ mod tests {
             let mut changed = request.clone();
             changed[field] = value;
             assert_ne!(parse(&changed).unwrap(), target);
+        }
+    }
+
+    #[test]
+    fn conversation_commands_bind_revisions_without_retaining_message_text() {
+        let parse = |action: &str, input: Value| {
+            let body =
+                json!({"interaction_id":"i","action":action,"input":input,"expected_revision":0});
+            InteractionTarget::parse(&serde_json::to_vec(&body).unwrap(), true)
+        };
+        let message = parse("message", json!({"text":"a\nb"})).unwrap();
+        assert_eq!(message, parse("message", json!({"text":"c"})).unwrap());
+        let restore = parse("restore", json!({"content_revision":1})).unwrap();
+        assert_ne!(
+            restore,
+            parse("restore", json!({"content_revision":2})).unwrap()
+        );
+        for input in [
+            json!({}),
+            json!({"text":" \n\t"}),
+            json!({"text":1}),
+            json!({"text":"a","extra":true}),
+        ] {
+            assert_eq!(
+                parse("message", input),
+                Err(GatewayError::InvalidTaskInteraction)
+            );
+        }
+        for revision in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            json!("1"),
+            json!(true),
+            Value::Null,
+        ] {
+            assert_eq!(
+                parse("restore", json!({"content_revision":revision})),
+                Err(GatewayError::InvalidTaskInteraction)
+            );
+        }
+        for body in [
+            r#"{"interaction_id":"i","action":"restore","input":{"content_revision":1,"content_revision":2},"expected_revision":3}"#,
+            r#"{"interaction_id":"i","action":"message","input":{"text":"a","text":"b"},"expected_revision":0}"#,
+            r#"{"interaction_id":"i","action":"finish","input":{}}"#,
+            r#"{"interaction_id":"i","action":"restore","input":{"content_revision":1}}"#,
+            r#"{"interaction_id":"i","action":"message","input":{"text":"a"}}"#,
+        ] {
+            assert_eq!(
+                InteractionTarget::parse(body.as_bytes(), true),
+                Err(GatewayError::InvalidTaskInteraction)
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_task_services_own_their_custom_action_schemas() {
+        for action in ["message", "restore"] {
+            let body = json!({"interaction_id":"i","action":action,"input":{"custom":true}});
+            assert!(InteractionTarget::parse(&serde_json::to_vec(&body).unwrap(), false).is_ok());
         }
     }
 
@@ -348,7 +450,7 @@ mod tests {
                 body["question_id"] = json!("q1");
             }
             assert_eq!(
-                InteractionTarget::parse(&serde_json::to_vec(&body).unwrap()).is_ok(),
+                InteractionTarget::parse(&serde_json::to_vec(&body).unwrap(), false).is_ok(),
                 valid,
                 "{action}"
             );

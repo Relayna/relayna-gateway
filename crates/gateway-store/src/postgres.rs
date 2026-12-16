@@ -4578,8 +4578,14 @@ impl AdminServiceStore for PostgresStore {
             registration.estimated_cost_usd = estimated_cost_usd;
         }
         if let Some(mut access) = patch.access {
-            // Older clients editing a service's identity omit the task mode.
+            // Preserve opt-ins omitted by older clients editing identity. Disabling
+            // task mode also clears its conversation contract.
             access.relayna_tasks = access.relayna_tasks.or(registration.access.relayna_tasks);
+            if access.is_task_service() {
+                access.relayna_conversation = access
+                    .relayna_conversation
+                    .or(registration.access.relayna_conversation);
+            }
             registration.access = access;
         }
         registration.access.validate(&registration.route_pattern)?;
