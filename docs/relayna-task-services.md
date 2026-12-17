@@ -26,12 +26,11 @@ private and use synthetic inputs only.
 
 ## Portable services preview
 
-Use a Gateway build with interaction and conversation support and a portable
-SDK service. The Docker preview runs all six services on Spooltail. Use a
+Use Gateway 1.10.0 or later with a portable SDK service. The Docker preview runs all six services on Spooltail. Use a
 separate disposable deployment for RabbitMQ and Redis tests. The pinned
 echo example below predates portable discovery.
-See the [service profile specification](https://github.com/Relayna/relayna-protocol/blob/feat/portable-services/docs/portable-services.md)
-and [Gateway OpenAPI document](https://github.com/Relayna/relayna-protocol/blob/feat/portable-services/contracts/v1.0/gateway.openapi.yaml)
+See the [service profile specification](https://github.com/Relayna/relayna-protocol/blob/0b1dc29a8ec69610cc1f774be7fd9ec31d6fbd36/docs/portable-services.md)
+and [Gateway OpenAPI document](https://github.com/Relayna/relayna-protocol/blob/0b1dc29a8ec69610cc1f774be7fd9ec31d6fbd36/contracts/v1.0/gateway.openapi.yaml)
 for the preview wire contract.
 
 ### Discover the mode

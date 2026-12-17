@@ -1,5 +1,26 @@
 # Releases
 
+## 1.10.0 Task interactions and revision usage
+
+Callers can [send an interaction](relayna-task-services.md#send-an-interaction)
+through either task route and follow the worker's decision over status,
+history or SSE. A 202 confirms receipt. Only the worker can apply the command.
+Use a stable interaction ID and the same body when retrying.
+
+Operators can [enable conversation validation](relayna-task-services.md#enable-conversation-commands)
+per registration. Gateway requires the expected revision and preserves
+restore targets across guardrail rewrites. Use [revision usage](relayna-task-services.md#read-revision-usage)
+for worker measurements and task usage for Gateway charges.
+
+The [portable SDK preview](relayna-task-services.md#portable-services-preview)
+uses the same HTTP contract on Spooltail and RabbitMQ with Redis.
+A service's advertised actions and the task's current state determine which
+controls clients can offer. Existing SDKs can keep their current discovery
+format and backend.
+
+[Upgrade and rollback](deployment.md#upgrade-to-1100) ·
+[Release benchmark results](benchmarks/v1.10.0.md).
+
 ## 1.9.1 Buffered request performance
 
 Gateway checks policy after upload and reuses that decision when the

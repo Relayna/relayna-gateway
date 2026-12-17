@@ -10,6 +10,30 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.10.0
+
+From v1.9.1, keep the existing PostgreSQL schema, Redis configuration and
+service origins. No broker change is required. For older deployments, review
+the [v1.9.1 upgrade steps](#upgrade-to-191) first.
+
+1. Review registrations with `access.relayna_tasks`. The new interaction
+   route shares their POST grant. Require SDK authorization for every
+   interaction and verify that standard services reject unsupported actions.
+2. Upgrade every Gateway replica before advertising interactions. Check
+   `/admin-ui/readyz` on each instance. With a test registration, verify
+   discovery, a permitted command, a denied caller and SSE reconnection.
+3. Set `access.relayna_conversation` to `true` only on compatible
+   conversational task registrations. Check a stale command at the worker
+   and a missing revision at Gateway. Compare the [revision report](relayna-task-services.md#read-revision-usage)
+   with retained snapshots. Check accepted requests separately in task usage.
+
+To roll back, stop new interactions, reconcile outstanding decisions and
+clear `relayna_conversation` on each opted-in service before restoring
+v1.9.1. Keep the SDK and its task state available. Older Gateway replicas
+cannot serve interaction or revision usage routes.
+
+[Release benchmark results](benchmarks/v1.10.0.md).
+
 ## Upgrade to 1.9.1
 
 From v1.9.0, deploy `ghcr.io/relayna/relayna-gateway:1.9.1` with your existing
