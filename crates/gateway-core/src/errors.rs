@@ -408,7 +408,7 @@ impl GatewayError {
             Self::ProviderConfigInUse => "This provider is used by registered Foundry services. Reassign or delete those services before deleting the provider.",
             Self::MissingProviderConfig => "Provider configuration was not found.",
             Self::InvalidFoundryConfiguration => "Check the Foundry project endpoint, Azure identity and provider connection. Registered agents need a valid agent name and optional version.",
-            Self::InvalidFoundryRequest => "Use POST responses with inline text input. Stored conversations, response IDs, background execution and registered-agent overrides are not supported.",
+            Self::InvalidFoundryRequest => "Use POST /responses with inline text or POST /systemone with a deployment model, state, questions and optional base64 image assets, according to the service mode.",
             Self::FoundryCredentialUnavailable => "The gateway could not obtain an Azure token. Ask an administrator to check the Foundry identity credentials and Azure connectivity.",
             Self::InvalidProviderConfigPayload => "Provider configuration payload is invalid.",
             Self::DuplicateService => "Service registration already exists.",

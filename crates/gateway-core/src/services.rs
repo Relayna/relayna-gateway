@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 const DEFAULT_TIMEOUT_MS: i64 = 60_000;
 const DEFAULT_MAX_BODY_BYTES: i64 = 2_097_152;
+const DEFAULT_DECISION_MAX_BODY_BYTES: i64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -105,8 +106,8 @@ pub struct ServiceCreateRequest {
     pub credential: Option<String>,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: i64,
-    #[serde(default = "default_max_body_bytes")]
-    pub max_body_bytes: i64,
+    #[serde(default, deserialize_with = "deserialize_max_body_bytes")]
+    pub max_body_bytes: Option<i64>,
     #[serde(default)]
     pub cost_mode: ServiceCostMode,
     #[serde(default, deserialize_with = "deserialize_service_price")]
@@ -500,6 +501,14 @@ where
 }
 
 impl ServiceCreateRequest {
+    pub fn effective_max_body_bytes(&self) -> i64 {
+        match (&self.foundry, self.max_body_bytes) {
+            (_, Some(limit)) => limit,
+            (Some(binding), None) if binding.is_decision() => DEFAULT_DECISION_MAX_BODY_BYTES,
+            _ => DEFAULT_MAX_BODY_BYTES,
+        }
+    }
+
     pub fn validate(&self) -> GatewayResult<()> {
         if self.foundry.is_some() && self.studio_service_id.is_some() {
             return Err(GatewayError::InvalidFoundryConfiguration);
@@ -525,7 +534,7 @@ impl ServiceCreateRequest {
         validate_optional_health_check_path(self.health_check_path.as_deref())?;
         validate_health_check_method(&self.health_check_method)?;
         validate_allowed_methods(&self.allowed_methods)?;
-        validate_runtime_limits(self.timeout_ms, self.max_body_bytes)?;
+        validate_runtime_limits(self.timeout_ms, self.effective_max_body_bytes())?;
         validate_cost(self.cost_mode, self.estimated_cost_usd)?;
         validate_pricing_rules(&self.pricing_rules)?;
         validate_optional_openapi_source_path(self.openapi_source_path.as_deref())?;
@@ -1560,8 +1569,11 @@ fn default_timeout_ms() -> i64 {
     DEFAULT_TIMEOUT_MS
 }
 
-fn default_max_body_bytes() -> i64 {
-    DEFAULT_MAX_BODY_BYTES
+// Only omission selects a default. An explicit null remains invalid.
+fn deserialize_max_body_bytes<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error> {
+    i64::deserialize(deserializer).map(Some)
 }
 
 fn validate_foundry_service(
@@ -1593,6 +1605,32 @@ fn validate_foundry_service(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_decision_services_default_to_ten_mib() {
+        let mut body = serde_json::json!({"name":"decision"});
+        let request = |body: &Value| serde_json::from_value::<ServiceCreateRequest>(body.clone());
+        assert_eq!(
+            request(&body).unwrap().effective_max_body_bytes(),
+            2_097_152
+        );
+        body["foundry"] =
+            serde_json::json!({"mode":"microsoft_decision","provider_id":Uuid::new_v4()});
+        assert_eq!(
+            request(&body).unwrap().effective_max_body_bytes(),
+            10_485_760
+        );
+        for limit in [1_048_576, 2_097_152, 16_777_216] {
+            body["max_body_bytes"] = limit.into();
+            let custom = request(&body).unwrap();
+            custom.validate().unwrap();
+            assert_eq!(custom.effective_max_body_bytes(), limit);
+        }
+        body["max_body_bytes"] = 0.into();
+        assert!(request(&body).unwrap().validate().is_err());
+        body["max_body_bytes"] = Value::Null;
+        assert!(request(&body).is_err());
+    }
 
     #[test]
     fn foundry_patch_distinguishes_omitted_null_and_replacement() {
@@ -2182,7 +2220,7 @@ mod tests {
             allowed_methods: vec!["POST".to_owned()],
             credential: Some("secret-token".to_owned()),
             timeout_ms: 60_000,
-            max_body_bytes: 1024,
+            max_body_bytes: Some(1024),
             cost_mode: ServiceCostMode::None,
             estimated_cost_usd: None,
             pricing_rules: Vec::new(),

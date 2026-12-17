@@ -10,6 +10,10 @@ use std::{
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+const PROJECT_RESOURCE: &str = "https://ai.azure.com";
+const DECISION_RESOURCE: &str = "https://cognitiveservices.azure.com";
+type TokenKey = (Uuid, &'static str);
+
 struct CachedToken {
     revision: i64,
     token: String,
@@ -19,47 +23,65 @@ struct CachedToken {
 /// Tokens never enter persisted configuration, diagnostics, or Debug output.
 #[derive(Default)]
 pub(crate) struct FoundryTokenCache {
-    entries: Mutex<HashMap<Uuid, CachedToken>>,
-    refreshes: Mutex<HashMap<Uuid, Weak<Mutex<()>>>>,
+    entries: Mutex<HashMap<TokenKey, CachedToken>>,
+    refreshes: Mutex<HashMap<TokenKey, Weak<Mutex<()>>>>,
 }
 
 impl FoundryTokenCache {
-    pub async fn token(&self, config: &FoundryRuntimeConfig) -> GatewayResult<String> {
+    pub async fn token_for_binding(
+        &self,
+        config: &FoundryRuntimeConfig,
+        binding: &gateway_core::foundry::FoundryBinding,
+    ) -> GatewayResult<String> {
+        let resource = if binding.is_decision() {
+            DECISION_RESOURCE
+        } else {
+            PROJECT_RESOURCE
+        };
+        self.token(config, resource).await
+    }
+
+    async fn token(
+        &self,
+        config: &FoundryRuntimeConfig,
+        resource: &'static str,
+    ) -> GatewayResult<String> {
+        let key = (config.id, resource);
         config
             .identity
             .validate(&config.base_url, config.secret.is_some())?;
         let entries = self.entries.lock().await;
-        if let Some(cached) = entries.get(&config.id) {
+        if let Some(cached) = entries.get(&key) {
             if cached.revision == config.revision && cached.refresh_at > Instant::now() {
                 return Ok(cached.token.clone());
             }
         }
         drop(entries);
-        // Only callers for the same provider wait on its network acquisition.
+        // Only callers for the same provider and audience wait on its network acquisition.
         // Weak entries retain no idle locks; active waiters keep their lock alive.
         let refresh = {
             let mut refreshes = self.refreshes.lock().await;
             refreshes.retain(|_, lock| lock.strong_count() > 0);
-            match refreshes.get(&config.id).and_then(Weak::upgrade) {
+            match refreshes.get(&key).and_then(Weak::upgrade) {
                 Some(lock) => lock,
                 None => {
                     let lock = Arc::new(Mutex::new(()));
-                    refreshes.insert(config.id, Arc::downgrade(&lock));
+                    refreshes.insert(key, Arc::downgrade(&lock));
                     lock
                 }
             }
         };
         let _refresh = refresh.lock().await;
         let entries = self.entries.lock().await;
-        if let Some(cached) = entries.get(&config.id) {
+        if let Some(cached) = entries.get(&key) {
             if cached.revision == config.revision && cached.refresh_at > Instant::now() {
                 return Ok(cached.token.clone());
             }
         }
         drop(entries);
-        let (token, lifetime) = acquire_token(config).await?;
+        let (token, lifetime) = acquire_token(config, resource).await?;
         let mut entries = self.entries.lock().await;
-        if let Some(cached) = entries.get(&config.id) {
+        if let Some(cached) = entries.get(&key) {
             // An older in-flight request must not overwrite a newer revision.
             if cached.revision > config.revision {
                 return Ok(token);
@@ -74,7 +96,7 @@ impl FoundryTokenCache {
         }
         let refresh_after = lifetime.saturating_sub((lifetime / 10).clamp(1, 60));
         entries.insert(
-            config.id,
+            key,
             CachedToken {
                 revision: config.revision,
                 token: token.clone(),
@@ -85,14 +107,18 @@ impl FoundryTokenCache {
     }
 }
 
-async fn acquire_token(config: &FoundryRuntimeConfig) -> GatewayResult<(String, u64)> {
-    acquire_token_checked(config)
+async fn acquire_token(
+    config: &FoundryRuntimeConfig,
+    resource: &'static str,
+) -> GatewayResult<(String, u64)> {
+    acquire_token_checked(config, resource)
         .await
         .map_err(|_| GatewayError::FoundryCredentialUnavailable)
 }
 
 async fn acquire_token_checked(
     config: &FoundryRuntimeConfig,
+    resource: &'static str,
 ) -> Result<(String, u64), IdentityFailure> {
     config
         .identity
@@ -115,10 +141,10 @@ async fn acquire_token_checked(
     let request = if method == FoundryIdentityMethod::ManagedIdentity {
         let endpoint =
             token_endpoint(config, Uuid::nil()).map_err(|_| IdentityFailure::Configuration)?;
-        let mut request = client.get(endpoint).header("Metadata", "true").query(&[
-            ("api-version", "2018-02-01"),
-            ("resource", "https://ai.azure.com"),
-        ]);
+        let mut request = client
+            .get(endpoint)
+            .header("Metadata", "true")
+            .query(&[("api-version", "2018-02-01"), ("resource", resource)]);
         if let Some(client_id) = config.identity.client_id {
             request = request.query(&[("client_id", client_id.to_string())]);
         }
@@ -133,7 +159,7 @@ async fn acquire_token_checked(
                 "client_id",
                 config.identity.client_id.ok_or_else(error)?.to_string(),
             ),
-            ("scope", "https://ai.azure.com/.default".to_owned()),
+            ("scope", format!("{resource}/.default")),
         ];
         if method == FoundryIdentityMethod::ClientSecret {
             form.push(("client_secret", config.secret.clone().ok_or_else(error)?));
@@ -302,7 +328,7 @@ impl IdentityFailure {
 /// Fresh acquisition deliberately bypasses the forwarding cache so broken mounts
 /// and rotated credentials are tested now. This check never invokes an agent.
 pub async fn verify_foundry_connection(config: &FoundryRuntimeConfig) -> FoundryConnectionCheck {
-    let token = match acquire_token_checked(config).await {
+    let token = match acquire_token_checked(config, PROJECT_RESOURCE).await {
         Ok((token, _)) => token,
         Err(error) => {
             return FoundryConnectionCheck {
@@ -483,7 +509,7 @@ mod tests {
         let mut c = config();
         for (status,body) in [(401,"private error".into()),(302,"redirect".into()),(200,"not-json".into()),(200,"{}".into()),(200,serde_json::json!({"access_token":"bad token","token_type":"Bearer","expires_in":60}).to_string()),(200,serde_json::json!({"access_token":"","token_type":"Bearer","expires_in":60}).to_string()),(200,serde_json::json!({"access_token":"token","token_type":"Basic","expires_in":60}).to_string()),(200,serde_json::json!({"access_token":"token","token_type":"Bearer","expires_in":0}).to_string()),(200,serde_json::json!({"access_token":"token","token_type":"Bearer","expires_in":86401}).to_string()),(200,serde_json::json!({"access_token":"token","token_type":"Bearer"}).to_string()),(200,"x".repeat(65_537))] {
             std::env::set_var("GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT",mock_response(status,body));
-            assert_eq!(acquire_token(&c).await.unwrap_err(), GatewayError::FoundryCredentialUnavailable);
+            assert_eq!(acquire_token(&c, PROJECT_RESOURCE).await.unwrap_err(), GatewayError::FoundryCredentialUnavailable);
         }
         let valid =
             serde_json::json!({"access_token":"token","token_type":"bearer","expires_in":"60"})
@@ -493,9 +519,9 @@ mod tests {
             mock_response(200, valid.clone()),
         );
         let cache = FoundryTokenCache::default();
-        assert_eq!(cache.token(&c).await.unwrap(), "token");
+        assert_eq!(cache.token(&c, PROJECT_RESOURCE).await.unwrap(), "token");
         assert_eq!(
-            cache.token(&c).await.unwrap(),
+            cache.token(&c, PROJECT_RESOURCE).await.unwrap(),
             "token",
             "second call does not need a server"
         );
@@ -504,26 +530,26 @@ mod tests {
             "GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT",
             mock_response(200, valid.clone()),
         );
-        cache.token(&c).await.unwrap();
+        cache.token(&c, PROJECT_RESOURCE).await.unwrap();
         cache
             .entries
             .lock()
             .await
-            .get_mut(&c.id)
+            .get_mut(&(c.id, PROJECT_RESOURCE))
             .unwrap()
             .refresh_at = Instant::now();
         std::env::set_var(
             "GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT",
             mock_response(200, valid.clone()),
         );
-        cache.token(&c).await.unwrap();
+        cache.token(&c, PROJECT_RESOURCE).await.unwrap();
         // A one-response server proves concurrent misses share one acquisition.
         for expired in [false, true] {
             let mut burst = c.clone();
             burst.id = Uuid::new_v4();
             if expired {
                 cache.entries.lock().await.insert(
-                    burst.id,
+                    (burst.id, PROJECT_RESOURCE),
                     CachedToken {
                         revision: burst.revision,
                         token: "expired".into(),
@@ -536,10 +562,10 @@ mod tests {
                 mock_response(200, valid.clone()),
             );
             let (a, b, d, e) = tokio::join!(
-                cache.token(&burst),
-                cache.token(&burst),
-                cache.token(&burst),
-                cache.token(&burst)
+                cache.token(&burst, PROJECT_RESOURCE),
+                cache.token(&burst, PROJECT_RESOURCE),
+                cache.token(&burst, PROJECT_RESOURCE),
+                cache.token(&burst, PROJECT_RESOURCE)
             );
             for result in [a, b, d, e] {
                 assert_eq!(result.unwrap(), "token");
@@ -575,22 +601,25 @@ mod tests {
         });
         let mut slow_config = c.clone();
         slow_config.id = Uuid::new_v4();
-        let slow = cache.token(&slow_config);
+        let slow = cache.token(&slow_config, PROJECT_RESOURCE);
         tokio::pin!(slow);
         tokio::select! {
             result = &mut slow => panic!("acquisition unexpectedly completed: {result:?}"),
             _ = started_rx => {}
         }
         assert_eq!(
-            tokio::time::timeout(Duration::from_millis(200), cache.token(&c))
-                .await
-                .unwrap()
-                .unwrap(),
+            tokio::time::timeout(
+                Duration::from_millis(200),
+                cache.token(&c, PROJECT_RESOURCE)
+            )
+            .await
+            .unwrap()
+            .unwrap(),
             "token"
         );
         // Simulate a newer revision completing before this slow old request.
         cache.entries.lock().await.insert(
-            slow_config.id,
+            (slow_config.id, PROJECT_RESOURCE),
             CachedToken {
                 revision: slow_config.revision + 1,
                 token: "newer".into(),
@@ -604,7 +633,7 @@ mod tests {
                 .entries
                 .lock()
                 .await
-                .get(&slow_config.id)
+                .get(&(slow_config.id, PROJECT_RESOURCE))
                 .unwrap()
                 .token,
             "newer"
@@ -612,7 +641,7 @@ mod tests {
         server.await.unwrap();
         for _ in 0..256 {
             cache.entries.lock().await.insert(
-                Uuid::new_v4(),
+                (Uuid::new_v4(), PROJECT_RESOURCE),
                 CachedToken {
                     revision: 1,
                     token: "old".into(),
@@ -625,7 +654,7 @@ mod tests {
             "GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT",
             mock_response(200, valid.clone()),
         );
-        cache.token(&c).await.unwrap();
+        cache.token(&c, PROJECT_RESOURCE).await.unwrap();
         assert_eq!(cache.entries.lock().await.len(), 1);
         c.identity.method = FoundryIdentityMethod::ManagedIdentity;
         for client_id in [Some(Uuid::nil()), None] {
@@ -634,7 +663,10 @@ mod tests {
                 "GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT",
                 mock_response(200, valid.clone()),
             );
-            assert_eq!(acquire_token(&c).await.unwrap().0, "token");
+            assert_eq!(
+                acquire_token(&c, PROJECT_RESOURCE).await.unwrap().0,
+                "token"
+            );
         }
         std::env::remove_var("GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT");
         assert!(token_endpoint(&c, Uuid::nil())
@@ -643,21 +675,21 @@ mod tests {
         c.identity.client_id = Some(Uuid::nil());
         c.identity.method = FoundryIdentityMethod::WorkloadIdentity;
         std::env::remove_var("AZURE_FEDERATED_TOKEN_FILE");
-        assert!(acquire_token(&c).await.is_err());
+        assert!(acquire_token(&c, PROJECT_RESOURCE).await.is_err());
         assert_eq!(
             verify_foundry_connection(&c).await.identity.code,
             "workload_token_missing"
         );
         let path = std::env::temp_dir().join(format!("foundry-assertion-{}", Uuid::new_v4()));
         std::env::set_var("AZURE_FEDERATED_TOKEN_FILE", &path);
-        assert!(acquire_token(&c).await.is_err());
+        assert!(acquire_token(&c, PROJECT_RESOURCE).await.is_err());
         assert_eq!(
             verify_foundry_connection(&c).await.identity.code,
             "workload_token_unreadable"
         );
         for content in ["".to_owned(), "x".repeat(65_537)] {
             std::fs::write(&path, content).unwrap();
-            assert!(acquire_token(&c).await.is_err());
+            assert!(acquire_token(&c, PROJECT_RESOURCE).await.is_err());
             assert_eq!(
                 verify_foundry_connection(&c).await.identity.code,
                 "workload_token_invalid"
@@ -668,7 +700,10 @@ mod tests {
             "GATEWAY_FOUNDRY_MOCK_TOKEN_ENDPOINT",
             mock_response(200, valid),
         );
-        assert_eq!(acquire_token(&c).await.unwrap().0, "token");
+        assert_eq!(
+            acquire_token(&c, PROJECT_RESOURCE).await.unwrap().0,
+            "token"
+        );
         for method in [
             FoundryIdentityMethod::ClientSecret,
             FoundryIdentityMethod::WorkloadIdentity,

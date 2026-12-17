@@ -937,12 +937,12 @@ enabled, and that Studio returns valid service names and route patterns.
 
 ## Azure Foundry identities
 
-Foundry provider connections are saved in PostgreSQL; each gateway replica obtains
-and refreshes its own Azure access token. AKS workload identity requires the
+Foundry provider connections are saved in PostgreSQL. Each gateway replica obtains
+and refreshes separate tokens for project Responses and resource-level Decision. AKS workload identity requires the
 projected assertion file at `AZURE_FEDERATED_TOKEN_FILE` on every replica. Azure VM
 managed identity uses IMDS directly. Client-secret connections use the provider's
 write-only credential field. Changing a saved connection invalidates its token on
 the next request; changing deployment environment or identity mounts still needs
 a rollout. Upgrade all replicas before adding Foundry services. See the
-[illustrated Foundry guide](azure-foundry.md) for both integration modes, networking,
+[illustrated Foundry guide](azure-foundry.md) for integration modes, networking,
 Azure roles, supported API scope and rollback notes.

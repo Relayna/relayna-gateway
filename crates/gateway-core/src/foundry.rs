@@ -1,6 +1,7 @@
-//! Foundry connections and stateless Responses service bindings.
+//! Foundry connections and stateless Responses and Decision service bindings.
 use crate::{GatewayError, GatewayResult};
 use serde::{Deserialize, Serialize};
+use std::{borrow::Cow, collections::BTreeMap};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,13 +47,17 @@ pub enum FoundryBinding {
     EndpointPassthrough {
         provider_id: Uuid,
     },
+    MicrosoftDecision {
+        provider_id: Uuid,
+    },
 }
 
 impl FoundryBinding {
     pub fn provider_id(&self) -> Uuid {
         match self {
             Self::RegisteredAgent { provider_id, .. }
-            | Self::EndpointPassthrough { provider_id } => *provider_id,
+            | Self::EndpointPassthrough { provider_id }
+            | Self::MicrosoftDecision { provider_id } => *provider_id,
         }
     }
 
@@ -72,15 +77,37 @@ impl FoundryBinding {
         Ok(())
     }
 
-    /// Expose only POST responses under the configured service route.
+    pub fn is_decision(&self) -> bool {
+        matches!(self, Self::MicrosoftDecision { .. })
+    }
+
+    /// Decision is a resource API, while Responses is scoped to the project.
+    pub fn upstream_path(&self, endpoint: &str) -> GatewayResult<String> {
+        let url = project_url(endpoint)?;
+        if self.is_decision() {
+            Ok("/providers/microsoft/v1/systemone".into())
+        } else {
+            Ok(format!(
+                "{}/openai/v1/responses",
+                url.path().trim_end_matches('/')
+            ))
+        }
+    }
+
+    /// Each service exposes only the operation selected by its binding.
     pub fn validate_path(
         &self,
         method: &http::Method,
         uri: &http::Uri,
         route: &str,
     ) -> GatewayResult<()> {
+        let operation = if self.is_decision() {
+            "systemone"
+        } else {
+            "responses"
+        };
         let expected = format!(
-            "{}/responses",
+            "{}/{operation}",
             route.trim_end_matches('*').trim_end_matches('/')
         );
         if method != http::Method::POST || uri.path() != expected || uri.query().is_some() {
@@ -90,8 +117,18 @@ impl FoundryBinding {
     }
 
     pub fn prepare_request(&self, body: &[u8]) -> GatewayResult<Vec<u8>> {
+        self.prepare_request_body(Cow::Borrowed(body))
+    }
+
+    /// Accept the proxy's owned buffer to preserve question and option order
+    /// without copying encoded images.
+    pub fn prepare_request_body(&self, body: Cow<'_, [u8]>) -> GatewayResult<Vec<u8>> {
+        if self.is_decision() {
+            validate_decision_request(&body)?;
+            return Ok(body.into_owned());
+        }
         let mut value: serde_json::Value =
-            serde_json::from_slice(body).map_err(|_| GatewayError::InvalidFoundryRequest)?;
+            serde_json::from_slice(&body).map_err(|_| GatewayError::InvalidFoundryRequest)?;
         let object = value
             .as_object_mut()
             .ok_or(GatewayError::InvalidFoundryRequest)?;
@@ -149,6 +186,67 @@ impl FoundryBinding {
         object.insert("store".into(), false.into());
         serde_json::to_vec(&value).map_err(|_| GatewayError::InvalidFoundryRequest)
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionRequest<'a> {
+    model: String,
+    #[serde(borrow)]
+    state: &'a serde_json::value::RawValue,
+    questions: BTreeMap<String, DecisionQuestion>,
+    #[serde(default, borrow)]
+    assets: BTreeMap<String, DecisionImage<'a>>,
+    #[serde(default, rename = "guardrails")]
+    _guardrails: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct DecisionQuestion {
+    #[serde(rename = "type")]
+    kind: String,
+    instructions: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionImage<'a> {
+    #[serde(rename = "type")]
+    kind: String,
+    format: String,
+    #[serde(borrow)]
+    data_base64: Cow<'a, str>,
+}
+
+pub fn validate_decision_request(body: &[u8]) -> GatewayResult<()> {
+    let request: DecisionRequest<'_> =
+        serde_json::from_slice(body).map_err(|_| GatewayError::InvalidFoundryRequest)?;
+    if request.model.trim().is_empty()
+        || request.state.get() == "null"
+        || request.questions.is_empty()
+        || request.questions.iter().any(|(name, question)| {
+            name.trim().is_empty()
+                || !matches!(question.kind.as_str(), "noul" | "choice" | "score")
+                || question.instructions.trim().is_empty()
+        })
+    {
+        return Err(GatewayError::InvalidFoundryRequest);
+    }
+    for (name, image) in request.assets {
+        if name.trim().is_empty() || image.kind != "image" || image.format.trim().is_empty() {
+            return Err(GatewayError::InvalidFoundryRequest);
+        }
+        // Check the encoding with bounded scratch space. Foundry validates the
+        // image format, references and question-specific criteria.
+        let mut decoder = base64::read::DecoderReader::new(
+            image.data_base64.as_bytes(),
+            &base64::engine::general_purpose::STANDARD,
+        );
+        if !matches!(std::io::copy(&mut decoder, &mut std::io::sink()), Ok(1..)) {
+            return Err(GatewayError::InvalidFoundryRequest);
+        }
+    }
+    Ok(())
 }
 
 fn validate_input(value: &serde_json::Value) -> GatewayResult<()> {
@@ -380,6 +478,103 @@ mod tests {
                 .unwrap();
         assert!(output["agent_reference"].get("version").is_none());
     }
+    #[test]
+    fn decision_is_a_separate_resource_operation() {
+        use http::Method;
+        let decision = FoundryBinding::MicrosoftDecision {
+            provider_id: Uuid::nil(),
+        };
+        let project = "https://account.services.ai.azure.com/api/projects/demo/";
+        assert_eq!(
+            decision.upstream_path(project).unwrap(),
+            "/providers/microsoft/v1/systemone"
+        );
+        assert_eq!(
+            binding().upstream_path(project).unwrap(),
+            "/api/projects/demo/openai/v1/responses"
+        );
+        let route = "/services/photo/*";
+        let uri = "/services/photo/systemone".parse().unwrap();
+        decision.validate_path(&Method::POST, &uri, route).unwrap();
+        assert!(decision.validate_path(&Method::GET, &uri, route).is_err());
+        for path in [
+            "/services/photo/responses",
+            "/services/photo/systemone?api-version=x",
+            "/services/photo/systemone/other",
+            "/services/other/systemone",
+        ] {
+            assert!(decision
+                .validate_path(&Method::POST, &path.parse().unwrap(), route)
+                .is_err());
+        }
+        for other in [
+            binding(),
+            FoundryBinding::EndpointPassthrough {
+                provider_id: Uuid::nil(),
+            },
+        ] {
+            assert!(other.validate_path(&Method::POST, &uri, route).is_err());
+        }
+    }
+
+    #[test]
+    fn decision_preserves_question_order_and_inline_image_references() {
+        let decision = FoundryBinding::MicrosoftDecision {
+            provider_id: Uuid::nil(),
+        };
+        let body = br#"{
+            "model":"demo-1.1","state":"image:a.png",
+            "questions":{
+                "z":{"type":"choice","instructions":"image:b.jpg","criteria":{"b":"image:b.jpg","a":"image:a.png"}},
+                "a":{"type":"score","instructions":"image:a.png","criteria":["0","1"]}
+            },
+            "assets":{
+                "a.png":{"type":"image","format":"png","data_base64":"iVBORw=="},
+                "b.jpg":{"type":"image","format":"jpeg","data_base64":"/9j/"}
+            }
+        }"#;
+        assert_eq!(decision.prepare_request(body).unwrap().as_slice(), body);
+        let text = br#"{"model":"demo","state":{"id":1},"questions":{"q":{"type":"noul","instructions":"q"}}}"#;
+        assert_eq!(decision.prepare_request(text).unwrap().as_slice(), text);
+        assert!(validate_decision_request(br#"{"model":"a","model":"b","state":"x","questions":{"q":{"type":"noul","instructions":"q"}}}"#).is_err());
+        for (field, invalid) in [
+            ("model", json!(" ")),
+            ("state", Value::Null),
+            ("questions", json!({})),
+            (
+                "questions",
+                json!({"q":{"type":"other","instructions":"q"}}),
+            ),
+            ("stream", json!(true)),
+            ("input", json!("x")),
+            ("asset", json!({})),
+            ("guardrails", json!([{}])),
+            (
+                "assets",
+                json!({"x":{"type":"image","url":"https://example.invalid"}}),
+            ),
+            (
+                "assets",
+                json!({"x":{"type":"file","format":"png","data_base64":"AQ=="}}),
+            ),
+            (
+                "assets",
+                json!({"x":{"type":"image","format":"png","data_base64":""}}),
+            ),
+            (
+                "assets",
+                json!({"x":{"type":"image","format":"png","data_base64":"not-base64"}}),
+            ),
+        ] {
+            let mut request: Value = serde_json::from_slice(text).unwrap();
+            request[field] = invalid;
+            assert_eq!(
+                validate_decision_request(&serde_json::to_vec(&request).unwrap()),
+                Err(GatewayError::InvalidFoundryRequest)
+            );
+        }
+    }
+
     #[test]
     fn passthrough_retains_definition_and_restricts_paths() {
         let b = FoundryBinding::EndpointPassthrough {

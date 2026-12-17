@@ -971,9 +971,27 @@ describe("Foundry connection and service editors", () => {
     expect(screen.getByRole("button",{name:"Save"}).disabled).toBe(true);expect(screen.getByRole("status").textContent).toContain("Providers first");view.unmount();
     const user=userEvent.setup();const next={...p,providers:[{id:"p1",name:"Production",enabled:true},{id:"p2",name:"Disabled",enabled:false}],projects:[{id:"project",name:"Research"}]};
     render(<FoundryEditor {...next}/>);fill("Name","research");await user.selectOptions(screen.getByLabelText("Foundry connection"),"p1");fill("Agent name","web-research");fill("Agent version (optional)","3");await user.selectOptions(screen.getByLabelText("Project (optional)"),"project");await user.selectOptions(screen.getByLabelText("Caller authentication"),"key_only");
-    await act(async()=>submit());expect(p.onSave).toHaveBeenLastCalledWith(expect.objectContaining({name:"research",project_id:"project",access:{skip_entra:true},foundry:{mode:"registered_agent",provider_id:"p1",agent_name:"web-research",agent_version:"3"}}));
+    await act(async()=>submit());expect(p.onSave).toHaveBeenLastCalledWith(expect.objectContaining({name:"research",project_id:"project",max_body_bytes:1048576,access:{skip_entra:true},foundry:{mode:"registered_agent",provider_id:"p1",agent_name:"web-research",agent_version:"3"}}));
     await user.selectOptions(screen.getByLabelText("Integration mode"),"endpoint_passthrough");expect(screen.queryByLabelText("Agent name")).toBeNull();await user.selectOptions(screen.getByLabelText("Project (optional)"),"");await user.selectOptions(screen.getByLabelText("Caller authentication"),"inherit");
-    await act(async()=>submit());expect(p.onSave).toHaveBeenLastCalledWith(expect.objectContaining({project_id:null,access:{skip_entra:false},foundry:{mode:"endpoint_passthrough",provider_id:"p1"}}));
+    await act(async()=>submit());expect(p.onSave).toHaveBeenLastCalledWith(expect.objectContaining({project_id:null,max_body_bytes:1048576,access:{skip_entra:false},foundry:{mode:"endpoint_passthrough",provider_id:"p1"}}));
+  });
+  it("registers Decision with the existing Foundry provider and shows the image endpoint", async () => {
+    const p = { ...props(), kind: "service" as const, providers: [{ id: "p1", name: "Production", enabled: true }] };
+    const user = userEvent.setup();
+    render(<FoundryEditor {...p}/>);
+    fill("Name", "decision");
+    await user.selectOptions(screen.getByLabelText("Foundry connection"), "p1");
+    await user.selectOptions(screen.getByLabelText("Integration mode"), "microsoft_decision");
+    expect(screen.queryByLabelText("Agent name")).toBeNull();
+    expect(screen.getByText("assets")).toBeTruthy();
+    expect(screen.getByText(/default to 10 MiB/)).toBeTruthy();
+    expect(screen.getByText(/services\/NAME\/systemone/)).toBeTruthy();
+    await act(async () => submit());
+    expect(p.onSave.mock.calls[0][0]).not.toHaveProperty("max_body_bytes");
+    expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({
+      route_pattern: "/services/decision/*", allowed_methods: ["POST"],
+      foundry: { mode: "microsoft_decision", provider_id: "p1" },
+    }));
   });
   it("edits an agent binding independently of route authentication and restores optional version",async()=>{
     const p={...props(),kind:"service" as const,providers:[{id:"p1",name:"Production",enabled:true}]};const user=userEvent.setup();

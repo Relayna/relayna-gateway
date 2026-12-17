@@ -4439,7 +4439,7 @@ impl AdminServiceStore for PostgresStore {
         .bind(request.enabled)
         .bind(&request.allowed_methods)
         .bind(request.timeout_ms)
-        .bind(request.max_body_bytes)
+        .bind(request.effective_max_body_bytes())
         .bind(service_cost_mode_str(request.cost_mode))
         .bind(request.estimated_cost_usd)
         .bind(Json(request.pricing_rules))

@@ -1,7 +1,7 @@
-# Azure Foundry agents and endpoint passthrough
+# Azure Foundry agents, Responses and Microsoft Decision 1.1
 
 Relayna Gateway can authenticate and govern requests before forwarding them
-to Microsoft Foundry Agent Service. Add an **Azure Foundry connection** in
+to Microsoft Foundry. Add an **Azure Foundry connection** in
 Providers, then register a **Foundry service**. Azure runs the agent and its tools;
 Relayna handles caller authentication, service permissions, limits and traffic
 records. The Rust gateway serves the same embedded Admin UI 4.0 deployment.
@@ -15,10 +15,12 @@ simulated connection checks.
 | --- | --- | --- |
 | **Registered agent** | An administrator fixes the Foundry agent name and optionally its version. | Applications should invoke one approved existing agent. Recommended for your research or Bing-grounded agent. |
 | **Foundry endpoint passthrough** | An authorized client supplies a model deployment or `agent_reference`, instructions and tools. | Trusted applications need the project's Responses API flexibility. |
+| **Microsoft Decision 1.1** | The caller names a deployment and supplies typed questions. | Classify text, structured data or inline images with [Decision](#2c-register-microsoft-decision-11). |
 
-Both expose **POST `/services/NAME/responses`**. They forward to the configured
+The first two modes expose **POST `/services/NAME/responses`**. They forward to the configured
 project's `/openai/v1/responses` endpoint. Passthrough does **not** skip Relayna
-verification and does not expose every Azure API.
+verification and does not expose every Azure API. Decision services expose only
+**POST `/services/NAME/systemone`** on the same provider connection.
 
 ```mermaid
 flowchart LR
@@ -26,29 +28,33 @@ flowchart LR
     G --> A[Azure token for the configured gateway identity]
     A --> F[Foundry project Responses API]
     F --> R[JSON or SSE with citations]
+    A --> D[Foundry resource Decision API]
+    D --> J[JSON answers and usage]
+    J --> C
     R --> C
 ```
 
 ## Prepare Azure
 
-1. Have a modern Foundry project and a deployed model or an existing agent that
-   supports the project Responses API. Copy its project endpoint, for example
+1. Have a modern Foundry project with a Decision deployment, a Responses model
+   or a registered agent. Copy its project endpoint, for example
    `https://research-demo.services.ai.azure.com/api/projects/research`.
 2. Choose a gateway identity. Configure Azure permissions for that identity, not
    the Relayna virtual key or the user's incoming Entra token.
-3. Grant the identity permission to invoke the required APIs on the project.
+3. For Decision, grant the gateway identity access to invoke the deployment on
+   the Foundry resource. For Responses, grant access to the project API.
    Microsoft recommends **Foundry Agent Consumer** for agent consumers;
    **Foundry User** includes broader project data actions needed for development
-   and project operations. Select the role appropriate to the API being used and
-   confirm a direct project Responses call succeeds. Agent-scoped roles apply
-   specifically to agent endpoints; this integration uses the **project** endpoint.
+   and project operations. Confirm the identity can call the selected API.
+   Agent-scoped roles apply specifically to agent endpoints. Responses uses
+   the **project** endpoint.
    See [Microsoft's current RBAC guidance](https://learn.microsoft.com/en-us/azure/foundry/concepts/rbac-foundry).
 4. Allow outbound access from every gateway replica to the project's HTTPS
    endpoint and the Azure identity endpoint. Private endpoint deployments still
    need working DNS and network access from the gateway.
 
-This integration targets the [modern project Responses API](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/responses-api).
-It does not translate classic assistant IDs, threads/runs APIs, published Agent
+The two Responses modes target the [modern project Responses API](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/responses-api).
+Gateway does not translate classic assistant IDs, threads/runs APIs, published Agent
 Application URLs, or per-agent protocol URLs. An existing classic agent needs a
 compatible modern agent before it can be registered here.
 
@@ -68,9 +74,10 @@ project endpoint, and an Azure identity method.
 | **Managed identity (Azure VM)** | Optional user-assigned client ID | Run on an Azure VM with its identity enabled and IMDS reachable. Blank client ID uses the system-assigned identity. App Service's separate identity endpoint is not supported. |
 | **Client secret** | Tenant ID, client ID and client secret | Store and rotate the Entra application secret through the connection editor. |
 
-The gateway requests scope `https://ai.azure.com/.default` (the equivalent resource
-for VM IMDS). Azure tokens are cached only in memory and refreshed before expiry. Concurrent
-requests for the same connection share its refresh; other connections do not wait.
+Responses and connection verification use `https://ai.azure.com/.default`.
+Decision uses `https://cognitiveservices.azure.com/.default`. VM IMDS uses the
+corresponding resource without `/.default`. Gateway caches tokens in memory and
+shares refreshes only within the same connection and token audience.
 Each replica acquires its own token. Editing or disabling a connection affects
 new requests through the shared database; identity changes invalidate its cached
 token on the next lookup. An in-flight request can finish with its existing token.
@@ -162,10 +169,10 @@ Open **Services → Register Foundry service**:
 
 ![Registered agent with a pinned version](assets/screenshots/foundry/registered-agent.png)
 
-Both Foundry modes require a route pattern ending in `/*`, such as
+All Foundry modes require a route pattern ending in `/*`, such as
 `/services/research-agent/*`. The UI generates this pattern. When using the admin
 API, an exact pattern such as `/research-agent` is rejected because callers need
-the child path `/responses`.
+a child path such as `/responses` or `/systemone`.
 
 The gateway inserts this reference into the upstream request:
 
@@ -194,15 +201,60 @@ A request may supply a model deployment, `instructions`, `tools`, or a supported
 available to the provider identity. Use a separate connection/project when
 applications require different Azure resource boundaries.
 
+## 2C. Register Microsoft Decision 1.1
+
+1. [Deploy Microsoft-Decision-1.1](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision)
+   and note the deployment name. Select **Services → Register Foundry service**.
+2. Name the service `decision`, select the existing Azure Foundry connection
+   for that resource, and choose **Microsoft Decision 1.1**. Keep the saved
+   project endpoint. Gateway takes its host and calls
+   `/providers/microsoft/v1/systemone` at the resource root.
+3. Save the service and configure caller access below. Restrict **allowed models**
+   to the deployment names callers should use. A project URL alone does not
+   restrict access to deployments on the resource. **Verify connection** tests
+   project access only. Check deployment access with the image example below.
+
+New Microsoft Decision services default to **10 MiB** (10,485,760 bytes)
+in both the Admin UI and the API. The limit applies to the entire JSON body.
+Base64 adds about one third to the image size, so keep the combined raw images
+below 7.5 MiB to leave room for the rest of the request.
+
+Existing services retain their saved limits. To change one, open **Services →
+Edit → Max body bytes** or set `max_body_bytes` in the service API.
+Stricter key, project and ingress limits still apply. Token admission estimates include encoded image
+strings, so check input and per-minute limits too. Usage records use the
+requested deployment name and token counts returned by Foundry when available.
+
 ## 3. Configure caller access
 
 ![Services filtered to a registered Foundry agent with its Edit action](assets/screenshots/foundry/services.png)
 
 Open the saved service's **Edit** action to configure permissions, authentication
-profiles, request limits and pricing. Both integration modes require an active,
+profiles, request limits and pricing. All modes require an active,
 unexpired Relayna virtual key with access to the service. In key policy, allow
 `internal-service`, `/services/*`, and the specific service name; a profile binding
 alone does not grant these permissions.
+
+On a fresh database, the default inherited policy permits LiteLLM traffic.
+For a dedicated Decision project, create a project policy layer with
+`POST /admin-ui/admin/policy-layers` and use a key owned by that project.
+Replace the UUID below with the Relayna project ID. Existing deployments
+should check all inherited allowlists before changing a shared policy.
+
+```json
+{
+  "kind": "project",
+  "scope_id": "REPLACE_WITH_RELAYNA_PROJECT_UUID",
+  "policy": {
+    "allowed_routes": ["/services/*"],
+    "allowed_providers": ["internal-service"]
+  }
+}
+```
+
+Link the `decision` service to the project. Allow the same route and provider
+on the key, and include the Azure deployment name in `allowed_models`.
+Choose the caller credentials according to the service profile.
 
 - **Relayna key only:** send the assigned/permitted Relayna key. No Entra token is
   needed for this service's identity check.
@@ -250,9 +302,56 @@ For an Entra profile, replace the authorization header with
 `Authorization: Bearer $ENTRA_JWT` and add `X-Relayna-Key: $RELAYNA_KEY` (or the
 configured header name).
 
+## Send an image to Microsoft Decision 1.1
+
+For a key-only service named `decision`, set `RELAYNA_URL`, `RELAYNA_KEY` and
+`DEPLOYMENT_NAME` in the environment. Run this Python example beside a local
+`parcel.png` file.
+
+```python
+import base64
+import json
+import os
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+body = {
+    "model": os.environ["DEPLOYMENT_NAME"],
+    "state": {"photo": "image:parcel.png"},
+    "assets": {
+        "parcel.png": {
+            "type": "image",
+            "format": "png",
+            "data_base64": base64.b64encode(Path("parcel.png").read_bytes()).decode("ascii"),
+        }
+    },
+    "questions": {
+        "label": {"type": "noul", "instructions": "Is a shipping label visible?"}
+    },
+}
+request = Request(
+    os.environ["RELAYNA_URL"].rstrip("/") + "/services/decision/systemone",
+    data=json.dumps(body).encode(),
+    headers={
+        "Authorization": "Bearer " + os.environ["RELAYNA_KEY"],
+        "Content-Type": "application/json",
+    },
+)
+with urlopen(request, timeout=120) as response:
+    print(json.load(response)["answers"]["label"]["noul"])
+```
+
+Use the plural `assets` map and raw base64 without a data URL prefix. Each
+`image:<name>` must match an asset name. References can appear in `state`,
+question instructions or `choice` criteria. Omit `assets` for text or JSON alone.
+Decision returns JSON for `noul`, `choice` and `score` questions. The response
+model can differ from your deployment name. Gateway accepts inline images only
+and leaves format support, reference resolution and criteria validation to Foundry.
+Avoid `input`, `stream`, `store`, query strings and external file URLs.
+
 ## Conversation and API boundaries
 
-This first integration is **stateless text invocation**. Relayna forces
+The two Responses modes support **stateless text invocation**. Relayna forces
 `store:false` and rejects stored conversation IDs, previous response IDs,
 background execution, item/file references and tool-result submissions. Send
 history as inline user/assistant messages instead:
@@ -267,7 +366,7 @@ history as inline user/assistant messages instead:
 }
 ```
 
-Only inline text is accepted. Image/audio/file inputs, persisted conversations,
+Only inline text is accepted on `/responses`. Image/audio/file inputs, persisted conversations,
 response retrieval/cancellation, agent creation, file management and Azure
 management APIs are outside this route. No query parameters are accepted. The
 upstream API path is fixed, so a caller cannot replace it with another Azure URL.
@@ -326,6 +425,10 @@ Create a service with `POST /admin-ui/admin/services`:
 
 For passthrough, replace `foundry` with
 `{"mode":"endpoint_passthrough","provider_id":"REPLACE_WITH_CONNECTION_UUID"}`.
+For Decision, name the service `decision`, set the route to `/services/decision/*`
+and use `{"mode":"microsoft_decision","provider_id":"REPLACE_WITH_CONNECTION_UUID"}`
+as the entire `foundry` object.
+
 Do not combine Foundry bindings with a generic upstream URL, static service
 credential, fallback service, Accessa channel or Studio service ID. Configure
 Azure credentials on the provider instead. PATCH the same resources to change a
@@ -337,7 +440,7 @@ and key assignments remain in place.
 | Symptom | Cause and corrective action |
 | --- | --- |
 | `invalid_foundry_configuration` | Check the complete project endpoint, identity IDs, required secret and provider UUID. Use POST only. Remove generic upstream/credential/fallback/Accessa/Studio fields. The referenced provider must exist and be Azure Foundry. A disabled provider must be enabled before invocation. |
-| `invalid_foundry_request` | Use `/services/NAME/responses` without a query string. Send inline text. Remove state/background fields and, for registered agents, definition overrides such as `model`, `instructions` or `tools`. |
+| `invalid_foundry_request` | Omit query strings. For `/systemone`, check the deployment name, state, questions and base64 assets. For `/responses`, send inline text. Remove state/background fields and, for registered agents, definition overrides such as `model`, `instructions` or `tools`. |
 | `foundry_credential_unavailable` (502) | Check the client secret or workload assertion, Azure tenant/client IDs, federated credential configuration, VM IMDS access, and network connectivity. Token error bodies are intentionally not returned to callers. |
 | Azure 401/403 | Check the gateway identity's Azure role/scope and the project's access configuration. Relayna profile claims and Azure RBAC are separate checks. |
 | Azure 404 | Confirm the project endpoint, agent API name and pinned version exist in that project. |
@@ -347,14 +450,16 @@ and key assignments remain in place.
 
 ## Upgrade and verification
 
-The additive migration stores nullable Foundry configuration on providers and
-services and adds a provider foreign key. Existing LiteLLM and generic services
-retain their behavior. Upgrade all replicas before configuring Foundry; do not
-route Foundry traffic to an older binary. Disable Foundry services before rolling
-back, and retain the additive database columns.
+Decision uses the existing Foundry binding JSON and requires no new migration.
+Upgrade all replicas before saving a Decision binding. Before rolling back to
+a version without this mode, delete or convert those bindings.
+
+The original Foundry migration stores nullable Foundry configuration on
+providers and services and adds a provider foreign key. Existing LiteLLM and
+generic services retain their behavior.
 
 The mock E2E test exercises real admin HTTP, PostgreSQL, Redis and Pingora against
-local Azure-token and Foundry Responses mocks:
+local Azure token, Foundry Responses and Decision mocks:
 
 ```bash
 DATABASE_URL=postgres://postgres:postgres@127.0.0.1:15432/relayna_gateway \
