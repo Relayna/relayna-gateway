@@ -27,9 +27,9 @@ The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 | Run a task | [Register an SDK service](relayna-task-services.md) | Follow an accepted ID to terminal status, result and Gateway usage. |
 
 Gateway handles access and metering. The [SDK](https://github.com/Relayna/relayna-sdk)
-runs the worker, [Spooltail](https://github.com/Relayna/relayna-spooltail)
-retains events and [Studio](https://github.com/Relayna/relayna-studio) helps
-you investigate tasks. See the [Relayna component map](https://github.com/Relayna/relayna)
+runs the worker and [Studio](https://github.com/Relayna/relayna-studio) helps
+you investigate tasks. The [portable services preview](relayna-task-services.md#portable-services-preview)
+covers Spooltail and RabbitMQ with Redis. See the [Relayna component map](https://github.com/Relayna/relayna)
 for the full local stack.
 
 ## What Runs

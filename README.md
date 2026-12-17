@@ -104,7 +104,9 @@ Provider keys, operator tokens, virtual keys, Studio credentials and request pro
 ## Relayna integration
 
 The [Relayna SDK](https://github.com/Relayna/relayna-sdk) publishes tasks
-to [Spooltail](https://github.com/Relayna/relayna-spooltail) and runs workers.
+and runs workers. The [portable services preview](docs/relayna-task-services.md#portable-services-preview)
+uses the same Gateway API for standard, interactive and conversational
+services on [Spooltail](https://github.com/Relayna/relayna-spooltail) or RabbitMQ with Redis.
 [Studio](https://github.com/Relayna/relayna-studio) lets operators investigate
 task history. For the full stack, see the [Relayna component map](https://github.com/Relayna/relayna)
 and [deployment profiles](https://github.com/Relayna/relayna-deploy).

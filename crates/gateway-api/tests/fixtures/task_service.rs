@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 const TASK_ID: &str = "core.task-1";
 const SDK_SERVICE: &str = "example-worker";
-const SERVICE_CREDENTIAL: &str = "fixture-sdk-credential";
+pub(super) const SERVICE_CREDENTIAL: &str = "fixture-sdk-credential";
 
 struct MockSdk {
     submitted: AtomicBool,
@@ -132,14 +132,7 @@ fn retained_history(task: &str, query: Option<&str>) -> Response {
     Json(json!({"task_id":task,"count":events.len(),"events":events})).into_response()
 }
 
-async fn sdk(
-    State(state): State<Arc<MockSdk>>,
-    method: Method,
-    OriginalUri(uri): OriginalUri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    state.requests.fetch_add(1, Ordering::SeqCst);
+pub(super) fn assert_sdk_credentials(headers: &HeaderMap) {
     assert!(
         headers.get("authorization").is_some_and(
             |value| value.as_bytes() == format!("Bearer {SERVICE_CREDENTIAL}").as_bytes()
@@ -157,6 +150,17 @@ async fn sdk(
     ] {
         assert!(!headers.contains_key(header), "forwarded {header}");
     }
+}
+
+async fn sdk(
+    State(state): State<Arc<MockSdk>>,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    state.requests.fetch_add(1, Ordering::SeqCst);
+    assert_sdk_credentials(&headers);
     if let Some(task) = uri
         .path()
         .strip_prefix("/history/")
@@ -308,7 +312,7 @@ async fn sdk(
     }
 }
 
-async fn task_key(
+pub(super) async fn task_key(
     store: &PostgresStore,
     project_id: Uuid,
     service_names: Vec<String>,

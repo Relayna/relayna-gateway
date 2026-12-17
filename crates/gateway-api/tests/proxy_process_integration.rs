@@ -30,6 +30,8 @@ use std::{
 use tokio::{net::TcpListener, sync::Semaphore, task::JoinHandle, time};
 use uuid::Uuid;
 
+#[path = "fixtures/portable_services.rs"]
+mod portable_services;
 #[path = "fixtures/task_service.rs"]
 mod task_service;
 
@@ -2349,6 +2351,7 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
         .unwrap();
     assert!(events.contains("id: done"));
     task_service::check_revision_usage(&client, &proxy, &store, project.id).await;
+    portable_services::check_profiles(&client, &proxy, &store, project.id, key).await;
     let result: Value = get("/result")
         .send()
         .await
