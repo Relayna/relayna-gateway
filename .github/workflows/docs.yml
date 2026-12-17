@@ -115,6 +115,13 @@ jobs:
           path: target/docs-release-assets/v1.9.1
           persist-credentials: false
 
+      - name: Check out archived v1.10.0 documentation assets
+        uses: actions/checkout@v4
+        with:
+          ref: 83d687507afa0f934a71ff5e38e397f77245c9e0
+          path: target/docs-release-assets/v1.10.0
+          persist-credentials: false
+
       - name: Verify gateway documentation anchors
         run: |
           grep -q "Relayna Gateway" README.md
@@ -174,6 +181,10 @@ jobs:
           (cd target/docs-release-assets/v1.9.1 && sha256sum -c gateway-1.9.1-evidence-SHA256SUMS)
           mkdir -p site/assets/releases/v1.9.1
           cp target/docs-release-assets/v1.9.1/* site/assets/releases/v1.9.1/
+
+          (cd target/docs-release-assets/v1.10.0 && sha256sum -c gateway-1.10.0-evidence-SHA256SUMS)
+          mkdir -p site/assets/releases/v1.10.0
+          cp target/docs-release-assets/v1.10.0/* site/assets/releases/v1.10.0/
 
       - name: Upload Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

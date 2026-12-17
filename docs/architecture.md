@@ -182,7 +182,12 @@ Foundry uses the registered service and its configured identity.
 
 The global task API routes service-qualified IDs to an exact task service
 registration. It reuses registered service authorization and delegates durable
-submission, interactions, status, history, and replay to the SDK. Result
+submission, interactions, status, history, and replay to the SDK. For
+[portable services](relayna-task-services.md#portable-services-preview),
+Gateway forwards discovery unchanged. Both URL forms select the registered
+HTTP origin. Only the service and worker need access to Spooltail or to
+RabbitMQ and the service's Redis store. Gateway's Redis counters and
+PostgreSQL usage ledger remain independent of that choice. Result
 and attachment endpoints project retained SDK status without adding task
 state to Gateway. Task registrations can opt into [conversation command
 validation](relayna-task-services.md#enable-conversation-commands). Gateway

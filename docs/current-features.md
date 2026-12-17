@@ -1,5 +1,14 @@
 # Current Feature Highlights
 
+## Task interactions and revision usage (1.10.0)
+
+[Discover a task service](relayna-task-services.md#discover-the-mode) before
+showing controls. Standard workers accept submissions, interactive workers
+can request decisions and conversational workers can publish revisions.
+Gateway checks both registered and global routes against the same service
+grant. [Revision usage](relayna-task-services.md#read-revision-usage) reports
+retained worker measurements separately from request costs.
+
 ## Buffered requests (1.9.1)
 
 Gateway reduces repeat policy lookups and releases request buffers earlier.

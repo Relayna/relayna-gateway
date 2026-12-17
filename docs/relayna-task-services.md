@@ -1,10 +1,10 @@
 # Relayna Task Services
 
-Register a Spooltail-backed Relayna SDK HTTP service to expose submission,
-interactions, cancellation, status, history, and a resumable event stream on
-Gateway's proxy listener. Gateway applies caller access and serves task usage from its own
-ledger. The SDK publishes and executes tasks and reads status and results from
-Spooltail.
+Register a Relayna SDK HTTP service to submit tasks, follow progress and
+read results through Gateway. The SDK runs the worker and retains task
+state. Gateway enforces access and serves task usage from its own ledger.
+See the [portable services preview](#portable-services-preview) for mode
+selection and the [local echo example](#run-locally) for a pinned Spooltail setup.
 
 ## Choose the API
 
@@ -17,21 +17,145 @@ once, then keep the returned ID for every read and any retry.
 | --- | --- | --- |
 | Operator → private control listener (8081) | Scoped operator token | Service registration, project and key policy |
 | Client → proxy listener (8080) | Virtual key and any required front-door identity | Capabilities, submission, status and usage |
-| Gateway → private SDK origin | Registered service credential | The SDK and worker share the intended Spooltail topics |
+| Gateway → private SDK origin | Registered service credential | The SDK and worker use the same backend and isolated service state |
 
 The [interaction routes](#send-an-interaction) require a Gateway build with
 interaction support and an SDK service that advertises it. For a local echo
 worker, follow [Run locally](#run-locally) first. Keep the control listener
 private and use synthetic inputs only.
 
+## Portable services preview
+
+Use Gateway 1.10.0 or later with a portable SDK service. The Docker preview runs all six services on Spooltail. Use a
+separate disposable deployment for RabbitMQ and Redis tests. The pinned
+echo example below predates portable discovery.
+See the [service profile specification](https://github.com/Relayna/relayna-protocol/blob/0b1dc29a8ec69610cc1f774be7fd9ec31d6fbd36/docs/portable-services.md)
+and [Gateway OpenAPI document](https://github.com/Relayna/relayna-protocol/blob/0b1dc29a8ec69610cc1f774be7fd9ec31d6fbd36/contracts/v1.0/gateway.openapi.yaml)
+for the preview wire contract.
+
+### Discover the mode
+
+With the caller's key, request `GET /services/{service}/relayna/capabilities`.
+Gateway forwards the SDK response unchanged. Here are the relevant fields
+for a standard service on RabbitMQ and Redis.
+
+```json
+{
+  "topology_kind": "rabbitmq_redis",
+  "feature_flags": ["relayna.service.v1", "relayna.task_history.v1", "relayna.cancel.v1"],
+  "service_profile": {
+    "version": "1.0",
+    "backend": "rabbitmq_redis",
+    "mode": "standard",
+    "title": "Report",
+    "description": "Format supplied text as a report",
+    "input_schema": {
+      "type": "object",
+      "properties": {"text": {"type": "string"}, "title": {"type": "string"}},
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "side_effects": "read_only",
+    "output": "text",
+    "cancellation": true
+  }
+}
+```
+
+Require both `relayna.service.v1` and a valid `service_profile` version
+`1.0`. Its `backend` must match `topology_kind` and be either `spooltail` or
+`rabbitmq_redis`. Only Spooltail services advertise native `spooltail.*`
+features. Use the portable flags on either backend. If neither opt-in
+marker is present, use the service's existing legacy contract. If only
+one is present or the fields conflict, stop before submitting or offering
+actions.
+
+| Mode | Additional SDK discovery fields | Registration access | Client behavior |
+| --- | --- | --- | --- |
+| `standard` | Neither interaction nor conversation flag or descriptor | `relayna_tasks: true` | Submit the form and follow the task. Offer no interaction commands. |
+| `interactive` | `relayna.interactions.v1` and `interaction` version `1.0` | `relayna_tasks: true` | Show only declared actions permitted by the current task. |
+| `conversational` | Interactive pair plus `relayna.conversation.v1` and `conversation` version `1.0` | `relayna_tasks: true` and `relayna_conversation: true` | Bind every command to the current revision. Offer message, restore or finish only when supported and allowed. |
+
+Build the form from the flat object in `service_profile.input_schema`.
+An interaction descriptor must agree on title and schema. A conversation
+descriptor must agree on `output` (`text` or `sources`) and `side_effects`
+(`read_only` or `external`). Use actual result text or source material for
+follow-ups. Never automatically run external actions or infer approval from
+a read-only declaration.
+
+Discovery describes the service. It cannot change key permissions or
+registration settings. Gateway validates the interaction envelope on both
+aliases. The SDK must omit or reject unsupported operations and enforce
+live action and approval checks. For interactive and conversational
+services, configure the SDK's `authorize_interaction` callback. A missing
+callback or a denied command can yield 403 even with a valid Gateway grant.
+Keep the SDK origin private and authenticate Gateway there.
+
+When changing a registration to standard or interactive, explicitly set
+`relayna_conversation: false` because an omitted access field retains its
+previous value.
+
+### Follow a portable task
+
+For example, after [checking access](#check-access-before-submitting) for
+a registration named `report`, send the following body once to
+`POST /v1/tasks?service=report` with `Content-Type: application/json`.
+Use a fresh local ID for each new task.
+
+```json
+{"task_id":"report~sample-1","payload":{"text":"A","title":"Sample"}}
+```
+
+1. Expect 202 with the same `task_id`. The equivalent submission URL is
+   `/services/report/tasks`. Keep the full ID across aliases and retries.
+2. Read `GET /v1/tasks/report~sample-1` or `GET /services/report/status/report~sample-1`.
+   With `relayna.task_history.v1`, page through `GET /v1/tasks/report~sample-1/history`
+   in batches of up to 64 events. URL-encode the last processed event ID as
+   `after` for the next page. Resume `GET /v1/tasks/report~sample-1/events`
+   with the same opaque ID in `Last-Event-ID`. Recover from a 410 or SSE
+   gap using [retained history and latest status](#call-the-task-service).
+3. Offer graceful cancellation only with both `cancellation: true` and
+   `relayna.cancel.v1`. Send an empty `POST /v1/tasks/report~sample-1/cancel`
+   and watch for the terminal event. Completion can win the race.
+4. Read `GET /v1/tasks/report~sample-1/result` after completion and
+   `GET /v1/tasks/report~sample-1/usage` for [Gateway accounting](#usage-and-pricing).
+   The separate [revision usage](#read-revision-usage) route returns 404
+   without conversation opt-in. Worker measurements never add to ledger totals.
+
+For an interactive `review` task at `waiting_for_approval`, show the current
+question and wait for the user's decision. If `approve` is allowed, copy
+`event.meta.interaction.question.id` to `question_id` and the current
+`revision` to `expected_revision`. For example, an explicit decline at
+revision zero sends this body to `POST /v1/tasks/review~sample-2/interactions`.
+
+```json
+{
+  "interaction_id": "decision-1",
+  "action": "approve",
+  "question_id": "q1",
+  "expected_revision": 0,
+  "input": {"approved": false}
+}
+```
+
+Follow the [interaction receipt](#send-an-interaction) to a worker decision.
+The review example has no finish command. For conversational services,
+see [conversation commands and snapshots](#enable-conversation-commands).
+
 ## Register the SDK service
 
-Run the SDK HTTP service and worker with the same configured task destination
-and status topic. Use dedicated task and status topics for each SDK service
-when sharing a broker. Anyone granted access to a registered task service can
-read tasks on its status topic by ID. In the trusted single-machine deployment,
-keep the SDK and broker privately reachable. Studio uses the SDK base URL
-directly for `/relayna/capabilities` discovery and `/history/{task_id}` replay.
+Register the private HTTP origin. Keep broker addresses and credentials
+out of registration metadata, discovery and client code. Configure the
+SDK and worker with the same backend. Isolate Spooltail topics or RabbitMQ
+queues and Redis state per service and trust boundary. Use a service Redis
+store separate from Gateway's control Redis. Anyone granted access to a
+registration can address its tasks by ID.
+
+Drain active tasks before changing backends. To retain access to old IDs,
+keep their registration pointed at the original state and use a new
+registration for new work. Changing a backend does not migrate history.
+In the trusted single-machine deployment, Studio uses the private SDK base
+URL directly for `/relayna/capabilities` discovery and `/history/{task_id}` replay.
 
 Send this example as JSON to `POST /admin-ui/admin/services` on the control
 listener with an operator token that has `services:update`. Set the upstream
@@ -115,7 +239,7 @@ in `Authorization` and the Relayna key in the configured Relayna key header.
 | `GET /relayna/capabilities` | Returns this SDK registration's capability document. |
 | `POST /tasks` | Returns `202 {"task_id":"..."}` after durable publication or confirmation of an equivalent submission. A conflicting submission for the same ID returns `409 {"detail":"..."}`. |
 | `POST /tasks/{task_id}/interactions` | [Send an interaction](#send-an-interaction) to an existing task and receive the SDK receipt. |
-| `POST /tasks/{task_id}/cancel` | Takes an empty body. Returns `202 {"task_id":"..."}` after durable acceptance of a cancellation request, `404` for an unknown task, or `409` if the SDK observes a terminal status before acceptance. |
+| `POST /tasks/{task_id}/cancel` | Takes an empty body. Returns `202 {"task_id":"..."}` after durable acceptance of a cancellation request, or `409` if the SDK observes a terminal status before acceptance. SDKs that check task existence may return `404` for an unknown ID. |
 | `GET /tasks/{task_id}/revisions/usage` | Read [worker measurements by revision](#read-revision-usage) on conversational task registrations. |
 | `GET /status/{task_id}` | Returns `{task_id,event}`. The terminal event is `completed`, `failed`, or `cancelled` and includes the result when recorded. An ID with no status yet returns `404`. |
 | `GET /history/{task_id}?after=<event_id>` | Returns `{task_id,count,events}` after the optional exclusive cursor. An unavailable cursor returns `410` with `detail.earliest_event_id`, which may be null. |

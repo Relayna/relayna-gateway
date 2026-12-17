@@ -11,11 +11,11 @@ Relayna Gateway is the Rust control plane and proxy for Relayna AI traffic. It g
 
 The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-compatible traffic to LiteLLM or direct providers, records usage events, and exposes an operator admin portal from the same binary.
 
-[What's new in 1.9.1](releases.md) · [Upgrade safely](deployment.md#upgrade-to-191) · [Release evidence](benchmarks/v1.9.1.md)
+[What's new in 1.10.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1100) · [Release evidence](benchmarks/v1.10.0.md)
 
 ## Start with a task
 
-These guides follow [Gateway v1.9.1](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.1).
+These guides follow [Gateway v1.10.0](releases.md).
 The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 
 | Goal | Guide | Checkpoint |
@@ -27,9 +27,9 @@ The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 | Run a task | [Register an SDK service](relayna-task-services.md) | Follow an accepted ID to terminal status, result and Gateway usage. |
 
 Gateway handles access and metering. The [SDK](https://github.com/Relayna/relayna-sdk)
-runs the worker, [Spooltail](https://github.com/Relayna/relayna-spooltail)
-retains events and [Studio](https://github.com/Relayna/relayna-studio) helps
-you investigate tasks. See the [Relayna component map](https://github.com/Relayna/relayna)
+runs the worker and [Studio](https://github.com/Relayna/relayna-studio) helps
+you investigate tasks. The [portable services preview](relayna-task-services.md#portable-services-preview)
+covers Spooltail and RabbitMQ with Redis. See the [Relayna component map](https://github.com/Relayna/relayna)
 for the full local stack.
 
 ## What Runs

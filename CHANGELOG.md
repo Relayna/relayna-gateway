@@ -4,6 +4,36 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.10.0 - 2026-12-17
+
+### Relayna task services
+
+- Submit an interaction at `POST /v1/tasks/{task_id}/interactions` or
+  `POST /services/{service}/tasks/{task_id}/interactions`. Gateway applies
+  the service grant and policy, preserves command targets across guardrail
+  rewrites and records matching SDK acceptance receipts in task usage.
+- Enable `access.relayna_conversation` on a task registration to require
+  command revisions and validate messages and snapshot restores. Read worker
+  measurements at `GET /v1/tasks/{task_id}/revisions/usage` or the matching
+  service route. These measurements stay separate from Gateway billing.
+- Use the [portable service guide](https://relayna.github.io/relayna-gateway/relayna-task-services/#portable-services-preview)
+  to discover standard, interactive and conversational SDK services on
+  Spooltail or RabbitMQ with Redis. Both Gateway route families use the
+  same service permissions.
+
+### Compatibility
+
+- Existing task registrations accept interaction requests subject to
+  policy and SDK authorization. Conversation validation is opt-in.
+  No PostgreSQL or Redis migration is required from v1.9.1.
+  See [upgrade and rollback](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-1100).
+
+### Release validation
+
+- The [v1.10.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.10.0/)
+  covers 224 fresh-pod trials on native amd64. All six payload sizes had at
+  least three resource-stable confirmations. Of 18 confirmations, 15 were HTTP-clean.
+
 ## 1.9.1 - 2026-12-14
 
 ### Performance

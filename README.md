@@ -15,7 +15,7 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [v1.9.1](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.1).
+These workflows target [Gateway v1.10.0](docs/releases.md).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
@@ -104,7 +104,9 @@ Provider keys, operator tokens, virtual keys, Studio credentials and request pro
 ## Relayna integration
 
 The [Relayna SDK](https://github.com/Relayna/relayna-sdk) publishes tasks
-to [Spooltail](https://github.com/Relayna/relayna-spooltail) and runs workers.
+and runs workers. The [portable services preview](docs/relayna-task-services.md#portable-services-preview)
+uses the same Gateway API for standard, interactive and conversational
+services on [Spooltail](https://github.com/Relayna/relayna-spooltail) or RabbitMQ with Redis.
 [Studio](https://github.com/Relayna/relayna-studio) lets operators investigate
 task history. For the full stack, see the [Relayna component map](https://github.com/Relayna/relayna)
 and [deployment profiles](https://github.com/Relayna/relayna-deploy).
@@ -146,6 +148,11 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.10.0** routes task interactions, validates conversation commands
+on opted-in services and exposes per-revision worker usage. See the
+[service guide](docs/relayna-task-services.md), [upgrade steps](docs/deployment.md#upgrade-to-1100)
+and [benchmark results](docs/benchmarks/v1.10.0.md).
 
 Version **1.9.1** reduces duplicate policy queries and releases buffered
 request data earlier. See the [upgrade guide](docs/deployment.md#upgrade-to-191)
