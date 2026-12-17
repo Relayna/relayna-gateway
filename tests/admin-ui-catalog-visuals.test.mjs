@@ -174,3 +174,46 @@ const values = visual => visual.distribution.map(item => item.value);
 }
 
 console.log("ok - catalog configuration coverage, scoped relationships, protocol contracts, unknown states, original forms, escaping and row actions");
+
+{
+  const { window } = new JSDOM("<body></body>");
+  const route = "/v1/messages";
+  const owner = { name: "Old", enabled: false, revision: "old-revision", fallback_when_disabled: false };
+  const inventory = {
+    openai_routes: [], anthropic_routes: [{ route, route_id: "messages", enabled: true, mode: "direct_litellm_passthrough" }],
+    owners: { [route]: owner }, upstreams: { [route]: "internal-service" },
+    connections: [
+      { id: "new", provider: "vllm", service_name: "gpu", name: "Local <b>gpu</b>", routes: [route] },
+      { id: "native", provider: "anthropic", name: "Anthropic", routes: [] },
+    ],
+  };
+  const { groups } = groupProviderRoutes(inventory, []);
+  assert.equal(groups[0].anthropic[0].mode, "managed_by_gateway");
+  assert.equal(groups[0].anthropic[0].takeover, true);
+  let request;
+  let pending;
+  const open = new Function("document", "FormData", "api", "showContentDrawer", "handleAsync", "esc", "attr", "providerName",
+    `const routes = () => {}, setNotice = () => {};
+    ${sourceFunction("ownershipRows")}
+    async ${sourceFunction("saveRouteOwner")}
+    ${sourceFunction("openRouteTakeover")}
+    return inventory => openRouteTakeover(inventory, ownershipRows(inventory), null);`)(
+    window.document, window.FormData, (path, options) => { request = [path, JSON.parse(options.body)]; },
+    (_, form) => { window.document.body.append(form); return () => {}; },
+    callback => event => { pending = callback(event); }, esc, esc, value => value,
+  );
+  open(inventory);
+  const form = window.document.querySelector("form");
+  assert.equal(form.querySelector("b"), null);
+  assert.equal(form.checkValidity(), false);
+  assert.equal(form.elements.fallback.checked, false);
+  assert.equal(form.elements.disable_native_id.checked, false);
+  form.elements.confirmed_path.checked = true;
+  form.elements.disable_native_id.checked = true;
+  form.requestSubmit();
+  await pending;
+  assert.deepEqual(request, ["/admin-ui/admin/provider-routes/messages/takeover", {
+    action: "assign", provider_id: "new", confirmed_path: route, expected_revision: owner.revision,
+    fallback_when_disabled: false, disable_native_id: "native",
+  }]);
+}

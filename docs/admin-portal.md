@@ -534,7 +534,7 @@ Open **Routes** to review registered service routes, including provider-managed
 routes, and inference routes grouped
 by their configured upstream provider. On a fresh Gateway, **Provider routes**
 prompts you to open **Providers**. Saved inference route settings become
-visible here when Gateway can select a native or LiteLLM upstream for them.
+visible here when Gateway can select a native, LiteLLM or assigned upstream for them.
 Route enablement controls whether requests are accepted, while the provider
 group identifies where eligible requests are forwarded.
 
@@ -593,6 +593,70 @@ select **Enable** to apply the dedicated route. The row initially shows
 passthrough until you enable it. After activation, **Disable** blocks both
 `/v1/audio/transcriptions` and `/audio/transcriptions`. See the
 [transcription setup and request example](litellm-passthrough.md#audio-transcriptions).
+
+#### Give a connection exclusive ownership of an inference route
+
+In **Routes → Route ownership**, choose **Take over route**. You can also start
+from **Providers → Configure → Take over route** for an enabled connection.
+The following table describes which choices Gateway offers.
+
+| Route ID | Canonical POST path | Eligible saved connections |
+| --- | --- | --- |
+| `responses` | `/v1/responses` | vLLM, Ollama, LiteLLM |
+| `messages` | `/v1/messages` | vLLM, SGLang, Ollama, LiteLLM |
+| `chat-completions` | `/v1/chat/completions` | vLLM, SGLang, Ollama, LiteLLM |
+| `embeddings` | `/v1/embeddings` | vLLM, SGLang, Ollama, LiteLLM |
+
+1. Verify the deployed model supports the exact path and wire format, including
+   streaming and any tools your callers use. Gateway forwards the canonical
+   path and query without translating schemas or model names. It does not
+   probe the deployment. Registered services still take precedence on
+   unversioned aliases such as `/embeddings`. Otherwise `/responses`,
+   `/messages`, `/chat/completions` and `/embeddings` share their canonical owner.
+2. Check **Virtual keys → Provider access**. The canonical route must be
+   enabled. Service-backed connections require the route, `internal-service`
+   and an explicit grant for the linked service. Link that service to the
+   project or individual key. Existing service links also grant their usual
+   service paths under Gateway policy. A legacy LiteLLM connection requires
+   the route and `litellm`. Routing changes never expand an existing key's grants.
+3. Select the new owner, confirm compatibility, and save. Only this route
+   changes by default. For example, taking over Messages leaves Anthropic
+   token counting and batches alone. The separate **Also disable** option
+   turns off the saved native connection for all routes. Deployment-provided
+   connections can still participate in default routing.
+4. Send a test request and check **Usage** and **Audit log**. Takeovers use
+   Gateway-managed HTTP, including SSE. They suspend direct LiteLLM bearer
+   passthrough and WebSocket upgrades for the selected route.
+
+A disabled owner blocks requests unless you selected **Use default routing
+when this connection is disabled**. That option runs normal provider
+selection and authorization until the owner is re-enabled. Gateway never
+replays an upstream failure to a second provider. Choose **Restore default**
+to remove the assignment before deleting the owner or moving a legacy
+LiteLLM owner to service routes. Re-enable any globally disabled connection
+separately in **Providers**.
+
+For automation, read `GET /admin-ui/admin/provider-routes` with `usage:read`.
+Use `connections[].id` and `connections[].routes` to choose an enabled
+connection. Send the following JSON to
+`POST /admin-ui/admin/provider-routes/responses/takeover` with
+`policies:update`, `providers:update` and `services:update`, replacing the
+example ID with your connection ID.
+
+```json
+{
+  "action": "assign",
+  "provider_id": "00000000-0000-4000-8000-000000000001",
+  "confirmed_path": "/v1/responses",
+  "fallback_when_disabled": false
+}
+```
+
+For a replacement, include `expected_revision` from
+`owners["/v1/responses"].revision`. The optional `disable_native_id` must
+identify the matching enabled native connection. To restore, send
+`{"action":"restore","expected_revision":"<current revision>"}` to the same
+URL. On HTTP 409, reload the inventory and review the new state before retrying.
 
 ### 7. Create the project
 

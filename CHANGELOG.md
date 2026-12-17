@@ -4,6 +4,10 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+- Assign a saved provider to Responses, Messages, chat completions or
+  embeddings in Routes or Providers. Restore default routing per endpoint.
+  Added the `POST /messages` alias for `/v1/messages`.
+
 - Register Microsoft Decision 1.1 on an existing Azure Foundry connection.
   Send text, JSON and inline image `assets` to `POST /services/{name}/systemone`.
   New Decision services default to a 10 MiB request body limit.

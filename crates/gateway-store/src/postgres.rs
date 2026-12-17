@@ -1,6 +1,8 @@
+mod route_takeover;
 use async_trait::async_trait;
 use chrono::Datelike;
 use gateway_core::observability::{CustomerUsageFilter, CustomerUsageRow};
+use gateway_core::route_takeover::{RouteChange, RouteOwner, RuntimeOwner};
 use gateway_core::{
     access::{
         ManagedIdentityBinding, ManagedIdentityCreateRequest, ManagedIdentityPatchRequest,
@@ -2820,11 +2822,12 @@ impl OperatorTokenStore for PostgresStore {
     }
 }
 
-#[async_trait]
-impl AdminAuditStore for PostgresStore {
-    async fn record_audit_event(&self, event: AuditEventCreate) -> GatewayResult<AuditEvent> {
-        sqlx::query(
-            r#"
+async fn insert_audit_event<'a>(
+    executor: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
+    event: AuditEventCreate,
+) -> GatewayResult<AuditEvent> {
+    sqlx::query(
+        r#"
             INSERT INTO audit_events (
                 actor_token_id,
                 actor_member_id,
@@ -2852,21 +2855,27 @@ impl AdminAuditStore for PostgresStore {
                 user_agent,
                 created_at
             "#,
-        )
-        .bind(event.actor_token_id)
-        .bind(event.actor_member_id)
-        .bind(event.action)
-        .bind(event.target_type)
-        .bind(event.target_id)
-        .bind(event.before.map(Json))
-        .bind(event.after.map(Json))
-        .bind(event.request_id)
-        .bind(event.ip)
-        .bind(event.user_agent)
-        .fetch_one(&self.pool)
-        .await
-        .and_then(audit_event_from_row)
-        .map_err(|_| GatewayError::StoreUnavailable)
+    )
+    .bind(event.actor_token_id)
+    .bind(event.actor_member_id)
+    .bind(event.action)
+    .bind(event.target_type)
+    .bind(event.target_id)
+    .bind(event.before.map(Json))
+    .bind(event.after.map(Json))
+    .bind(event.request_id)
+    .bind(event.ip)
+    .bind(event.user_agent)
+    .fetch_one(executor)
+    .await
+    .and_then(audit_event_from_row)
+    .map_err(|_| GatewayError::StoreUnavailable)
+}
+
+#[async_trait]
+impl AdminAuditStore for PostgresStore {
+    async fn record_audit_event(&self, event: AuditEventCreate) -> GatewayResult<AuditEvent> {
+        insert_audit_event(&self.pool, event).await
     }
 
     async fn list_audit_events(&self, query: AuditEventQuery) -> GatewayResult<Vec<AuditEvent>> {
@@ -3501,6 +3510,17 @@ impl OpenAiRouteSettingsLookup for PostgresStore {
 
 #[async_trait]
 impl AdminProviderConfigStore for PostgresStore {
+    async fn list_route_owners(&self) -> GatewayResult<Vec<RouteOwner>> {
+        route_takeover::list(self).await
+    }
+    async fn change_route_owner(
+        &self,
+        route: Route,
+        change: RouteChange,
+        audit: AuditEventCreate,
+    ) -> GatewayResult<Option<RouteOwner>> {
+        route_takeover::change(self, route, change, audit).await
+    }
     async fn foundry_config_for_check(
         &self,
         id: Uuid,
@@ -3740,6 +3760,17 @@ impl AdminProviderConfigStore for PostgresStore {
                 || response.service_name.is_some()
             {
                 return Err(GatewayError::InvalidProviderConfigPayload);
+            }
+            // Moving a legacy owner to a service changes its authorization contract.
+            if sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM provider_route_takeovers WHERE provider_id=$1)",
+            )
+            .bind(provider_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| GatewayError::StoreUnavailable)?
+            {
+                return Err(GatewayError::ProviderConfigInUse);
             }
             response.service_name = Some(name.to_owned());
         }
@@ -4050,6 +4081,32 @@ impl PostgresStore {
     }
 }
 
+fn runtime_config_from_row(
+    row: &sqlx::postgres::PgRow,
+    provider: Provider,
+) -> GatewayResult<ProviderRuntimeConfig> {
+    Ok(ProviderRuntimeConfig {
+        provider,
+        base_url: row
+            .try_get("base_url")
+            .map_err(|_| GatewayError::StoreUnavailable)?,
+        credential: row
+            .try_get("credential_secret")
+            .map_err(|_| GatewayError::StoreUnavailable)?,
+        credential_header_mode: parse_credential_header_mode(
+            row.try_get::<String, _>("credential_header_mode")
+                .map_err(|_| GatewayError::StoreUnavailable)?
+                .as_str(),
+        )?,
+        credential_header_name: row.try_get("credential_header_name").ok().flatten(),
+        credential_header_value_format: parse_credential_header_value_format(
+            row.try_get::<String, _>("credential_header_value_format")
+                .map_err(|_| GatewayError::StoreUnavailable)?
+                .as_str(),
+        )?,
+    })
+}
+
 impl PostgresStore {
     async fn active_provider_config(
         &self,
@@ -4077,32 +4134,17 @@ impl PostgresStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| GatewayError::StoreUnavailable)?;
-        match row {
-            Some(row) => Ok(Some(ProviderRuntimeConfig {
-                provider,
-                base_url: row
-                    .try_get("base_url")
-                    .map_err(|_| GatewayError::StoreUnavailable)?,
-                credential: row.try_get("credential_secret").ok().flatten(),
-                credential_header_mode: parse_credential_header_mode(
-                    row.try_get::<String, _>("credential_header_mode")
-                        .map_err(|_| GatewayError::StoreUnavailable)?
-                        .as_str(),
-                )?,
-                credential_header_name: row.try_get("credential_header_name").ok().flatten(),
-                credential_header_value_format: parse_credential_header_value_format(
-                    row.try_get::<String, _>("credential_header_value_format")
-                        .map_err(|_| GatewayError::StoreUnavailable)?
-                        .as_str(),
-                )?,
-            })),
-            None => Ok(None),
-        }
+        row.as_ref()
+            .map(|row| runtime_config_from_row(row, provider))
+            .transpose()
     }
 }
 
 #[async_trait]
 impl ProviderConfigLookup for PostgresStore {
+    async fn route_owner(&self, route: Route) -> GatewayResult<Option<RuntimeOwner>> {
+        route_takeover::resolve(self, route).await
+    }
     async fn foundry_config(
         &self,
         id: Uuid,

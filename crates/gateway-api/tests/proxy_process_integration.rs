@@ -2028,25 +2028,19 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
         eprintln!("skipping native provider and global task coverage: DATABASE_URL and REDIS_URL required");
         return;
     };
-    let store = PostgresStore::connect(&database).await.unwrap();
-    let mut lock = store.pool().acquire().await.unwrap();
-    sqlx::query("SELECT pg_advisory_lock(82120260808)")
-        .execute(&mut *lock)
+    let parent = sqlx::PgPool::connect(&database).await.unwrap();
+    let name = format!("native_{}", Uuid::new_v4().simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&parent)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM route_identity_settings WHERE route IN ('/v1/chat/completions', '/v1/messages')")
-        .execute(store.pool()).await.unwrap();
-    sqlx::query(
-        "UPDATE openai_route_settings SET enabled = true WHERE route_id = 'chat-completions'",
-    )
-    .execute(store.pool())
-    .await
-    .unwrap();
-    sqlx::query("UPDATE anthropic_route_settings SET enabled = true WHERE route_id = 'messages'")
-        .execute(store.pool())
+    let mut url = url::Url::parse(&database).unwrap();
+    url.set_path(&name);
+    let store = PostgresStore::connect(url.as_str()).await.unwrap();
+    let operator = gateway_core::OperatorTokenMaterial::generate().unwrap();
+    gateway_core::OperatorTokenStore::bootstrap_operator_token(&store, &operator)
         .await
         .unwrap();
-
     let service = format!("global-task-{}", Uuid::new_v4().simple());
     let task = format!("{service}~first");
     let pending = format!("{service}~pending");
@@ -2138,7 +2132,8 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
         .await
         .unwrap();
     let mut keys = Vec::new();
-    for allowed_services in [vec![service.clone()], Vec::new()] {
+    let replacement = format!("replacement-{}", Uuid::new_v4().simple());
+    for allowed_services in [vec![service.clone(), replacement.clone()], Vec::new()] {
         let material = VirtualKeyMaterial::generate().unwrap();
         store
             .create_admin_key(
@@ -2155,11 +2150,13 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
                             "/services/*".into(),
                             "/v1/chat/completions".into(),
                             "/v1/messages".into(),
+                            "/v1/responses".into(),
                         ]),
                         allowed_providers: Some(vec![
                             "internal-service".into(),
                             "openai-compatible".into(),
                             "anthropic".into(),
+                            "litellm".into(),
                         ]),
                         allowed_services: Some(allowed_services),
                         allow_streaming: Some(true),
@@ -2176,8 +2173,9 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
 
     let proxy = format!("127.0.0.1:{}", unused_port());
     let control = format!("127.0.0.1:{}", unused_port());
-    let _child = GatewayChild(
+    let child = GatewayChild(
         Command::new(env!("CARGO_BIN_EXE_gateway-api"))
+            .env("DATABASE_URL", url.as_str())
             .env("REDIS_URL", &redis)
             .env("LOG_LEVEL", "error")
             .env_remove("LITELLM_BASE_URL")
@@ -2290,10 +2288,16 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
             time::sleep(Duration::from_millis(50)).await;
         }
     }).await.expect("Gateway customer attribution persisted for native providers");
-    store
-        .set_provider_config_enabled(connections[0], false)
-        .await
-        .unwrap();
+    exercise_takeovers(
+        &store,
+        &client,
+        &proxy,
+        (&control, &operator),
+        &keys,
+        &replacement,
+        connections[0],
+    )
+    .await;
     let disabled = send_json(
         &client,
         &proxy,
@@ -2408,4 +2412,310 @@ async fn native_providers_and_global_tasks_work_without_litellm() {
         StatusCode::FORBIDDEN
     );
     mock.abort();
+    drop(child);
+    store.pool().close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&parent)
+    .await
+    .unwrap();
+}
+
+async fn exercise_takeovers(
+    store: &PostgresStore,
+    client: &reqwest::Client,
+    proxy: &str,
+    (control, operator): (&str, &gateway_core::OperatorTokenMaterial),
+    keys: &[VirtualKeyMaterial],
+    replacement: &str,
+    native_id: Uuid,
+) {
+    let actor: Uuid = sqlx::query_scalar("SELECT id FROM operator_tokens WHERE token_prefix=$1")
+        .bind(&operator.token_prefix)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let owner = store
+        .create_provider_config(
+            serde_json::from_value(json!({
+                "provider":"vllm","service_name":replacement,"name":replacement,
+                "base_url":base_url,
+                "credential":"replacement-fixture"
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let app = Router::new().fallback(post(
+        |OriginalUri(uri): OriginalUri, headers: HeaderMap| async move {
+            assert_eq!(headers["authorization"], "Bearer replacement-fixture");
+            assert!(!headers.contains_key("x-api-key"));
+            assert!(!headers.contains_key("api-key"));
+            if uri.path() == "/v1/messages" {
+                assert_eq!(headers["anthropic-version"], "2023-06-01");
+            }
+            Json(json!({"replacement":uri.to_string(),"usage":{"total_tokens":9}}))
+        },
+    ));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let api = format!("http://{control}/admin-ui/admin/provider-routes");
+    let post_change = |route: &str, body: Value| {
+        client
+            .post(format!("{api}/{route}/takeover"))
+            .bearer_auth(&operator.raw_token)
+            .json(&body)
+            .send()
+    };
+    let messages =
+        json!({"action":"assign","provider_id":owner.id,"confirmed_path":"/v1/messages"});
+    assert_eq!(
+        client
+            .post(format!("{api}/messages/takeover"))
+            .json(&messages)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        post_change("responses", messages.clone())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let invalid_disable = json!({"action":"assign", "provider_id":owner.id,
+        "confirmed_path":"/v1/messages","disable_native_id":native_id});
+    assert_eq!(
+        post_change("messages", invalid_disable)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert!(
+        store
+            .get_provider_config(native_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
+    let assigned = post_change("messages", messages.clone())
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let mut revision = assigned["owner"]["revision"].clone();
+    assert_eq!(
+        post_change("messages", messages.clone())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        store.delete_provider_config(owner.id).await.unwrap_err(),
+        gateway_core::GatewayError::ProviderConfigInUse
+    );
+    let inventory = client
+        .get(&api)
+        .bearer_auth(&operator.raw_token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(inventory["upstreams"]["/v1/messages"], "internal-service");
+    assert_eq!(inventory["owners"]["/v1/messages"]["revision"], revision);
+    assert!(!inventory.to_string().contains("replacement-fixture"));
+    let invoke = |path: &str, index: usize| {
+        client
+            .post(format!("{proxy}{path}"))
+            .bearer_auth(&keys[index].raw_key)
+            .header("x-api-key", "client-fixture")
+            .header("api-key", "client-fixture")
+            .json(&json!({"model":"test-model","messages":[],"max_tokens":12}))
+            .send()
+    };
+    assert_eq!(
+        invoke("/messages", 1).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    for path in ["/messages?beta=1", "/v1/messages?beta=1"] {
+        let result = invoke(path, 0)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        assert_eq!(result["replacement"], "/v1/messages?beta=1", "{result}");
+    }
+    let sibling = invoke("/chat/completions", 0)
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(sibling["native"], "openai");
+    store
+        .set_provider_config_enabled(owner.id, false)
+        .await
+        .unwrap();
+    assert!(!invoke("/messages", 0).await.unwrap().status().is_success());
+    store
+        .set_provider_config_enabled(owner.id, true)
+        .await
+        .unwrap();
+    let mut fallback = messages;
+    fallback["expected_revision"] = revision.clone();
+    fallback["fallback_when_disabled"] = json!(true);
+    let updated = post_change("messages", fallback)
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let restore = |revision: Value| json!({"action":"restore","expected_revision":revision});
+    assert_eq!(
+        post_change("messages", restore(revision))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    revision = updated["owner"]["revision"].clone();
+    store
+        .set_provider_config_enabled(owner.id, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        invoke("/messages", 0)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["native"],
+        "anthropic"
+    );
+    post_change("messages", restore(revision))
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    store
+        .set_provider_config_enabled(owner.id, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        invoke("/messages", 0)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["native"],
+        "anthropic"
+    );
+    let assigned = post_change(
+        "responses",
+        json!({"action":"assign","provider_id":owner.id,
+        "confirmed_path":"/v1/responses","disable_native_id":native_id}),
+    )
+    .await
+    .unwrap()
+    .json::<Value>()
+    .await
+    .unwrap();
+    assert!(
+        !store
+            .get_provider_config(native_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
+    let result = invoke("/responses", 0)
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(result["replacement"], "/v1/responses", "{result}");
+    post_change("responses", restore(assigned["owner"]["revision"].clone()))
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    // Pinning a legacy LiteLLM owner also forces managed mode, despite the
+    // saved direct passthrough setting. Restore keeps that setting intact.
+    let legacy = store
+        .create_provider_config(
+            serde_json::from_value(json!({
+                "provider":"litellm","name":"legacy-owner","base_url":base_url,
+                "credential":"replacement-fixture"
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    store
+        .set_anthropic_route_mode("messages", OpenAiRouteMode::DirectLiteLlmPassthrough)
+        .await
+        .unwrap();
+    let pinned = post_change(
+        "messages",
+        json!({"action":"assign","provider_id":legacy.id,
+        "confirmed_path":"/v1/messages"}),
+    )
+    .await
+    .unwrap()
+    .error_for_status()
+    .unwrap()
+    .json::<Value>()
+    .await
+    .unwrap();
+    let result = invoke("/messages", 0)
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(result["replacement"], "/v1/messages", "{result}");
+    assert!(!client
+        .post(format!("{proxy}/messages"))
+        .bearer_auth("invalid-fixture")
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    post_change("messages", restore(pinned["owner"]["revision"].clone()))
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    store.delete_provider_config(legacy.id).await.unwrap();
+    let events = sqlx::query_scalar::<_,i64>("SELECT count(*) FROM audit_events WHERE actor_token_id=$1 AND target_type='provider_route'")
+        .bind(actor).fetch_one(store.pool()).await.unwrap();
+    assert_eq!(events, 7);
+    time::timeout(Duration::from_secs(5),async {
+        loop {
+            let usage = sqlx::query_scalar::<_,i64>("SELECT count(*) FROM usage_events
+                WHERE service_name=$1 AND provider='internal-service' AND route='/v1/responses' AND total_tokens=9")
+                .bind(replacement).fetch_one(store.pool()).await.unwrap();
+            if usage==1 { break; }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("canonical usage attributed to the assigned service");
+    store.delete_provider_config(owner.id).await.unwrap();
+    server.abort();
 }

@@ -1,3 +1,4 @@
+use crate::route_takeover::{RouteChange, RouteOwner, RuntimeOwner};
 use crate::{GatewayError, GatewayResult, Provider};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -149,6 +150,17 @@ pub struct LiteLlmCredentialMappingRuntime {
 
 #[async_trait]
 pub trait AdminProviderConfigStore: Send + Sync {
+    async fn list_route_owners(&self) -> GatewayResult<Vec<RouteOwner>> {
+        Ok(Vec::new())
+    }
+    async fn change_route_owner(
+        &self,
+        _route: crate::Route,
+        _change: RouteChange,
+        _audit: crate::AuditEventCreate,
+    ) -> GatewayResult<Option<RouteOwner>> {
+        Err(GatewayError::StoreUnavailable)
+    }
     /// Saved configuration for an operator check, including disabled connections.
     async fn foundry_config_for_check(
         &self,
@@ -196,6 +208,17 @@ impl<T> AdminProviderConfigStore for std::sync::Arc<T>
 where
     T: AdminProviderConfigStore + ?Sized,
 {
+    async fn list_route_owners(&self) -> GatewayResult<Vec<RouteOwner>> {
+        (**self).list_route_owners().await
+    }
+    async fn change_route_owner(
+        &self,
+        route: crate::Route,
+        change: RouteChange,
+        audit: crate::AuditEventCreate,
+    ) -> GatewayResult<Option<RouteOwner>> {
+        (**self).change_route_owner(route, change, audit).await
+    }
     async fn foundry_config_for_check(
         &self,
         id: Uuid,
@@ -272,6 +295,9 @@ where
 
 #[async_trait]
 pub trait ProviderConfigLookup: Send + Sync {
+    async fn route_owner(&self, _route: crate::Route) -> GatewayResult<Option<RuntimeOwner>> {
+        Ok(None)
+    }
     async fn foundry_config(
         &self,
         _id: Uuid,
@@ -300,6 +326,9 @@ impl<T> ProviderConfigLookup for std::sync::Arc<T>
 where
     T: ProviderConfigLookup + ?Sized,
 {
+    async fn route_owner(&self, route: crate::Route) -> GatewayResult<Option<RuntimeOwner>> {
+        (**self).route_owner(route).await
+    }
     async fn foundry_config(
         &self,
         id: Uuid,

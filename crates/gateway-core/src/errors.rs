@@ -110,6 +110,8 @@ pub enum GatewayError {
     DuplicateProviderConfig,
     #[error("provider configuration was not found")]
     MissingProviderConfig,
+    #[error("route owner changed")]
+    RouteOwnerConflict,
     #[error("provider configuration is in use")]
     ProviderConfigInUse,
     #[error("provider configuration payload is invalid")]
@@ -234,7 +236,9 @@ impl GatewayError {
             | Self::DuplicateProviderConfig
             | Self::DuplicateService
             | Self::ProviderManagedService => StatusCode::CONFLICT,
-            Self::ProjectInUse | Self::ProviderConfigInUse => StatusCode::CONFLICT,
+            Self::RouteOwnerConflict | Self::ProjectInUse | Self::ProviderConfigInUse => {
+                StatusCode::CONFLICT
+            }
             Self::MissingProject | Self::MissingProviderConfig => StatusCode::NOT_FOUND,
             Self::FoundryCredentialUnavailable => StatusCode::BAD_GATEWAY,
             Self::InvalidFoundryConfiguration | Self::InvalidFoundryRequest => {
@@ -317,6 +321,7 @@ impl GatewayError {
             Self::ProjectInUse => "project_in_use",
             Self::InvalidProjectPayload => "invalid_project_payload",
             Self::DuplicateProviderConfig => "duplicate_provider_config",
+            Self::RouteOwnerConflict => "route_owner_conflict",
             Self::ProviderConfigInUse => "provider_config_in_use",
             Self::MissingProviderConfig => "missing_provider_config",
             Self::InvalidFoundryConfiguration => "invalid_foundry_configuration",
@@ -405,7 +410,8 @@ impl GatewayError {
             Self::ProjectInUse => "Project is still referenced.",
             Self::InvalidProjectPayload => "Project payload is invalid.",
             Self::DuplicateProviderConfig => "Provider configuration already exists.",
-            Self::ProviderConfigInUse => "This provider is used by registered Foundry services. Reassign or delete those services before deleting the provider.",
+            Self::RouteOwnerConflict => "Route ownership changed. Refresh Routes before trying again.",
+            Self::ProviderConfigInUse => "Restore or reassign any owned routes and remove Foundry service references before deleting or moving this provider.",
             Self::MissingProviderConfig => "Provider configuration was not found.",
             Self::InvalidFoundryConfiguration => "Check the Foundry project endpoint, Azure identity and provider connection. Registered agents need a valid agent name and optional version.",
             Self::InvalidFoundryRequest => "Use POST /responses with inline text or POST /systemone with a deployment model, state, questions and optional base64 image assets, according to the service mode.",

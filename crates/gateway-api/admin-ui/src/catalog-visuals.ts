@@ -79,14 +79,19 @@ export function serviceCatalogInsights(services, projects) {
   };
 }
 
-export function groupProviderRoutes({ openai_routes, anthropic_routes, upstreams }, identities) {
+export function groupProviderRoutes({ openai_routes, anthropic_routes, upstreams, owners = {} }, identities) {
+  const withOwner = row => {
+    const owner = owners[row.route];
+    return owner && (owner.enabled || !owner.fallback_when_disabled)
+      ? { ...row, takeover: true, mode: "managed_by_gateway", inherits_wildcard: false } : row;
+  };
   const canonicalPaths = new Set([...openai_routes, ...anthropic_routes].map(row => row.route));
   const aliases = identities.filter(row => !canonicalPaths.has(row.route));
   const providerAliases = new Set(["/providers/openai/*", "/litellm/*"]);
-  const groups = ["openai-compatible", "anthropic", "litellm"].map(provider => ({
+  const groups = ["openai-compatible", "anthropic", "litellm", "internal-service"].map(provider => ({
     provider,
-    openai: openai_routes.filter(row => upstreams[row.route] === provider),
-    anthropic: anthropic_routes.filter(row => upstreams[row.route] === provider),
+    openai: openai_routes.filter(row => upstreams[row.route] === provider).map(withOwner),
+    anthropic: anthropic_routes.filter(row => upstreams[row.route] === provider).map(withOwner),
     aliases: aliases.filter(row => upstreams[row.route] === provider),
   })).filter(group => group.openai.length || group.anthropic.length || group.aliases.length);
   return { groups, additionalIdentities: aliases.filter(row => !providerAliases.has(row.route)) };

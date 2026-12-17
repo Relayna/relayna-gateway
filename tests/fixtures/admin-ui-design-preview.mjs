@@ -325,6 +325,10 @@ function adminResponse(data, path, query) {
     "openai-routes": data.openaiRoutes, "anthropic-routes": data.anthropicRoutes,
     "provider-routes": {
       openai_routes: data.openaiRoutes, anthropic_routes: data.anthropicRoutes,
+      connections: [
+        { ...data.providers[0], routes: ["/v1/responses", "/v1/chat/completions", "/v1/messages", "/v1/embeddings"] },
+        { id: id(110), name: "Anthropic primary", provider: "anthropic", routes: [] },
+      ],
       upstreams: Object.fromEntries([
         ...data.openaiRoutes.map(row => [row.route, "litellm"]),
         ...data.anthropicRoutes.map(row => [row.route, "anthropic"]),
