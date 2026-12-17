@@ -17,6 +17,9 @@ pub struct EndpointAccess {
     /// Expose the Relayna SDK task HTTP contract under a service wildcard.
     #[serde(skip_serializing_if = "task_service_disabled")]
     pub relayna_tasks: Option<bool>,
+    /// Enforce conversation v1 commands only for explicitly opted-in task services.
+    #[serde(skip_serializing_if = "task_service_disabled")]
+    pub relayna_conversation: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_token_forwarding: Option<UserTokenForwarding>,
 }
@@ -187,6 +190,10 @@ impl EndpointAccess {
         self.relayna_tasks.unwrap_or_default()
     }
 
+    pub fn is_conversation_service(&self) -> bool {
+        self.relayna_conversation.unwrap_or_default()
+    }
+
     pub fn identity_for_key(
         &self,
         key_id: uuid::Uuid,
@@ -198,6 +205,9 @@ impl EndpointAccess {
     }
 
     pub fn validate(&self, route_pattern: &str) -> GatewayResult<()> {
+        if self.is_conversation_service() && !self.is_task_service() {
+            return Err(GatewayError::InvalidServicePayload);
+        }
         if self.is_task_service()
             && (self.accessa.is_some()
                 || self.websocket.is_some()
@@ -672,6 +682,28 @@ impl RouteIdentitySetting {
 #[cfg(test)]
 mod identity_tests {
     use super::*;
+    #[test]
+    fn conversation_validation_requires_explicit_task_registration() {
+        let mut access = EndpointAccess::default();
+        assert!(!access.is_conversation_service());
+        assert!(serde_json::to_value(&access)
+            .unwrap()
+            .get("relayna_conversation")
+            .is_none());
+        access.relayna_conversation = Some(true);
+        assert_eq!(
+            access.validate("/services/example/*"),
+            Err(GatewayError::InvalidServicePayload)
+        );
+        access.relayna_tasks = Some(true);
+        access.validate("/services/example/*").unwrap();
+        assert!(access.validate("/v1/responses").is_err());
+        assert_eq!(
+            serde_json::to_value(&access).unwrap()["relayna_conversation"],
+            true
+        );
+    }
+
     #[test]
     fn explicit_identity_modes_validate_and_round_trip() {
         for route in IDENTITY_ROUTES {
