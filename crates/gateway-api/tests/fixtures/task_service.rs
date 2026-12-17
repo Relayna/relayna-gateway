@@ -78,6 +78,7 @@ fn conversation_events(task: &str) -> [Value; 2] {
     snapshot["meta"] = json!({"interaction":{"revision":3},
         "conversation":{"reply_to":"i-3","content_revision":3,"parent_content_revision":1}});
     snapshot["result"] = json!({"text":"AB"});
+    snapshot["meta"]["revision_usage"] = json!({"latency_ms":10,"reused_segments":1});
     [partial, snapshot]
 }
 
@@ -95,6 +96,40 @@ fn status_event(event_id: &str, status: &str) -> Value {
         event["result"] = json!({"value": 42});
     }
     event
+}
+
+fn retained_history(task: &str, query: Option<&str>) -> Response {
+    match task {
+        "oversized" => return "x".repeat(1024 * 1024 + 1).into_response(),
+        "missing" => return StatusCode::NOT_FOUND.into_response(),
+        "wrong" => return Json(json!({"task_id":"other","count":0,"events":[]})).into_response(),
+        "empty" => return Json(json!({"task_id":task,"count":0,"events":[]})).into_response(),
+        _ => {}
+    }
+    let [partial, mut snapshot] = conversation_events(task);
+    snapshot["status"] = json!("running");
+    snapshot["meta"]["conversation"] = json!({"content_revision":1});
+    snapshot["meta"]["revision_usage"] = json!({"latency_ms":2, "input_tokens":11, "output_tokens":0,
+        "model":"vendor/model-1:small", "estimated_cost_usd":0.03,"extra":true});
+    let events = match query {
+        None => {
+            snapshot["event_id"] = json!("a&b");
+            vec![partial, snapshot]
+        }
+        Some("after=a%26b") if task == "gap" => return StatusCode::GONE.into_response(),
+        Some("after=a%26b") => {
+            let mut next = snapshot.clone();
+            next["event_id"] = json!("last");
+            next["status"] = json!("completed");
+            next["meta"]["conversation"] = json!({"content_revision":2});
+            next["meta"]["revision_usage"] =
+                json!({"latency_ms":0,"reused_segments":1,"model":SERVICE_CREDENTIAL});
+            vec![snapshot, next]
+        }
+        Some("after=last") => vec![],
+        _ => panic!("expected the SDK cursor only"),
+    };
+    Json(json!({"task_id":task,"count":events.len(),"events":events})).into_response()
 }
 
 async fn sdk(
@@ -121,6 +156,17 @@ async fn sdk(
         "x-relayna-task-service",
     ] {
         assert!(!headers.contains_key(header), "forwarded {header}");
+    }
+    if let Some(task) = uri
+        .path()
+        .strip_prefix("/history/")
+        .filter(|_| !headers.contains_key("x-relayna-service"))
+    {
+        assert_eq!(method, Method::GET);
+        assert!(body.is_empty());
+        assert!(!headers.contains_key("last-event-id"));
+        assert!(headers.contains_key("x-relayna-request-id"));
+        return retained_history(task, uri.query());
     }
     assert_ne!(headers["x-relayna-project-id"], "untrusted-project");
     let running = status_event("event-1", "running");
@@ -205,6 +251,10 @@ async fn sdk(
                 })),
             )
                 .into_response()
+        }
+        (Method::POST, path) if path == format!("/tasks/{task}/cancel") => {
+            assert!(body.is_empty());
+            (StatusCode::ACCEPTED, Json(json!({"task_id":task}))).into_response()
         }
         (Method::POST, "/tasks/core.task-1/cancel") => {
             assert!(body.is_empty());
@@ -304,13 +354,9 @@ async fn create_key(
     material
 }
 
-pub(super) async fn check_contract(
-    client: &reqwest::Client,
-    proxy_url: &str,
+async fn registered_sdk(
     store: &PostgresStore,
-    project_id: Uuid,
-    other_service_key: &str,
-) {
+) -> (Arc<MockSdk>, tokio::task::JoinHandle<()>, String, String) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let upstream = format!("http://{}", listener.local_addr().unwrap());
     let state = Arc::new(MockSdk {
@@ -335,6 +381,8 @@ pub(super) async fn check_contract(
                     "max_body_bytes": 1024,
                     "cost_mode": "none",
                     "endpoint_pricing_rules": [
+                        {"method":"GET","path_template":"/tasks/{task_id}/revisions/usage",
+                         "cost_mode":"fixed","estimated_cost_usd":0.5},
                         {"method":"POST","path_template":"/tasks","cost_mode":"fixed",
                          "estimated_cost_usd":0.01},
                         {"method":"POST","path_template":"/tasks/{task_id}/interactions",
@@ -378,6 +426,17 @@ pub(super) async fn check_contract(
         .access
         .is_conversation_service());
 
+    (state, sdk_server, service, other_task_service)
+}
+
+pub(super) async fn check_contract(
+    client: &reqwest::Client,
+    proxy_url: &str,
+    store: &PostgresStore,
+    project_id: Uuid,
+    other_service_key: &str,
+) {
+    let (state, sdk_server, service, other_task_service) = registered_sdk(store).await;
     let key = task_key(store, project_id, vec![service.clone()], true).await;
     let no_stream = task_key(store, project_id, vec![service.clone()], false).await;
     let no_service = task_key(store, project_id, Vec::new(), true).await;
@@ -400,6 +459,7 @@ pub(super) async fn check_contract(
         (Method::POST, "/tasks/core.task-1/cancel"),
         (Method::POST, "/tasks/local/interactions"),
         (Method::GET, "/tasks/core.task-1/usage"),
+        (Method::GET, "/tasks/local/revisions/usage"),
     ] {
         for (credential, expected) in [
             (None, StatusCode::UNAUTHORIZED),
@@ -435,6 +495,19 @@ pub(super) async fn check_contract(
     .await;
 
     check_conversation_replay(client, proxy_url, &service, &key, &no_stream, &no_service).await;
+
+    // This fixture deliberately has only 512 bytes of total body capacity.
+    let before = state.requests.load(Ordering::SeqCst);
+    let overloaded = send(
+        Method::GET,
+        "/tasks/local/revisions/usage",
+        Some(&key.raw_key),
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(overloaded.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(state.requests.load(Ordering::SeqCst), before);
 
     let mut envelope = json!({"task_id":TASK_ID,"payload":{"value":21},
         "service":SDK_SERVICE,"correlation_id":"example-correlation","spec_version":"1.0"});
@@ -851,6 +924,141 @@ async fn check_interactions(
     }
 }
 
+pub(super) async fn check_revision_usage(
+    client: &reqwest::Client,
+    proxy: &str,
+    store: &PostgresStore,
+    project_id: Uuid,
+) {
+    let (_, sdk_server, service, legacy) = registered_sdk(store).await;
+    let key = task_key(store, project_id, vec![service.clone()], false).await;
+    let (service, legacy) = (service.as_str(), legacy.as_str());
+    let service_url =
+        |name: &str, id: &str| format!("{proxy}/services/{name}/tasks/{id}/revisions/usage");
+    let global_url = |name: &str| format!("{proxy}/v1/tasks/{name}~local/revisions/usage");
+    let read = |id: &str| {
+        client
+            .get(service_url(service, id))
+            .bearer_auth(&key.raw_key)
+    };
+    let legacy_key = task_key(store, project_id, vec![legacy.into()], false).await;
+    let limited = create_key(
+        store,
+        project_id,
+        KeyPolicyPatch {
+            allowed_routes: Some(vec!["/services/*".into()]),
+            allowed_providers: Some(vec!["internal-service".into()]),
+            allowed_services: Some(vec![service.into()]),
+            max_response_body_bytes: Some(Some(32)),
+            ..Default::default()
+        },
+    )
+    .await;
+    for (request, status) in [
+        (
+            client
+                .get(global_url(legacy))
+                .bearer_auth(&legacy_key.raw_key),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            client
+                .get(service_url(legacy, "local"))
+                .bearer_auth(&legacy_key.raw_key),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            client
+                .get(global_url(service))
+                .bearer_auth(&legacy_key.raw_key),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            client
+                .get(global_url(service))
+                .bearer_auth(&limited.raw_key),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            client.post(global_url(service)).bearer_auth(&key.raw_key),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            read("local").json(&json!({"latency_ms":1})),
+            StatusCode::NOT_FOUND,
+        ),
+        (read("missing"), StatusCode::NOT_FOUND),
+        (read("wrong"), StatusCode::BAD_GATEWAY),
+        (read("oversized"), StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), status, "{}", response.url().path());
+    }
+    let first = json!({"content_revision":1,"latency_ms":2,"input_tokens":11,"output_tokens":0,
+        "estimated_cost_usd":0.03,"model":"vendor/model-1:small"});
+    let second = json!({"content_revision":2,"latency_ms":0,"reused_segments":1});
+    for (url, task) in [
+        (service_url(service, "local"), "local".to_owned()),
+        (global_url(service), format!("{service}~local")),
+    ] {
+        let response = client
+            .get(url)
+            .bearer_auth(&key.raw_key)
+            .query(&[("after", "last"), ("input_tokens", "999")])
+            .header("last-event-id", "last")
+            .header("x-relayna-task-id", "untrusted")
+            .header("cookie", "untrusted")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        let id = response.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"task_id":task,
+            "revisions":[first,second],"history_truncated":false})
+        );
+        // Even with fixed endpoint pricing, a projection adds just one unpriced read.
+        time::timeout(Duration::from_secs(5), async {
+            loop {
+                let rows = sqlx::query_as::<_, (bool,)>(
+                    "SELECT estimated_cost IS NULL AND total_tokens IS NULL AND task_id IS NULL
+                     FROM usage_events WHERE request_id = $1",
+                )
+                .bind(&id)
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+                if !rows.is_empty() {
+                    assert_eq!(rows, [(true,)]);
+                    break;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("revision read usage");
+    }
+    for (task, rows, truncated) in [("empty", json!([]), false), ("gap", json!([first]), true)] {
+        let result = read(task)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            json!({"task_id":task,"revisions":rows,"history_truncated":truncated})
+        );
+    }
+    sdk_server.abort();
+}
+
 async fn check_conversation_replay(
     client: &reqwest::Client,
     proxy: &str,
@@ -911,6 +1119,17 @@ async fn check_conversation_replay(
         );
         assert_eq!(response.text().await.unwrap(), expected);
     }
+    let cancel = client
+        .post(format!("{global}/cancel"))
+        .bearer_auth(&key.raw_key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancel.status(), StatusCode::ACCEPTED);
+    assert_eq!(
+        cancel.json::<Value>().await.unwrap(),
+        json!({"task_id":task})
+    );
 }
 
 async fn check_scoped_usage(

@@ -188,6 +188,9 @@ state to Gateway. Task registrations can opt into [conversation command
 validation](relayna-task-services.md#enable-conversation-commands). Gateway
 preserves the command revision and selected snapshot across guardrail
 rewrites. The SDK and worker own live revision checks and published content.
+Opted-in registrations also expose [revision usage](relayna-task-services.md#read-revision-usage)
+from bounded SDK history reads. These measurements never enter Gateway
+token or cost accounting.
 [Task API contract](relayna-task-services.md#global-task-api).
 
 Canonical OpenAI-compatible and Anthropic-compatible routes can run in
