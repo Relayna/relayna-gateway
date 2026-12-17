@@ -1,0 +1,7 @@
+[
+  {
+    "kind": "interrupted",
+    "folder": "local-arm64-5mib",
+    "note": "The local 5 MiB search on Apple M1 Pro with Docker Desktop completed nine trials before switching to the hosted amd64 runners. The driver recorded six HTTP 502s at 256 slots and one at 102 slots. All seven were upstream connection errors. No Gateway pod restarted or ran out of memory in the completed trials. The tenth trial was interrupted during confirmation at 192 slots. This attempt establishes no capacity result."
+  }
+]
