@@ -144,6 +144,8 @@ pub enum GatewayError {
     ServiceOpenApiChanged,
     #[error("task submission is invalid")]
     InvalidTaskSubmission,
+    #[error("task interaction is invalid")]
+    InvalidTaskInteraction,
     #[error("task result is not ready")]
     TaskResultPending,
     #[error("task output was not found")]
@@ -211,6 +213,7 @@ impl GatewayError {
             Self::OidcUnavailable => StatusCode::BAD_GATEWAY,
             Self::UnsupportedRoute | Self::MissingTaskOutput => StatusCode::NOT_FOUND,
             Self::InvalidTaskSubmission => StatusCode::BAD_REQUEST,
+            Self::InvalidTaskInteraction => StatusCode::UNPROCESSABLE_ENTITY,
             Self::TaskResultPending => StatusCode::CONFLICT,
             Self::DisabledRoute => StatusCode::FORBIDDEN,
             Self::RequestBodyTooLarge | Self::ResponseBodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -334,6 +337,7 @@ impl GatewayError {
             Self::InvalidUsageQuery => "invalid_usage_query",
             Self::InvalidCustomerId => "invalid_customer_id",
             Self::InvalidTaskSubmission => "invalid_task_submission",
+            Self::InvalidTaskInteraction => "invalid_task_interaction",
             Self::TaskResultPending => "task_result_pending",
             Self::MissingTaskOutput => "task_output_not_found",
             Self::MissingDebugBundle => "debug_bundle_not_found",
@@ -421,6 +425,7 @@ impl GatewayError {
                 "Service OpenAPI document changed after preview; preview it again."
             }
             Self::InvalidTaskSubmission => "Supply a JSON task with an ID qualified by the selected service.",
+            Self::InvalidTaskInteraction => "Supply a JSON interaction with a valid interaction_id, action and input object.",
             Self::TaskResultPending => "The task has not reached a terminal state.",
             Self::MissingTaskOutput => "The task output was not found.",
             Self::InvalidUsageQuery => "Usage query is invalid.",

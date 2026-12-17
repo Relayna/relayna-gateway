@@ -6,7 +6,7 @@ use gateway_core::{
 };
 use http::{Method, Uri};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, value::RawValue, Value};
 use std::time::Duration;
 
 #[derive(Debug)]
@@ -44,7 +44,8 @@ impl GlobalTaskRoute {
             (&Method::GET, "") if tail == id => format!("/status/{id}"),
             (&Method::GET, "history") => format!("/history/{id}"),
             (&Method::GET, "events") => format!("/events/{id}"),
-            (&Method::GET, "usage" | "result" | "artifacts") | (&Method::POST, "cancel") => {
+            (&Method::GET, "usage" | "result" | "artifacts")
+            | (&Method::POST, "cancel" | "interactions") => {
                 format!("/tasks/{id}/{suffix}")
             }
             (&Method::GET, _) => {
@@ -62,6 +63,114 @@ impl GlobalTaskRoute {
             query: uri.query().map(str::to_owned),
         }))
     }
+}
+
+/// Guardrails may rewrite input, but must preserve the action and its target.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct InteractionTarget {
+    interaction_id: String,
+    action: String,
+    question_id: Option<String>,
+    expected_revision: Option<u64>,
+}
+
+// Optional fields may be omitted, but an explicit null is not a string or revision.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+impl InteractionTarget {
+    pub fn parse(body: &[u8]) -> GatewayResult<Self> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Interaction<'a> {
+            interaction_id: String,
+            action: String,
+            #[serde(borrow)]
+            input: &'a RawValue,
+            #[serde(default, deserialize_with = "present")]
+            question_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            expected_revision: Option<u64>,
+        }
+
+        // Serde also accepts positional arrays for structs. Require a JSON object.
+        if !body.trim_ascii_start().starts_with(b"{") {
+            return Err(GatewayError::InvalidTaskInteraction);
+        }
+        let request: Interaction<'_> =
+            serde_json::from_slice(body).map_err(|_| GatewayError::InvalidTaskInteraction)?;
+        let action = &request.action;
+        if !valid_task_id(&request.interaction_id)
+            || request
+                .question_id
+                .as_deref()
+                .is_some_and(|id| !valid_task_id(id))
+            || !action.starts_with(|c: char| c.is_ascii_lowercase())
+            || !action.split('_').all(|word| {
+                !word.is_empty()
+                    && word
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            })
+            || !valid_interaction_input(action, request.input.get(), request.question_id.is_some())
+        {
+            return Err(GatewayError::InvalidTaskInteraction);
+        }
+        Ok(Self {
+            interaction_id: request.interaction_id,
+            action: request.action,
+            question_id: request.question_id,
+            expected_revision: request.expected_revision,
+        })
+    }
+
+    pub fn matches_receipt(&self, task_id: &str, body: &[u8]) -> bool {
+        #[derive(Deserialize)]
+        struct Receipt {
+            task_id: String,
+            interaction_id: String,
+            status: String,
+            #[serde(rename = "offset")]
+            _offset: u64,
+        }
+        body.trim_ascii_start().starts_with(b"{")
+            && serde_json::from_slice::<Receipt>(body).is_ok_and(|receipt| {
+                receipt.task_id == task_id
+                    && receipt.interaction_id == self.interaction_id
+                    && receipt.status == "received"
+            })
+    }
+}
+
+fn valid_interaction_input(action: &str, input: &str, has_question: bool) -> bool {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Answer {
+        #[serde(rename = "answer")]
+        _answer: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Approval {
+        #[serde(rename = "approved")]
+        _approved: bool,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    // Custom action schemas and live question/revision checks belong to the SDK.
+    input.starts_with('{')
+        && match action {
+            "answer" => has_question && serde_json::from_str::<Answer>(input).is_ok(),
+            "approve" => has_question && serde_json::from_str::<Approval>(input).is_ok(),
+            "pause" | "resume" => serde_json::from_str::<Empty>(input).is_ok(),
+            "cancel" => false,
+            _ => true,
+        }
 }
 
 fn qualified_service(id: &str) -> Option<&str> {
@@ -134,4 +243,115 @@ fn json_response(value: Value) -> GatewayResult<OutputResponse> {
         ),
         filename: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interactions_require_a_qualified_global_route_and_post() {
+        let uri = "/v1/tasks/translate~a.b-1/interactions".parse().unwrap();
+        let route = GlobalTaskRoute::resolve(&Method::POST, &uri)
+            .unwrap()
+            .unwrap();
+        assert_eq!(route.service, "translate");
+        assert_eq!(route.endpoint, "/tasks/translate~a.b-1/interactions");
+        assert!(GlobalTaskRoute::resolve(&Method::GET, &uri).is_err());
+        for id in ["local", "translate~", "translate~a%2Fb", "translate~../a"] {
+            let uri = format!("/v1/tasks/{id}/interactions").parse().unwrap();
+            assert!(GlobalTaskRoute::resolve(&Method::POST, &uri).is_err());
+        }
+    }
+
+    #[test]
+    fn interaction_envelope_is_an_unambiguous_object() {
+        let request = json!({"interaction_id":"i~2","action":"change_language",
+            "input":{"language":"es","options":[true,1]},"expected_revision":0});
+        let parse = |value: &Value| InteractionTarget::parse(&serde_json::to_vec(value).unwrap());
+        let target = parse(&request).unwrap();
+        for (field, invalid) in [
+            ("interaction_id", json!("a".repeat(257))),
+            ("interaction_id", json!("../i")),
+            ("question_id", json!("q/1")),
+            ("question_id", Value::Null),
+            ("expected_revision", json!(-1)),
+            ("expected_revision", json!(1.5)),
+            ("expected_revision", json!(true)),
+            ("expected_revision", Value::Null),
+            ("input", json!([])),
+            ("input", Value::Null),
+            ("service", json!("other")),
+            ("task_id", json!("elsewhere")),
+            ("action", json!("ChangeLanguage")),
+            ("action", json!("change__language")),
+            ("action", json!("change-english")),
+            ("action", json!("2nd")),
+            ("action", json!("")),
+        ] {
+            let mut bad = request.clone();
+            bad[field] = invalid;
+            assert_eq!(
+                parse(&bad),
+                Err(GatewayError::InvalidTaskInteraction),
+                "{field}"
+            );
+        }
+        for invalid in [
+            r#"["i","pause",{}]"#,
+            r#"{"interaction_id":"i","action":"pause","action":"resume","input":{}}"#,
+            r#"{"interaction_id":"i","action":"pause"}"#,
+            r#"{"interaction_id":"i","action":"pause","input":{}"#,
+        ] {
+            assert_eq!(
+                InteractionTarget::parse(invalid.as_bytes()),
+                Err(GatewayError::InvalidTaskInteraction)
+            );
+        }
+        let mut rewritten = request.clone();
+        rewritten["input"]["language"] = json!("th");
+        assert_eq!(parse(&rewritten).unwrap(), target);
+        for (field, value) in [
+            ("interaction_id", json!("i2")),
+            ("action", json!("revise")),
+            ("question_id", json!("q1")),
+            ("expected_revision", json!(1)),
+        ] {
+            let mut changed = request.clone();
+            changed[field] = value;
+            assert_ne!(parse(&changed).unwrap(), target);
+        }
+    }
+
+    #[test]
+    fn built_in_actions_have_defined_inputs_and_cancellation_has_its_own_route() {
+        for (action, input, question, valid) in [
+            ("pause", json!({}), false, true),
+            ("resume", json!({}), false, true),
+            ("pause", json!({"extra":true}), false, false),
+            ("cancel", json!({}), false, false),
+            ("answer", json!({"answer":"A"}), true, true),
+            ("answer", json!({"answer":"A"}), false, false),
+            ("answer", json!({"answer":false}), true, false),
+            ("approve", json!({"approved":false}), true, true),
+            ("approve", json!({"approved":true}), false, false),
+            ("approve", json!({"approved":"true"}), true, false),
+            (
+                "approve",
+                json!({"approved":false,"approved_by":"user"}),
+                true,
+                false,
+            ),
+        ] {
+            let mut body = json!({"interaction_id":"i","action":action,"input":input});
+            if question {
+                body["question_id"] = json!("q1");
+            }
+            assert_eq!(
+                InteractionTarget::parse(&serde_json::to_vec(&body).unwrap()).is_ok(),
+                valid,
+                "{action}"
+            );
+        }
+    }
 }

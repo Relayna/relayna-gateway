@@ -182,8 +182,9 @@ Foundry uses the registered service and its configured identity.
 
 The global task API routes service-qualified IDs to an exact task service
 registration. It reuses registered service authorization and delegates durable
-submission, status, history, and replay to the SDK. Result and attachment
-endpoints project retained SDK status without adding task state to Gateway.
+submission, interactions, status, history, and replay to the SDK. Result
+and attachment endpoints project retained SDK status without adding task
+state to Gateway.
 [Task API contract](relayna-task-services.md#global-task-api).
 
 Canonical OpenAI-compatible and Anthropic-compatible routes can run in
@@ -320,8 +321,8 @@ LiteLLM is excluded from legacy route selection. See
 [provider setup](admin-portal.md#vllm-sglang-ollama-and-litellm-service-routes).
 
 [Relayna task services](relayna-task-services.md) use this wildcard to expose
-SDK discovery, submission, cancellation, status, history, and SSE. Gateway
-serves task usage from its own ledger. The registration opts in to task
+SDK discovery, submission, interactions, cancellation, status, history, and
+SSE. Gateway serves task usage from its own ledger. The registration opts in to task
 operation checks, explicit service grants, and streaming policy for SSE.
 
 Redis is the fast mutable state layer:

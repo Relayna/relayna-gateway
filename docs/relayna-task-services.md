@@ -1,8 +1,8 @@
 # Relayna Task Services
 
 Register a Spooltail-backed Relayna SDK HTTP service to expose submission,
-cancellation, status, history, and a resumable event stream on Gateway's proxy
-listener. Gateway applies caller access and serves task usage from its own
+interactions, cancellation, status, history, and a resumable event stream on
+Gateway's proxy listener. Gateway applies caller access and serves task usage from its own
 ledger. The SDK publishes and executes tasks and reads status and results from
 Spooltail.
 
@@ -19,9 +19,10 @@ once, then keep the returned ID for every read and any retry.
 | Client → proxy listener (8080) | Virtual key and any required front-door identity | Capabilities, submission, status and usage |
 | Gateway → private SDK origin | Registered service credential | The SDK and worker share the intended Spooltail topics |
 
-The steps below target Gateway **v1.9.0**. For a local echo worker, follow
-[Run locally](#run-locally) first. Keep the control listener private and
-use synthetic inputs only.
+The [interaction routes](#send-an-interaction) require a Gateway build with
+interaction support and an SDK service that advertises it. For a local echo
+worker, follow [Run locally](#run-locally) first. Keep the control listener
+private and use synthetic inputs only.
 
 ## Register the SDK service
 
@@ -56,6 +57,7 @@ that the worker is available.
     {"method": "GET", "path_template": "/history/{task_id}", "cost_mode": "none"},
     {"method": "GET", "path_template": "/events/{task_id}", "cost_mode": "none"},
     {"method": "POST", "path_template": "/tasks/{task_id}/cancel", "cost_mode": "none"},
+    {"method": "POST", "path_template": "/tasks/{task_id}/interactions", "cost_mode": "none"},
     {"method": "GET", "path_template": "/relayna/capabilities", "cost_mode": "none"}
   ]
 }
@@ -112,6 +114,7 @@ in `Authorization` and the Relayna key in the configured Relayna key header.
 | --- | --- |
 | `GET /relayna/capabilities` | Returns this SDK registration's capability document. |
 | `POST /tasks` | Returns `202 {"task_id":"..."}` after durable publication or confirmation of an equivalent submission. A conflicting submission for the same ID returns `409 {"detail":"..."}`. |
+| `POST /tasks/{task_id}/interactions` | [Send an interaction](#send-an-interaction) to an existing task and receive the SDK receipt. |
 | `POST /tasks/{task_id}/cancel` | Takes an empty body. Returns `202 {"task_id":"..."}` after durable acceptance of a cancellation request, `404` for an unknown task, or `409` if the SDK observes a terminal status before acceptance. |
 | `GET /status/{task_id}` | Returns `{task_id,event}`. The terminal event is `completed`, `failed`, or `cancelled` and includes the result when recorded. An ID with no status yet returns `404`. |
 | `GET /history/{task_id}?after=<event_id>` | Returns `{task_id,count,events}` after the optional exclusive cursor. An unavailable cursor returns `410` with `detail.earliest_event_id`, which may be null. |
@@ -198,6 +201,7 @@ and permit the HTTP method. SSE also requires streaming permission.
 | `GET /v1/tasks/{task_id}/history` | Read retained history. Supports `?after=<event_id>`. |
 | `GET /v1/tasks/{task_id}/events` | Stream SSE. Supports `Last-Event-ID`. |
 | `POST /v1/tasks/{task_id}/cancel` | Request cancellation on an SDK service that enables it. |
+| `POST /v1/tasks/{task_id}/interactions` | Send an interaction to the registration identified by the qualified task ID. |
 | `GET /v1/tasks/{task_id}/usage` | Read the service-scoped Gateway ledger. |
 | `GET /v1/tasks/{task_id}/result` | Return `{task_id,result}` from retained terminal status. |
 | `GET /v1/tasks/{task_id}/artifacts` | List attachment names from the terminal result. |
@@ -258,6 +262,55 @@ retained status or when the requested output is absent. A terminal result
 without attachments returns an empty artifact list. These routes also work
 under the service prefix at `/tasks/{task_id}/result` and
 `/tasks/{task_id}/artifacts[/{name}]`, including for existing unqualified IDs.
+
+### Send an interaction
+
+Use an authorized registration name to read
+`GET /services/{service}/relayna/capabilities`. Check for
+`relayna.interactions.v1` in `feature_flags` and version `1.0` in the
+top-level `interaction` object. Its `input_schema` describes submission
+input. Each entry in `actions` describes an action and its input schema.
+Use the registration name for routing, even when the SDK advertises a
+different service name.
+
+Read the latest status for the task. Check `event.meta.interaction.revision`,
+any `allowed_actions`, and the current `question` if present. For example,
+if the service offers `change_language` at revision 0, send this JSON to
+`POST /v1/tasks/example-tasks~job-1/interactions` with
+`Content-Type: application/json`. The equivalent service URL is
+`/services/example-tasks/tasks/example-tasks~job-1/interactions`.
+
+```json
+{
+  "interaction_id": "change-1",
+  "action": "change_language",
+  "input": {"language": "es"},
+  "expected_revision": 0
+}
+```
+
+Use task ID syntax for `interaction_id` and optional `question_id`.
+Use lowercase snake case for `action`, an object for `input`, and a
+nonnegative integer for optional `expected_revision`. For `answer` send
+`{"answer":"..."}` in `input`. For `approve` send `{"approved":true}` or
+`{"approved":false}`. Both require the current `question_id`. Use `{}`
+for `pause` and `resume`. Use the separate `/cancel` route to cancel.
+
+An HTTP 202 receipt such as
+`{"task_id":"example-tasks~job-1","interaction_id":"change-1","status":"received","offset":17}`
+confirms durable receipt. Follow status, history or SSE for the worker's
+`feedback` event with the matching interaction ID and `applied` or
+`rejected` disposition. The SDK and worker check the task's current
+question, expiry, revision, and whether it still accepts input.
+Rejection leaves the revision unchanged. Retry an uncertain delivery with
+the same ID and unchanged body. A conflicting retry or new interaction on
+a sealed task returns 409. Invalid input returns 422.
+
+Both paths require the same explicit service grant, POST permission,
+request limits and budget as submission. Anyone with this access can
+address tasks on the registration by ID. Isolate registrations and
+their task topics between trust boundaries. Keep interaction inputs
+out of status metadata and logs.
 
 ### Publish and download attachments
 
@@ -325,8 +378,13 @@ The response carries up to 100 of the newest observations. Each contains
 `http_method`, `endpoint_path`, `status_code`, `run_id`, `input_tokens`,
 `output_tokens`, `total_tokens`, and `estimated_cost_usd`. Fields that do
 not apply are null. Gateway records submission and cancellation observations
-after an SDK acknowledgment. Ledger writes can become visible after the
-client receives its HTTP response. Studio can read the same task through the
+after an SDK acknowledgment. Both interaction URLs use the
+`POST /tasks/{task_id}/interactions` pricing rule. The example sets
+`cost_mode` to `none`. Each retry is a separate HTTP request. Only a
+complete SDK 202 receipt of at most 1 KiB with matching task and interaction
+IDs, `status: received` and a nonnegative integer offset enters the task ledger.
+SDK errors still appear in ordinary request usage. Ledger writes can become
+visible after the client receives its HTTP response. Studio can read the same task through the
 private `GET /admin-ui/admin/usage/events?task_id=...&service=...` API with
 a `usage:read` operator token.
 
