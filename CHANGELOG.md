@@ -30,7 +30,9 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ### Release validation
 
-- [v1.10.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.10.0/)
+- The [v1.10.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.10.0/)
+  covers 224 fresh-pod trials on native amd64. All six payload sizes had at
+  least three resource-stable confirmations. Of 18 confirmations, 15 were HTTP-clean.
 
 ## 1.9.1 - 2026-12-14
 
