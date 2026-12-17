@@ -1303,7 +1303,7 @@ function keyProviderAccessFields(catalog, routesUnavailable) {
         <div data-project-service-list></div>
       </fieldset>
       <fieldset class="policy-field-group wide-field">
-        <legend>First-party APIs</legend>
+        <legend>Inference APIs</legend>
         ${catalog.operationOptions.length ? keyAccessOptions(catalog.operationOptions)
           : `<p class="field-hint">${routesUnavailable ? "First-party route inventory is unavailable." : "No OpenAI or Anthropic routes configured."}</p>`}
       </fieldset>
@@ -1352,7 +1352,8 @@ function bindKeyProviderAccess(form, catalog) {
     const services = individual ? catalog.serviceOptions.filter(option => selected.has(option.id) && option.enabled)
       : includeProjectServices.checked && linked.some(option => option.enabled) ? linked : [];
     const options = [...services, ...catalog.operationOptions.filter(option => selected.has(option.id) && option.enabled)];
-    const blocked = options.map(option => ({ option, reason: keyProviderPolicyBlocker(option, state.policyLayers, projectId) }))
+    const blocked = options.map(option => ({ option, reason: !individual && option.service && !project?.service_names?.includes(option.service)
+      ? "Link this service to the project first" : keyProviderPolicyBlocker(option, state.policyLayers, projectId) }))
       .filter(entry => entry.reason);
     return { projectId, linked, options, blocked, grant: keyProviderGrant(options, individual) };
   };
@@ -1950,10 +1951,11 @@ function openProviderSettings(row, trigger) {
       ${serviceName ? `<p><code>/services/${esc(serviceName)}/*</code></p><p class="field-hint">Grant this service to the virtual keys that should use it. Allow /services/* and internal-service in the global policy.</p>` : `<p class="field-hint">${litellm ? "This connection can serve legacy Gateway routes. Move it to a service namespace to isolate its routes." : inference ? "Review the inference routes for this upstream." : "Configure routes for this upstream through registered services."}</p>`}
       ${litellm && !serviceName ? `<form class="form-grid" data-move-provider-route>
         <label>Service name<input name="service_name" value="litellm" required maxlength="64" pattern="[a-z0-9](?:[a-z0-9\\x2d]{0,62}[a-z0-9])?"></label>
-        <div class="form-actions"><button type="submit">Move to service routes</button></div>
+        <div class="actions wide-field"><button type="submit">Move to service routes</button></div>
       </form>` : ""}
       <div class="actions">
         ${litellm ? '<button type="button" data-open-litellm-settings>Open LiteLLM routing</button>' : ""}
+        ${row.enabled && (serviceName || litellm) ? '<button type="button" data-takeover>Take over route</button>' : ""}
         <button type="button" data-open-provider-routes>${inference ? "Open Routes" : "Open Services"}</button>
       </div>
     </section>
@@ -1973,6 +1975,13 @@ function openProviderSettings(row, trigger) {
     close();
     mountFoundryCheck({ name: row.name, restoreFocus: trigger, onCheck: () => api(`/admin-ui/admin/providers/${encodeURIComponent(row.id)}/verify-connection`, { method: "POST" }) });
   });
+  body.querySelector("[data-takeover]")?.addEventListener("click", handleAsync(async () => {
+    if (body.querySelector('form[data-dirty="true"]') && !(await confirmAction("Discard unsaved changes?", "Opening route ownership replaces connection edits."))) return;
+    const inventory = await api("/admin-ui/admin/provider-routes");
+    if (!body.isConnected) return;
+    const rows = ownershipRows(inventory).filter(route => route.candidates.some(candidate => candidate.id === row.id));
+    openRouteTakeover(inventory, rows, trigger, row.id);
+  }));
   body.querySelector("[data-open-provider-routes]").addEventListener("click", () => navigateToView(inference ? "routes" : "services"));
   body.querySelector("[data-open-litellm-settings]")?.addEventListener("click", async () => {
     if (body.querySelector('form[data-dirty="true"]') && !(await confirmAction("Discard unsaved changes?", "Opening LiteLLM routing replaces connection edits."))) return;
@@ -2230,6 +2239,92 @@ function updateLiteLlmMappingTargetVisibility() {
   document.querySelector("[data-litellm-project-target]")?.closest("label")?.toggleAttribute("hidden", scope !== "project");
 }
 
+function ownershipRows(inventory) {
+  return [...inventory.openai_routes, ...inventory.anthropic_routes].map(row => {
+    const owner = inventory.owners?.[row.route];
+    const candidates = (inventory.connections || []).filter(connection => connection.routes.includes(row.route));
+    const upstream = inventory.upstreams[row.route];
+    const automatic = !owner || (!owner.enabled && owner.fallback_when_disabled);
+    const current = automatic ? (upstream ? providerName(upstream) : "Unassigned") : owner.name;
+    return { ...row, owner, candidates, current };
+  }).filter(row => row.owner || row.candidates.length);
+}
+
+function ownershipPanel(rows) {
+  if (!rows.length) return "";
+  return panel("Route ownership", table(["Route", "Current owner", "If owner is disabled", "Actions"], rows.map(row => {
+    const { owner, route, candidates } = row;
+    const disabled = owner && !owner.enabled;
+    return [
+      `<code>${esc(route)}</code>${row.enabled ? "" : " " + badge("Route disabled", "warn")}`,
+      `<strong>${esc(row.current)}</strong>${disabled ? `<div class="subtle">${esc(owner.name)} disabled</div>` : ""}`,
+      owner ? (owner.fallback_when_disabled ? "Use default routing" : "Reject requests") : "Default routing",
+      `<div class="actions">
+        ${candidates.length ? `<button data-assign-route="${attr(route)}">${owner ? "Change owner" : "Take over route"}</button>` : ""}
+        ${owner ? `<button data-restore-route="${attr(route)}">Restore default</button>` : ""}
+      </div>`,
+    ];
+  })));
+}
+
+async function saveRouteOwner(row, change) {
+  await api(`/admin-ui/admin/provider-routes/${encodeURIComponent(row.route_id)}/takeover`, {
+    method: "POST", body: JSON.stringify({ ...change, expected_revision: row.owner?.revision }),
+  });
+}
+
+function openRouteTakeover(inventory, rows, trigger, providerId = "") {
+  if (!rows.length) return setNotice("This provider has no available routes. Refresh Providers to check its status.");
+  const form = document.createElement("form");
+  form.className = "form-grid";
+  form.innerHTML = `
+    <label class="wide-field">Route<select name="ownership_route">${rows.map(row => `<option>${esc(row.route)}</option>`).join("")}</select></label>
+    <label class="wide-field">New owner<select name="connection" required></select></label>
+    <div class="wide-field" data-impact></div>
+    <div class="form-actions"><button class="primary" type="submit">Save route owner</button></div>`;
+  const routesField = form.elements.namedItem("ownership_route");
+  const connection = form.elements.namedItem("connection");
+  const selected = () => rows.find(row => row.route === routesField.value);
+  const showImpact = () => {
+    const row = selected();
+    const next = row.candidates.find(candidate => candidate.id === connection.value);
+    const nativeKind = row.route === "/v1/messages" ? "anthropic" : "openai-compatible";
+    const native = inventory.connections.find(candidate => candidate.provider === nativeKind);
+    const needsGrant = next.service_name ? `internal-service plus the ${esc(next.service_name)} service` : "LiteLLM";
+    form.querySelector("[data-impact]").innerHTML = `
+      <p>Current owner <strong>${esc(row.current)}</strong></p>
+      <p>Only <strong>${esc(next.name)}</strong> will receive new requests to <code>${esc(row.route)}</code>. Keys need access to this route and to ${needsGrant}.</p>
+      <p class="field-hint">Gateway manages HTTP requests. Direct passthrough and WebSocket upgrades are unavailable during takeover.</p>
+      <label class="check"><input type="checkbox" required name="confirmed_path" value="${attr(row.route)}"> I verified that this deployment supports POST ${esc(row.route)}.</label>
+      <label class="check"><input type="checkbox" name="fallback" ${row.owner?.fallback_when_disabled ? "checked" : ""}> Use default routing when this connection is disabled.</label>
+      ${native ? `<label class="check"><input type="checkbox" name="disable_native_id" value="${attr(native.id)}"> Also disable ${esc(native.name)} on all routes.</label>
+        <p class="field-hint">This affects every route using this saved connection. Re-enable it separately in Providers, even after restoring the route.</p>` : ""}`;
+  };
+  const update = () => {
+    const row = selected();
+    connection.innerHTML = row.candidates.filter(candidate => !providerId || candidate.id === providerId).map(candidate =>
+      `<option value="${attr(candidate.id)}" ${candidate.id === row.owner?.provider_id ? "selected" : ""}>${esc(candidate.name)} · ${esc(providerName(candidate.provider))}</option>`).join("");
+    showImpact();
+  };
+  routesField.addEventListener("change", update);
+  connection.addEventListener("change", showImpact);
+  update();
+  const close = showContentDrawer("Take over route", form, undefined, trigger);
+  form.addEventListener("submit", handleAsync(async event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const row = selected();
+    await saveRouteOwner(row, {
+      action: "assign", provider_id: data.get("connection"), confirmed_path: data.get("confirmed_path"),
+      fallback_when_disabled: data.has("fallback"), disable_native_id: data.get("disable_native_id"),
+    });
+    close();
+    setNotice(`Saved the owner for ${row.route}.`, "success");
+    if (providerId) await providers();
+    else await routes();
+  }));
+}
+
 async function routes() {
   const renderId = ++renderGeneration;
   const [inventory, services, identities] = await Promise.all([
@@ -2240,6 +2335,7 @@ async function routes() {
   if (renderId !== renderGeneration) return;
   state.services = services;
   state.routeIdentities = identities;
+  const ownership = ownershipRows(inventory);
   const { groups, additionalIdentities } = groupProviderRoutes(inventory, identities);
   const litellmConfigured = inventory.upstreams["/litellm/*"] === "litellm";
   const visibleIdentities = identities.filter(row => inventory.upstreams[row.route] || additionalIdentities.includes(row));
@@ -2252,6 +2348,7 @@ async function routes() {
       </div>
       ${flowSummary("Route precedence", insights.steps, "Requests are matched in this order.")}
     </section>
+    ${ownershipPanel(ownership)}
     ${panel("Registered service routes", serviceRouteTable(services), `${services.length} total`)}
     ${groups.length ? groups.map(group => providerRoutePanel(group, litellmConfigured)).join("") : panel("Provider routes", `
       ${emptyState("Connect a provider to configure its inference routes.")}
@@ -2259,6 +2356,18 @@ async function routes() {
     ${additionalIdentities.length ? panel("Additional endpoint identity",
       `<p class="field-hint">Per-endpoint requirements. Registered services use their own saved identity settings.</p>${routeIdentityTable(additionalIdentities)}`) : ""}
   `;
+  content.querySelectorAll("[data-assign-route]").forEach(button => {
+    button.addEventListener("click", () => openRouteTakeover(inventory,
+      ownership.filter(row => row.route === button.dataset.assignRoute), button));
+  });
+  content.querySelectorAll("[data-restore-route]").forEach(button => {
+    button.addEventListener("click", handleAsync(async () => {
+      const row = ownership.find(item => item.route === button.dataset.restoreRoute);
+      if (!(await confirmAction("Restore default routing?", `Remove ${row.owner.name} as owner of ${row.route}. Disabled connections will stay disabled.`))) return;
+      await saveRouteOwner(row, { action: "restore" });
+      await routes();
+    }));
+  });
   content.querySelector("[data-open-route-providers]")?.addEventListener("click", () => navigateToView("providers"));
   document.querySelectorAll("[data-openai-route-action]").forEach((button) => {
     button.addEventListener("click", handleAsync(openaiRouteAction));
@@ -2307,11 +2416,11 @@ function routeIdentityTable(rows) {
 function providerRouteTable(rows, family, provider = "litellm", litellmConfigured = false) {
   const actionAttr = family === "anthropic" ? "data-anthropic-route-action" : "data-openai-route-action";
   const modeForm = family === "anthropic" ? anthropicRouteModeForm : openaiRouteModeForm;
-  const native = provider !== "litellm";
   return table(
     ["Route", "Protocol", "Identity", "State", "Configuration", "Updated", "Actions"],
     rows.map((row) => {
-      const liteLlmSocket = row.route === "/v1/responses" && (!native || litellmConfigured);
+      const native = provider !== "litellm" || row.takeover;
+      const liteLlmSocket = !row.takeover && row.route === "/v1/responses" && (!native || litellmConfigured);
       return [
         `<strong><i class="ti ti-route" aria-hidden="true"></i> ${esc(row.route_id)}</strong><div class="subtle"><code>${esc(row.route)}</code></div>`,
         liteLlmSocket && row.mode === "direct_litellm_passthrough" && state.routeIdentities.some((setting) => setting.route === row.route && setting.access?.websocket) ? '<span class="badge">HTTP + WS</span><div class="subtle">WebSocket uses caller-owned LiteLLM keys</div>' : '<span class="badge">HTTP</span>',

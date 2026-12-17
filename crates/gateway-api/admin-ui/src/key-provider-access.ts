@@ -10,6 +10,7 @@ type Service = {
 type RouteSetting = { route: string; route_id: string; enabled: boolean };
 type RouteInventory = {
   upstreams: Record<string, string>;
+  owners?: Record<string, { name: string; enabled: boolean; provider: string; service_name?: string; fallback_when_disabled: boolean }>;
   openai_routes: RouteSetting[];
   anthropic_routes: RouteSetting[];
 };
@@ -72,6 +73,15 @@ export function keyProviderAccessCatalog(
     const routes = [...inventory.openai_routes, ...inventory.anthropic_routes];
     for (const route of routes) {
       const provider = inventory.upstreams[route.route];
+      const owner = inventory.owners?.[route.route];
+      if (owner && (owner.enabled || !owner.fallback_when_disabled)) {
+        operationOptions.push({
+          id: `operation:${route.route}`, label: `${labels[route.route_id] || route.route} · ${owner.name}`,
+          path: route.route, policyRoute: route.route, provider, kind: owner.provider,
+          service: owner.service_name || undefined, enabled: route.enabled && owner.enabled,
+        });
+        continue;
+      }
       if (provider !== "openai-compatible" && provider !== "anthropic") continue;
       operationOptions.push({
         id: `operation:${route.route}`,
@@ -100,7 +110,7 @@ export function keyProviderGrant(selection: KeyProviderAccess[], individual: boo
   return {
     allowed_routes: [...new Set(selection.map(option => option.policyRoute))],
     allowed_providers: [...new Set(selection.map(option => option.provider))],
-    service_names: individual ? selection.flatMap(option => option.service ? [option.service] : []) : [],
+    service_names: individual ? [...new Set(selection.flatMap(option => option.service ? [option.service] : []))] : [],
   };
 }
 

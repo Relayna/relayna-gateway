@@ -647,6 +647,7 @@ pub struct PingoraContext {
     service_pricing_rules: Vec<ServicePricingRule>,
     resolved_endpoint_cost: Option<ResolvedServiceCost>,
     resolved_service_cost: Option<ResolvedServiceCost>,
+    pinned_litellm: Option<gateway_core::ProviderRuntimeConfig>,
     litellm_upstream: Option<PingoraUpstreamConfig>,
     litellm_passthrough: bool,
     trusted_ingress_passthrough: bool,
@@ -754,6 +755,7 @@ where
             service_pricing_rules: Vec::new(),
             resolved_endpoint_cost: None,
             resolved_service_cost: None,
+            pinned_litellm: None,
             litellm_upstream: None,
             litellm_passthrough: false,
             trusted_ingress_passthrough: false,
@@ -960,17 +962,10 @@ where
                 &req.method
             };
             let mut resolved = Route::resolve_match(route_method, req.uri.path());
-            if let Some(matched) = resolved.as_mut().ok().filter(|_| !upgrade) {
-                match self.select_native_provider(ctx, matched.route).await {
-                    Ok(Some(provider)) => {
-                        matched.provider = provider;
-                        matched.backend = gateway_core::BackendType::DirectProvider;
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        respond_error(session, error, ctx).await?;
-                        return Ok(true);
-                    }
+            if let Ok(matched) = &mut resolved {
+                if let Err(error) = self.select_route_provider(ctx, matched, upgrade).await {
+                    respond_error(session, error, ctx).await?;
+                    return Ok(true);
                 }
             }
             if !self.config.prefer_direct_openai
@@ -1029,7 +1024,8 @@ where
                 },
             }
         };
-        if ctx.service_upstream.is_none() {
+        if ctx.service_upstream.is_none() || gateway_core::is_litellm_canonical_route(matched.route)
+        {
             ctx.access = match self.store.route_identity(matched.route).await {
                 Ok(access) => access,
                 Err(error) => {
@@ -1058,6 +1054,7 @@ where
             }
         }
         if matched.provider == Provider::LiteLlm
+            && ctx.pinned_litellm.is_none()
             && gateway_core::is_litellm_canonical_route(matched.route)
         {
             match self.route_mode(matched.route).await {
@@ -1384,6 +1381,7 @@ where
             }
         }
         if matched.provider == Provider::LiteLlm
+            && ctx.pinned_litellm.is_none()
             && gateway_core::is_litellm_canonical_route(matched.route)
         {
             match self.route_mode(matched.route).await {
@@ -1553,20 +1551,16 @@ where
                         return Ok(true);
                     }
                 }
+                if !sensitive_litellm_passthrough_authorized(
+                    ctx.service_litellm_exposure,
+                    ctx.entra_identity.as_ref(),
+                ) {
+                    respond_error(session, GatewayError::InsufficientEntraAuthorization, ctx)
+                        .await?;
+                    return Ok(true);
+                }
                 if let Some(service_name) = matched.service_name.as_deref() {
                     if ctx.service_upstream.is_some() {
-                        if !sensitive_litellm_passthrough_authorized(
-                            ctx.service_litellm_exposure,
-                            ctx.entra_identity.as_ref(),
-                        ) {
-                            respond_error(
-                                session,
-                                GatewayError::InsufficientEntraAuthorization,
-                                ctx,
-                            )
-                            .await?;
-                            return Ok(true);
-                        }
                         ctx.route_match = Some(matched);
                         ctx.key = Some(key);
                         return Ok(false);
@@ -1616,6 +1610,7 @@ where
                     ctx.service_upstream = Some(upstream);
                 }
                 if matched.provider == Provider::LiteLlm
+                    && ctx.pinned_litellm.is_none()
                     && gateway_core::is_litellm_canonical_route(matched.route)
                 {
                     match self.route_mode(matched.route).await {
@@ -2760,6 +2755,7 @@ where
             .ok_or_else(|| PingoraError::new(ErrorType::InternalError))?;
         if (ctx.socket && ctx.direct_litellm_passthrough)
             || ctx.provider_managed_service
+            || ctx.pinned_litellm.is_some()
             || ctx.access.is_task_service()
         {
             // Strip alternate client credentials before injecting any
@@ -2868,7 +2864,11 @@ where
         if let Some(matched) = &ctx.route_match {
             if matched.route == Route::DirectOpenAi {
                 rewrite_direct_openai_uri(upstream_request)?;
-            } else if matched.provider == Provider::OpenAiCompatible {
+            } else if matched.provider == Provider::OpenAiCompatible
+                || matched.route == Route::AnthropicMessages
+                || ((ctx.provider_managed_service || ctx.pinned_litellm.is_some())
+                    && gateway_core::is_litellm_canonical_route(matched.route))
+            {
                 let path = if matched.route == Route::LiteLlmAudioTranscriptions {
                     "/v1/audio/transcriptions"
                 } else {
@@ -2876,7 +2876,10 @@ where
                 };
                 let uri = path_with_query(path, upstream_request.uri.query());
                 upstream_request.set_uri(uri);
-            } else if matched.provider == Provider::Anthropic
+            }
+            if (matched.provider == Provider::Anthropic
+                || (matched.route == Route::AnthropicMessages
+                    && (ctx.provider_managed_service || ctx.pinned_litellm.is_some())))
                 && !upstream_request.headers.contains_key("anthropic-version")
             {
                 upstream_request.insert_header("anthropic-version", "2023-06-01")?;
@@ -3737,23 +3740,32 @@ where
             {
                 let path = route_pattern_wildcard_suffix(uri.path(), &registration.route_pattern)
                     .ok_or(GatewayError::UnsupportedRoute)?;
-                let settings = self.store.litellm_passthrough_settings().await?;
-                let exposure = settings.sensitive_exposure_for_path(&path);
-                if settings.denies_path(&path)
-                    || matches!(
-                        exposure,
-                        Some(
-                            LiteLlmSensitiveRouteExposure::Disabled
-                                | LiteLlmSensitiveRouteExposure::TrustedIngress
-                        )
-                    )
-                {
-                    return Err(GatewayError::PolicyDenied);
-                }
-                ctx.service_litellm_exposure = exposure;
+                self.check_litellm_service_path(ctx, &path).await?;
             }
             Ok(upstream)
         }
+    }
+
+    async fn check_litellm_service_path(
+        &self,
+        ctx: &mut PingoraContext,
+        path: &str,
+    ) -> GatewayResult<()> {
+        let settings = self.store.litellm_passthrough_settings().await?;
+        let exposure = settings.sensitive_exposure_for_path(path);
+        if settings.denies_path(path)
+            || matches!(
+                exposure,
+                Some(
+                    LiteLlmSensitiveRouteExposure::Disabled
+                        | LiteLlmSensitiveRouteExposure::TrustedIngress
+                )
+            )
+        {
+            return Err(GatewayError::PolicyDenied);
+        }
+        ctx.service_litellm_exposure = exposure;
+        Ok(())
     }
 
     async fn apply_litellm_route_limits(&self, matched: &mut RouteMatch) -> GatewayResult<()> {
@@ -3793,6 +3805,56 @@ impl<S, R> RelaynaPingoraProxy<S, R>
 where
     S: ProviderConfigLookup,
 {
+    async fn select_route_provider(
+        &self,
+        ctx: &mut PingoraContext,
+        matched: &mut RouteMatch,
+        upgrade: bool,
+    ) -> GatewayResult<()>
+    where
+        S: OpenAiRouteSettingsLookup,
+    {
+        let route = matched.route;
+        if gateway_core::route_takeover::ROUTES.contains(&route) {
+            if let Some(owner) = self.store.route_owner(route).await? {
+                if upgrade {
+                    return Err(GatewayError::UnsupportedRoute);
+                }
+                if owner.kind == gateway_core::ProviderConfigKind::LiteLlm {
+                    self.check_litellm_service_path(ctx, route.as_str()).await?;
+                }
+                if let Some(name) = owner.service_name {
+                    let config = owner.config;
+                    ctx.service_upstream = Some(
+                        PingoraUpstreamConfig::from_base_url(
+                            &config.base_url,
+                            config.credential.unwrap_or_default(),
+                        )?
+                        .with_credential_header(
+                            config.credential_header_mode,
+                            config.credential_header_name,
+                            config.credential_header_value_format,
+                        )?,
+                    );
+                    ctx.provider_managed_service = true;
+                    matched.service_name = Some(name);
+                    matched.provider = Provider::InternalService;
+                    matched.backend = gateway_core::BackendType::InternalService;
+                } else {
+                    ctx.pinned_litellm = Some(owner.config);
+                }
+                return Ok(());
+            }
+        }
+        if !upgrade {
+            if let Some(provider) = self.select_native_provider(ctx, route).await? {
+                matched.provider = provider;
+                matched.backend = gateway_core::BackendType::DirectProvider;
+            }
+        }
+        Ok(())
+    }
+
     async fn select_native_provider(
         &self,
         ctx: &mut PingoraContext,
@@ -3840,7 +3902,10 @@ where
         key: Option<&AuthenticatedKey>,
         passthrough_credential: Option<String>,
     ) -> GatewayResult<()> {
-        let litellm_config = self.store.active_legacy_litellm_config().await?;
+        let litellm_config = match &ctx.pinned_litellm {
+            Some(config) => Some(config.clone()),
+            None => self.store.active_legacy_litellm_config().await?,
+        };
         let mapped_credential = if let Some(key) = key {
             self.store
                 .litellm_credential_mapping_for_context(key.key_id, key.project_id)
@@ -3862,9 +3927,11 @@ where
                     .and_then(|config| config.credential.clone())
             })
             .or_else(|| {
+                // A pinned connection must never inherit a deployment secret.
                 self.config
                     .litellm
                     .as_ref()
+                    .filter(|_| ctx.pinned_litellm.is_none())
                     .map(|config| config.service_key.clone())
             })
             .filter(|value| !value.trim().is_empty())
@@ -4075,6 +4142,9 @@ where
                 {
                     return Err(GatewayError::InvalidTaskInteraction);
                 }
+            }
+            if ctx.provider_managed_service {
+                require_service_grant(&policy, &matched)?;
             }
             check_complete_request_policy(&policy, &matched, &analyzed, &features)?;
             if ctx.budget_reserved {
@@ -4534,7 +4604,10 @@ fn apply_registered_service_identity(
     matched: &RouteMatch,
     ctx: &PingoraContext,
 ) {
-    if ctx.access.is_task_service() || features.service_name.is_none() {
+    if ctx.provider_managed_service
+        || ctx.access.is_task_service()
+        || features.service_name.is_none()
+    {
         features.service_name.clone_from(&matched.service_name);
     }
 }
@@ -5102,6 +5175,12 @@ fn bind_request_body_admission(
 }
 
 fn managed_service_request_can_stream(ctx: &PingoraContext) -> bool {
+    if ctx
+        .route
+        .is_some_and(gateway_core::is_litellm_canonical_route)
+    {
+        return false;
+    }
     let Some(policy) = ctx.policy.as_ref() else {
         return false;
     };
@@ -5344,7 +5423,9 @@ fn prepare_service_cost_for_ctx(ctx: &mut PingoraContext) {
     let Some(matched) = ctx.route_match.as_mut() else {
         return;
     };
-    if matched.provider != Provider::InternalService {
+    if matched.provider != Provider::InternalService
+        || gateway_core::is_litellm_canonical_route(matched.route)
+    {
         return;
     }
     let base = ctx
@@ -5373,7 +5454,9 @@ fn resolve_service_cost_for_ctx(ctx: &mut PingoraContext, selector: Option<&serd
     let Some(matched) = ctx.route_match.as_mut() else {
         return;
     };
-    if matched.provider != Provider::InternalService {
+    if matched.provider != Provider::InternalService
+        || gateway_core::is_litellm_canonical_route(matched.route)
+    {
         return;
     }
     let base = ctx
@@ -5821,6 +5904,7 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         service_pricing_rules: Vec::new(),
         resolved_endpoint_cost: None,
         resolved_service_cost: None,
+        pinned_litellm: None,
         litellm_upstream: None,
         litellm_passthrough: false,
         trusted_ingress_passthrough: false,

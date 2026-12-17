@@ -172,7 +172,16 @@ spans the entire provider operation. See [mixed-body operation and limits](opera
 
 LiteLLM is an optional upstream. Canonical OpenAI-compatible and
 Anthropic-compatible routes can use separately configured native credentials.
-An enabled saved native connection takes precedence for its supported routes,
+For Responses, Messages, chat completions and embeddings, Gateway checks
+[route ownership](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)
+before selecting a native connection. PostgreSQL stores one assignment per
+canonical path. A revision check, optional global connection disable and audit
+event commit together. Each new request reads the selected connection by ID
+and retains the canonical identity and policy. Service-backed owners also
+require the specific service grant. A disabled owner blocks forwarding unless
+the assignment explicitly allows default routing while disabled.
+
+Under default routing, an enabled saved native connection takes precedence for its supported routes,
 followed by the existing deployment configuration and route selection rules.
 Gateway reads the enabled saved connection when selecting the upstream.
 The proxy evaluates the selected provider against the effective policy and
@@ -329,8 +338,8 @@ Adding a vLLM, SGLang, Ollama, or namespaced LiteLLM connection creates a
 linked service wildcard that forwards the upstream path and query. The
 virtual key needs an explicit grant for that service. Provider registrations
 own the connection URL, credential, enablement, and lifecycle. OpenAI and
-Anthropic continue to use their canonical provider routes, and namespaced
-LiteLLM is excluded from legacy route selection. See
+Anthropic remain the native choices unless an operator assigns another
+connection. Namespaced LiteLLM is excluded from legacy route selection. See
 [provider setup](admin-portal.md#vllm-sglang-ollama-and-litellm-service-routes).
 
 [Relayna task services](relayna-task-services.md) use this wildcard to expose

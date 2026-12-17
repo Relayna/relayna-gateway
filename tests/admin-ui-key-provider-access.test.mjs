@@ -221,3 +221,19 @@ assert.match(notices.at(-1), /Provider saved.*Inventory refresh failed/);
 assert.deepEqual(providerWrites, [["/admin-ui/admin/providers/other", "PATCH"], ["/admin-ui/admin/providers", "POST"]]);
 dom.window.close();
 console.log("ok - provider drafts survive unrelated writes and a failed refresh reports a successful save");
+
+{
+  const owner = { name: "Inference A", provider: "vllm", enabled: true, service_name: "gpu-a", fallback_when_disabled: false };
+  const assigned = { ...inventory, upstreams: { "/v1/responses": "internal-service" }, owners: { "/v1/responses": owner } };
+  const options = () => access.keyProviderAccessCatalog([], services, assigned).operationOptions;
+  assert.equal(options()[0].label, "Responses · Inference A");
+  assert.deepEqual(access.keyProviderGrant([options()[0], catalog.serviceOptions[0]], true), {
+    allowed_routes: ["/v1/responses", "/services/*"], allowed_providers: ["internal-service"], service_names: ["gpu-a"],
+  });
+  owner.enabled = false;
+  assert.equal(options()[0].enabled, false);
+  owner.fallback_when_disabled = true;
+  assigned.upstreams["/v1/responses"] = "openai-compatible";
+  assert.equal(options()[0].provider, "openai-compatible");
+  assert.equal(options()[0].service, undefined);
+}

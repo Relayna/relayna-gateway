@@ -1,3 +1,4 @@
+use gateway_core::route_takeover::{self, RouteChange, RouteOwner};
 mod customer_usage;
 mod gateway_monitoring;
 mod litellm_customer_export;
@@ -630,6 +631,10 @@ fn router_with_state_and_admission(
         )
         .route("/admin-ui/admin/openai-routes", get(list_openai_routes))
         .route("/admin-ui/admin/provider-routes", get(list_provider_routes))
+        .route(
+            "/admin-ui/admin/provider-routes/{route_id}/takeover",
+            post(change_route_owner),
+        )
         .route(
             "/admin-ui/admin/anthropic-routes",
             get(list_anthropic_routes),
@@ -4280,8 +4285,60 @@ async fn list_anthropic_routes(State(state): State<AppState>, headers: HeaderMap
     .await
 }
 
+async fn change_route_owner(
+    State(state): State<AppState>,
+    Path(route_id): Path<String>,
+    headers: HeaderMap,
+    Json(change): Json<RouteChange>,
+) -> Response {
+    let actor = match require_admin_scopes(
+        &state,
+        &headers,
+        &[
+            SCOPE_POLICIES_UPDATE,
+            SCOPE_PROVIDERS_UPDATE,
+            SCOPE_SERVICES_UPDATE,
+        ],
+    )
+    .await
+    {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let route = match route_takeover::route_for_id(&route_id) {
+        Ok(route) => route,
+        Err(error) => return error_response(&headers, error),
+    };
+    let action = match change {
+        RouteChange::Assign { .. } => "provider_routes:assign",
+        RouteChange::Restore { .. } => "provider_routes:restore",
+    };
+    let audit = admin_audit_event(
+        &headers,
+        &actor,
+        action,
+        "provider_route",
+        Some(route.as_str().to_owned()),
+    );
+    match state.store.change_route_owner(route, change, audit).await {
+        Ok(owner) => Json(serde_json::json!({"owner":owner})).into_response(),
+        Err(error) => error_response(&headers, error),
+    }
+}
+
+#[derive(Serialize)]
+struct RouteConnection {
+    id: uuid::Uuid,
+    name: String,
+    provider: gateway_core::ProviderConfigKind,
+    service_name: Option<String>,
+    routes: Vec<&'static str>,
+}
+
 #[derive(Serialize)]
 struct ProviderRouteInventory {
+    owners: BTreeMap<String, RouteOwner>,
+    connections: Vec<RouteConnection>,
     openai_routes: Vec<OpenAiRouteSetting>,
     anthropic_routes: Vec<OpenAiRouteSetting>,
     upstreams: BTreeMap<String, &'static str>,
@@ -4294,12 +4351,22 @@ async fn list_provider_routes(
 ) -> Response {
     let deployed = deployed.map_or_else(Default::default, |Extension(value)| value);
     admin_query(headers, &state, SCOPE_USAGE_READ, |store| async move {
-        let (openai_routes, anthropic_routes, registered_litellm, openai, anthropic) = tokio::try_join!(
+        let (
+            openai_routes,
+            anthropic_routes,
+            registered_litellm,
+            openai,
+            anthropic,
+            owners,
+            connections,
+        ) = tokio::try_join!(
             store.list_openai_route_settings(),
             store.list_anthropic_route_settings(),
             store.active_legacy_litellm_config(),
             store.active_native_config(Provider::OpenAiCompatible),
             store.active_native_config(Provider::Anthropic),
+            store.list_route_owners(),
+            store.list_provider_configs(),
         )?;
         let deployed = deployed.with_saved_native(openai.is_some(), anthropic.is_some());
         let litellm = deployed.litellm || registered_litellm.is_some();
@@ -4335,7 +4402,41 @@ async fn list_provider_routes(
                 Provider::LiteLlm.as_str(),
             );
         }
+        let connections = connections
+            .into_iter()
+            .filter(|p| p.enabled)
+            .filter_map(|p| {
+                let routes: Vec<_> = route_takeover::ROUTES
+                    .into_iter()
+                    .filter(|route| route_takeover::compatible(p.provider, *route))
+                    .map(Route::as_str)
+                    .collect();
+                (p.provider.is_native() || !routes.is_empty()).then_some(RouteConnection {
+                    id: p.id,
+                    name: p.name,
+                    provider: p.provider,
+                    service_name: p.service_name,
+                    routes,
+                })
+            })
+            .collect();
+        let owners = owners
+            .into_iter()
+            .map(|owner| {
+                if !owner.uses_default() {
+                    let provider = if owner.service_name.is_some() {
+                        Provider::InternalService
+                    } else {
+                        Provider::LiteLlm
+                    };
+                    upstreams.insert(owner.route.clone(), provider.as_str());
+                }
+                (owner.route.clone(), owner)
+            })
+            .collect();
         Ok(ProviderRouteInventory {
+            owners,
+            connections,
             openai_routes,
             anthropic_routes,
             upstreams,
@@ -5927,24 +6028,34 @@ async fn record_admin_audit(
     before: Option<serde_json::Value>,
     after: Option<serde_json::Value>,
 ) -> GatewayResult<AuditEvent> {
-    state
-        .store
-        .record_audit_event(AuditEventCreate {
-            actor_token_id: actor.member_id.is_none().then_some(actor.token_id),
-            actor_member_id: actor.member_id,
-            action: action.into(),
-            target_type: target_type.into(),
-            target_id,
-            before,
-            after,
-            request_id: request_id_from_headers(headers),
-            ip: forwarded_for(headers),
-            user_agent: headers
-                .get("user-agent")
-                .and_then(|value| value.to_str().ok())
-                .map(ToOwned::to_owned),
-        })
-        .await
+    let mut event = admin_audit_event(headers, actor, action, target_type, target_id);
+    event.before = before;
+    event.after = after;
+    state.store.record_audit_event(event).await
+}
+
+fn admin_audit_event(
+    headers: &HeaderMap,
+    actor: &OperatorAuthorization,
+    action: impl Into<String>,
+    target_type: impl Into<String>,
+    target_id: Option<String>,
+) -> AuditEventCreate {
+    AuditEventCreate {
+        actor_token_id: actor.member_id.is_none().then_some(actor.token_id),
+        actor_member_id: actor.member_id,
+        action: action.into(),
+        target_type: target_type.into(),
+        target_id,
+        before: None,
+        after: None,
+        request_id: request_id_from_headers(headers),
+        ip: forwarded_for(headers),
+        user_agent: headers
+            .get("user-agent")
+            .and_then(|value| value.to_str().ok())
+            .map(ToOwned::to_owned),
+    }
 }
 
 fn audit_json<T: Serialize>(value: &T) -> Option<serde_json::Value> {
