@@ -41,6 +41,7 @@ pub struct RouteOwner {
     pub enabled: bool,
     pub revision: Uuid,
     pub fallback_when_disabled: bool,
+    pub websocket: bool,
 }
 
 impl RouteOwner {
@@ -51,6 +52,7 @@ impl RouteOwner {
 
 // Credentials are confined to the request plane.
 pub struct RuntimeOwner {
+    pub websocket: bool,
     pub deployment: Option<(
         crate::foundry::FoundryBinding,
         crate::foundry::FoundryRuntimeConfig,
@@ -66,6 +68,8 @@ pub enum RouteChange {
     Assign {
         provider_id: Uuid,
         deployment_service: Option<String>,
+        #[serde(default)]
+        websocket: bool,
         confirmed_path: String,
         expected_revision: Option<Uuid>,
         #[serde(default)]

@@ -1,4 +1,4 @@
-//! Bounded transport state. No frame payloads or prompts are retained here.
+//! Bounded transport state. Only application-aware sockets buffer bounded messages.
 use gateway_core::{GatewayError, GatewayResult};
 use std::{
     collections::HashMap,
@@ -64,7 +64,52 @@ impl Drop for ConnectionLease {
     }
 }
 
-/// Parse only frame headers, skipping payloads. Bounds frames AND fragmented messages.
+/// Optional, bounded payload collection for application-aware sockets. The same
+/// parser enforces masking, control-frame rules and aggregate message limits.
+#[derive(Default)]
+pub(crate) struct Messages {
+    text: Vec<u8>,
+    control: Vec<u8>,
+    opcode: u8,
+    fin: bool,
+    mask: [u8; 4],
+    offset: usize,
+    pub ready: Vec<(u8, Vec<u8>)>,
+}
+
+impl Messages {
+    fn start(&mut self, header: &[u8], masked: bool) -> GatewayResult<()> {
+        self.opcode = header[0] & 15;
+        if self.opcode == 2 {
+            return Err(GatewayError::InvalidServicePayload);
+        }
+        self.fin = header[0] & 128 != 0;
+        if masked {
+            self.mask.copy_from_slice(&header[header.len() - 4..]);
+        }
+        self.offset = 0;
+        Ok(())
+    }
+    fn append(&mut self, data: &[u8], end: bool) {
+        let payload = if self.opcode >= 8 {
+            &mut self.control
+        } else {
+            &mut self.text
+        };
+        payload.extend(
+            data.iter()
+                .enumerate()
+                .map(|(i, b)| *b ^ self.mask[(self.offset + i) % 4]),
+        );
+        self.offset += data.len();
+        if end && self.fin {
+            self.ready
+                .push((self.opcode.max(1), std::mem::take(payload)));
+        }
+    }
+}
+
+/// Parse frame headers and skip payloads unless a message collector is attached.
 #[derive(Debug)]
 pub struct FrameLimit {
     pub frames: u64,
@@ -89,11 +134,22 @@ impl FrameLimit {
             masked,
         }
     }
-    pub fn feed(&mut self, mut bytes: &[u8]) -> GatewayResult<()> {
+    #[cfg(test)]
+    pub fn feed(&mut self, bytes: &[u8]) -> GatewayResult<()> {
+        self.decode(bytes, None)
+    }
+    pub(crate) fn decode(
+        &mut self,
+        mut bytes: &[u8],
+        mut messages: Option<&mut Messages>,
+    ) -> GatewayResult<()> {
         while !bytes.is_empty() {
             if self.remaining != 0 {
                 let skip = self.remaining.min(bytes.len() as u64) as usize;
                 self.remaining -= skip as u64;
+                if let Some(sink) = messages.as_deref_mut() {
+                    sink.append(&bytes[..skip], self.remaining == 0);
+                }
                 bytes = &bytes[skip..];
                 continue;
             }
@@ -144,6 +200,15 @@ impl FrameLimit {
                 self.fragmented = !fin;
                 if fin {
                     self.message_bytes = 0;
+                }
+            }
+            if let Some(sink) = messages.as_deref_mut() {
+                if self.close_seen {
+                    return Err(GatewayError::InvalidServicePayload);
+                }
+                sink.start(&self.header, self.masked)?;
+                if size == 0 {
+                    sink.append(&[], true);
                 }
             }
             self.frames = self.frames.saturating_add(1);

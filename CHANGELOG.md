@@ -4,6 +4,9 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+- Enable managed WebSockets on a Responses route owner, including Microsoft
+  Foundry, with per-turn policy, rate limits, budgets and usage.
+
 - Register model deployments and client aliases on Microsoft Foundry connections
   and assign them to Responses, Messages, chat completions or embeddings.
 

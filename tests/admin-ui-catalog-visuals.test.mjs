@@ -216,4 +216,19 @@ console.log("ok - catalog configuration coverage, scoped relationships, protocol
     action: "assign", provider_id: "new", confirmed_path: route, expected_revision: owner.revision,
     fallback_when_disabled: false, disable_native_id: "native",
   }]);
+  assert.equal(form.elements.websocket, undefined);
+  form.remove();
+  open({openai_routes:[{route:"/v1/responses",route_id:"responses",enabled:true}],anthropic_routes:[],upstreams:{},
+    connections:["blue","green"].map(service_name=>({id:"azure",service_name,provider:"azure-foundry",name:service_name,routes:["/v1/responses"]}))});
+  const responses = window.document.querySelector("form");
+  assert.equal(responses.elements.websocket.checked,false);
+  responses.elements.connection.selectedIndex=1;
+  responses.elements.connection.dispatchEvent(new window.Event("change"));
+  responses.elements.websocket.checked=true;
+  responses.elements.confirmed_path.checked=true;
+  responses.requestSubmit();
+  await pending;
+  assert.deepEqual(request[1],{action:"assign",provider_id:"azure",deployment_service:"green",websocket:true,
+    confirmed_path:"/v1/responses",fallback_when_disabled:false,disable_native_id:null});
+
 }

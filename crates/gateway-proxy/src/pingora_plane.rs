@@ -1,5 +1,7 @@
 #[path = "accessa_runtime.rs"]
 mod accessa_runtime;
+#[path = "managed_responses.rs"]
+mod managed_responses;
 #[cfg(test)]
 #[path = "request_admission_tests.rs"]
 mod request_admission_tests;
@@ -581,6 +583,7 @@ pub struct PingoraContext {
     socket_requested: bool,
     socket_upgraded: bool,
     socket_lease: Option<ConnectionLease>,
+    managed: Option<Box<managed_responses::Managed>>,
     socket_request_frames: Option<FrameLimit>,
     socket_response_frames: Option<FrameLimit>,
     admission_token: Option<String>,
@@ -692,6 +695,7 @@ where
             socket_requested: false,
             socket_upgraded: false,
             socket_lease: None,
+            managed: None,
             socket_request_frames: None,
             socket_response_frames: None,
             admission_token: None,
@@ -1111,9 +1115,16 @@ where
                 .accessa
                 .as_ref()
                 .is_some_and(|binding| binding.allows_run_socket(req.uri.path()));
+            if ctx.managed.is_some() {
+                if req.uri.query().is_some() || req.headers.contains_key("sec-websocket-protocol") {
+                    respond_error(session, GatewayError::UnsupportedRoute, ctx).await?;
+                    return Ok(true);
+                }
+                ctx.access.websocket.get_or_insert_with(Default::default);
+            }
             let general = ctx.access.websocket.is_some()
                 && ctx.access.accessa.is_none()
-                && ctx.foundry.is_none()
+                && (ctx.foundry.is_none() || ctx.managed.is_some())
                 && ((matched.provider == Provider::InternalService
                     && matched.service_name.is_some())
                     || matched.route == Route::LiteLlmPassthrough
@@ -1436,9 +1447,8 @@ where
                 }
             }
         }
-        // Only caller-owned LiteLLM sessions are supported. Never translate a
-        // Relayna key to a stored provider credential for a socket session.
-        if ctx.socket && matched.provider == Provider::LiteLlm {
+        // A stored credential is only available to an explicitly managed owner.
+        if ctx.socket && matched.provider == Provider::LiteLlm && ctx.managed.is_none() {
             respond_error(session, GatewayError::UnsupportedRoute, ctx).await?;
             return Ok(true);
         }
@@ -1708,12 +1718,26 @@ where
                     ctx.traffic.fail("gateway", "websocket_session_expired");
                     return Err(PingoraError::new(ErrorType::ConnectionClosed));
                 }
-                if frames.feed(body.as_deref().unwrap_or_default()).is_err() {
+                if frames
+                    .decode(
+                        body.as_deref().unwrap_or_default(),
+                        ctx.managed.as_mut().map(|m| &mut m.downstream),
+                    )
+                    .is_err()
+                {
                     ctx.traffic.fail("gateway", "websocket_frame_rejected");
                     return Err(PingoraError::new(ErrorType::ConnectionClosed));
                 }
             }
             websocket_activity(ctx, false, body.as_ref().map_or(0, Bytes::len));
+            if ctx.managed.is_some() {
+                if let Err(error) = self.managed_request(ctx, body).await {
+                    *body = None;
+                    self.rejected_turn(ctx, &error);
+                    ctx.traffic.fail("gateway", error.code());
+                    return Err(PingoraError::new(ErrorType::ConnectionClosed));
+                }
+            }
             return Ok(());
         }
         if ctx.guardrail_error.is_some() {
@@ -2774,7 +2798,7 @@ where
             upstream_request.remove_header("x-relayna-task-id");
             upstream_request.remove_header("x-relayna-run-id");
         }
-        if ctx.socket && ctx.direct_litellm_passthrough {
+        if ctx.socket && (ctx.direct_litellm_passthrough || ctx.pinned_litellm.is_some()) {
             // LiteLLM's initial WebSocket auth reads Authorization even when
             // its HTTP auth requires a custom header. Supply the same selected
             // caller key to both stages, retaining the custom header's format.
@@ -2953,7 +2977,7 @@ where
                 upstream_request.insert_header("x-relayna-service", service_name)?;
             }
         }
-        if let Some((binding, _)) = &ctx.foundry {
+        if let Some((binding, _)) = ctx.foundry.as_ref().filter(|_| !ctx.socket) {
             if binding.deployment_route() == Some(Route::AnthropicMessages) {
                 upstream_request.insert_header("anthropic-version", "2023-06-01")?;
             }
@@ -3000,6 +3024,10 @@ where
         }
         ctx.response_cost_observer = Default::default();
         ctx.socket_upgraded = ctx.socket && status_code == 101;
+        if ctx.socket_upgraded && ctx.managed.is_some() {
+            // The handshake itself is not a generation.
+            ctx.terminal_usage_recorded = true;
+        }
         if let Some(socket) = &mut ctx.traffic.diagnostics.websocket {
             socket.state = if ctx.socket_upgraded {
                 "open"
@@ -3152,8 +3180,22 @@ where
                     ctx.traffic.fail("gateway", "websocket_session_expired");
                     return Err(PingoraError::new(ErrorType::ConnectionClosed));
                 }
-                if frames.feed(body.as_deref().unwrap_or_default()).is_err() {
+                if frames
+                    .decode(
+                        body.as_deref().unwrap_or_default(),
+                        ctx.managed.as_mut().map(|m| &mut m.upstream),
+                    )
+                    .is_err()
+                {
                     ctx.traffic.fail("gateway", "websocket_frame_rejected");
+                    return Err(PingoraError::new(ErrorType::ConnectionClosed));
+                }
+            }
+            if ctx.managed.is_some() {
+                if let Err(error) = self.managed_response(ctx) {
+                    ctx.traffic.fail("upstream", error.code());
+                    ctx.guardrail_error = Some(error);
+                    *body = None;
                     return Err(PingoraError::new(ErrorType::ConnectionClosed));
                 }
             }
@@ -3319,6 +3361,9 @@ where
         // cleanup. An unavailable Accessa session store must not extend activity.
         finish_runtime_traffic(ctx);
         drop(ctx.traffic_lease.take());
+        if ctx.managed.is_some() {
+            self.close_managed(ctx).await;
+        }
         let latency_ms = i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX);
         if let Some(token) = ctx.admission_token.take() {
             if let Ok(key) = session_store_key(&token) {
@@ -3821,7 +3866,10 @@ where
         if gateway_core::route_takeover::ROUTES.contains(&route) {
             if let Some(owner) = self.store.route_owner(route).await? {
                 if upgrade {
-                    return Err(GatewayError::UnsupportedRoute);
+                    if !owner.websocket || route != Route::Responses {
+                        return Err(GatewayError::UnsupportedRoute);
+                    }
+                    ctx.managed = Some(Default::default());
                 }
                 if owner.kind == gateway_core::ProviderConfigKind::LiteLlm {
                     self.check_litellm_service_path(ctx, route.as_str()).await?;
@@ -3831,8 +3879,13 @@ where
                         config
                             .identity
                             .validate(&config.base_url, config.secret.is_some())?;
+                        let base_url = if upgrade {
+                            gateway_core::foundry::responses_socket_endpoint(&config.base_url)?
+                        } else {
+                            config.base_url.clone()
+                        };
                         ctx.service_upstream = Some(PingoraUpstreamConfig::from_base_url(
-                            &config.base_url,
+                            &base_url,
                             String::new(),
                         )?);
                         ctx.foundry = Some((binding, config));
@@ -5875,6 +5928,7 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         socket_requested: false,
         socket_upgraded: false,
         socket_lease: None,
+        managed: None,
         socket_request_frames: None,
         socket_response_frames: None,
         admission_token: None,

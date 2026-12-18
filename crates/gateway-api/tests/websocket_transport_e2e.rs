@@ -42,7 +42,11 @@ async fn upstream(
         .unwrap_or("");
     let mut permitted = matches!(
         credential,
-        "Bearer service-only" | "Bearer sk-caller" | "Bearer sk-other" | "sk-caller"
+        "Bearer stored-provider-only"
+            | "Bearer service-only"
+            | "Bearer sk-caller"
+            | "Bearer sk-other"
+            | "sk-caller"
     );
     // Reproduce LiteLLM's two auth stages: socket extraction needs Bearer
     // Authorization even when general auth requires the configured custom key.
@@ -68,6 +72,16 @@ async fn upstream(
             .on_upgrade(|mut socket| async move {
                 while let Some(Ok(message)) = socket.recv().await {
                     let response = match message {
+                        UpstreamMessage::Text(ref text) if text.contains("response.create") && text.starts_with('{') => {
+                            let event:Value=serde_json::from_str(text.as_str()).unwrap();
+                            assert_eq!(event["model"],"allowed");
+                            assert_eq!(event["store"],false);
+                            if event["generate"]==false {
+                                UpstreamMessage::Text(json!({"type":"response.created"}).to_string().into())
+                            } else {
+                                UpstreamMessage::Text(json!({"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":3,"output_tokens":2}}}).to_string().into())
+                            }
+                        }
                         UpstreamMessage::Text(ref text) if text.as_str() == "__large__" => {
                             UpstreamMessage::Binary(vec![0; 256].into())
                         }
@@ -618,6 +632,125 @@ async fn general_service_and_caller_litellm_websocket_transport() {
         drop(socket);
         traffic(&store, &id).await;
     }
+    // The selected owner overrides direct mode and must opt in explicitly.
+    let managed = VirtualKeyMaterial::generate().unwrap();
+    let managed_key=store.create_admin_key(serde_json::from_value(json!({"owner_type":"project","project_id":project.id,"policy":{"allowed_routes":["/v1/responses"],"allowed_providers":["litellm"],"allowed_models":["allowed"],"allow_streaming":true,"rpm_limit":2}})).unwrap(), &managed).await.unwrap();
+    sqlx::query("INSERT INTO provider_route_takeovers(route,provider_id,revision) VALUES('/v1/responses',$1,$2)").bind(provider_id).bind(Uuid::new_v4()).execute(store.pool()).await.unwrap();
+    denied(
+        request(&base, "/responses", Some(&managed.raw_key), "opt-out"),
+        404,
+    )
+    .await;
+    sqlx::query("UPDATE provider_route_takeovers SET websocket=true WHERE provider_id=$1")
+        .bind(provider_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    denied(
+        request(&base, "/responses", Some(&keys[0].1), "no-grant"),
+        403,
+    )
+    .await;
+    // Closing during a turn and exceeding a model response limit both finish
+    // the reservation without recording the handshake as another generation.
+    for (max_response, status) in [(1024, 499), (20, 413)] {
+        let caller = VirtualKeyMaterial::generate().unwrap();
+        let row=store.create_admin_key(serde_json::from_value(json!({"owner_type":"project","project_id":project.id,"policy":{"allowed_routes":["/v1/responses"],"allowed_providers":["litellm"],"allowed_models":["allowed"],"allow_streaming":true,"max_response_body_bytes":max_response}})).unwrap(), &caller).await.unwrap();
+        let id = Uuid::new_v4().to_string();
+        let (mut socket, _) =
+            connect_async(request(&base, "/v1/responses", Some(&caller.raw_key), &id))
+                .await
+                .unwrap();
+        socket
+            .send(Message::Text(
+                json!({"type":"response.create","model":"allowed","input":[],"generate":false})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let received = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap();
+        if status == 499 {
+            assert!(received
+                .unwrap()
+                .unwrap()
+                .to_text()
+                .unwrap()
+                .contains("response.created"));
+            socket.close(None).await.unwrap();
+        } else {
+            assert!(!matches!(received, Some(Ok(Message::Text(_)))));
+        }
+        drop(socket);
+        traffic(&store, &id).await;
+        let entries: Vec<i32> =
+            sqlx::query_scalar("SELECT status_code::int FROM usage_events WHERE key_id=$1")
+                .bind(row.id)
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(entries, vec![status]);
+        store.revoke_admin_key(row.id).await.unwrap();
+    }
+    let id = Uuid::new_v4().to_string();
+    let (mut socket, _) = connect_async(request(&base, "/responses", Some(&managed.raw_key), &id))
+        .await
+        .unwrap();
+    {
+        let calls = captured.lock().unwrap();
+        let (uri, headers) = calls.last().unwrap();
+        assert_eq!(uri, "/v1/responses");
+        assert_eq!(headers["authorization"], "Bearer stored-provider-only");
+    }
+    // Restoring default routing does not move an upgraded connection.
+    sqlx::query("DELETE FROM provider_route_takeovers WHERE provider_id=$1")
+        .bind(provider_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let event = json!({"type":"response.create","model":"allowed","input":[]});
+    for _ in 0..2 {
+        socket
+            .send(Message::Text(event.to_string().into()))
+            .await
+            .unwrap();
+        let response = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(response.to_text().unwrap().contains("response.completed"));
+    }
+    socket
+        .send(Message::Text(event.to_string().into()))
+        .await
+        .unwrap();
+    assert!(!matches!(
+        tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap(),
+        Some(Ok(Message::Text(_)))
+    ));
+    drop(socket);
+    traffic(&store, &id).await;
+    let rows: Vec<(Option<i64>, String)> = sqlx::query_as(
+        "SELECT total_tokens,model FROM usage_events WHERE key_id=$1 AND status_code=200",
+    )
+    .bind(managed_key.id)
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(rows, vec![(Some(5), "allowed".to_owned()); 2]);
+    let rejected: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM usage_events WHERE key_id=$1 AND status_code=429")
+            .bind(managed_key.id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(rejected, 1);
+    store.revoke_admin_key(managed_key.id).await.unwrap();
     // Preserve raw/bearer custom values, including case folding and LiteLLM's
     // alternate api-key name, while using the same caller key for socket auth.
     for header in ["X-LiteLLM-Key", "api-key"] {

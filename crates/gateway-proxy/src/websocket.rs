@@ -1,4 +1,4 @@
-//! General transport admission. Application events and LiteLLM billing stay upstream.
+//! Transport admission for opaque sockets and managed Responses upgrades.
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
@@ -35,6 +35,32 @@ pub(super) fn valid_handshake(req: &RequestHeader) -> bool {
             .get_all("content-length")
             .iter()
             .all(|v| v == "0")
+}
+
+pub(super) fn check_socket_guardrails(
+    definitions: &[GuardrailDefinition],
+    policy: &GuardrailPolicy,
+) -> GatewayResult<()> {
+    // HTTP content guardrails cannot inspect opaque socket messages.
+    for mode in [
+        GuardrailMode::PreCall,
+        GuardrailMode::PostCall,
+        GuardrailMode::DuringCall,
+    ] {
+        let plan = resolve_guardrail_plan(GuardrailPlanRequest {
+            mode,
+            definitions: definitions.to_vec(),
+            policies: GuardrailPolicySet {
+                key_policy: policy.clone(),
+                ..Default::default()
+            },
+            client_requested_guardrails: Vec::new(),
+        })?;
+        if !plan.entries.is_empty() {
+            return Err(GatewayError::GuardrailUnavailable);
+        }
+    }
+    Ok(())
 }
 
 impl<S, R> RelaynaPingoraProxy<S, R>
@@ -81,14 +107,24 @@ where
                 .map_err(|_| GatewayError::InvalidConfiguration)?;
             (format!("litellm:{}", route.route.as_str()), identity)
         } else {
-            if route.provider != Provider::InternalService {
+            if ctx.managed.is_some() {
+                self.ensure_litellm_canonical_route_enabled(route.route)
+                    .await?;
+            } else if route.provider != Provider::InternalService {
                 return Err(GatewayError::UnsupportedRoute);
             }
             let key = ctx.key.clone().ok_or(GatewayError::MissingAuthorization)?;
-            let service = route
-                .service_name
-                .as_ref()
-                .ok_or(GatewayError::MissingService)?;
+            let scope = if ctx.managed.is_some() {
+                "managed:/v1/responses".to_owned()
+            } else {
+                format!(
+                    "service:{}",
+                    route
+                        .service_name
+                        .as_ref()
+                        .ok_or(GatewayError::MissingService)?
+                )
+            };
             let effective = self
                 .store
                 .effective_policy_for_context(
@@ -108,31 +144,13 @@ where
                 route.route,
                 route.provider,
                 &gateway_core::GenerationFeatures {
-                    service_name: Some(service.clone()),
+                    service_name: route.service_name.clone(),
                     stream: true,
                     ..Default::default()
                 },
             )?;
             evaluate_policy_limits(&policy, now, None, None, None, None, Some(0.0))?;
-            // HTTP content guardrails cannot inspect opaque socket messages.
-            for mode in [
-                GuardrailMode::PreCall,
-                GuardrailMode::PostCall,
-                GuardrailMode::DuringCall,
-            ] {
-                let plan = resolve_guardrail_plan(GuardrailPlanRequest {
-                    mode,
-                    definitions: ctx.guardrail_definitions.clone(),
-                    policies: GuardrailPolicySet {
-                        key_policy: effective.guardrail_policy.clone(),
-                        ..Default::default()
-                    },
-                    client_requested_guardrails: Vec::new(),
-                })?;
-                if !plan.entries.is_empty() {
-                    return Err(GatewayError::GuardrailUnavailable);
-                }
-            }
+            check_socket_guardrails(&ctx.guardrail_definitions, &effective.guardrail_policy)?;
             if let Some(seconds) = policy.max_stream_duration_seconds {
                 expires_at = expires_at.min(now.timestamp() + i64::from(seconds));
             }
@@ -151,33 +169,48 @@ where
             {
                 expires_at = expires_at.min(expiry.timestamp());
             }
-            match self
-                .control_state
-                .check_request_rate_limit(key.key_id, policy.rpm_limit, now)
-                .await?
-            {
-                RateLimitDecision::Allowed { count } => ctx.request_rate_count = Some(count),
-                RateLimitDecision::Exceeded {
-                    retry_after_seconds,
-                    ..
-                } => {
-                    return Err(GatewayError::RateLimitExceeded {
+            if ctx.managed.is_some() {
+                if let Some((binding, config)) = &ctx.foundry {
+                    let token = tokio::time::timeout(
+                        Duration::from_millis(route.timeout_ms),
+                        self.foundry_tokens.token_for_binding(config, binding),
+                    )
+                    .await
+                    .map_err(|_| GatewayError::UpstreamTimeout)??;
+                    ctx.service_upstream
+                        .as_mut()
+                        .ok_or(GatewayError::InvalidConfiguration)?
+                        .service_key = token;
+                }
+            } else {
+                match self
+                    .control_state
+                    .check_request_rate_limit(key.key_id, policy.rpm_limit, now)
+                    .await?
+                {
+                    RateLimitDecision::Allowed { count } => ctx.request_rate_count = Some(count),
+                    RateLimitDecision::Exceeded {
                         retry_after_seconds,
-                    })
+                        ..
+                    } => {
+                        return Err(GatewayError::RateLimitExceeded {
+                            retry_after_seconds,
+                        })
+                    }
                 }
-            }
-            match self
-                .admit_request_budget(key.key_id, &ctx.reservation_id, 0.0, &policy, now)
-                .await?
-            {
-                BudgetDecision::Allowed(_) => {
-                    ctx.budget_reserved = true;
-                    ctx.budget_reserved_at = Some(now);
+                match self
+                    .admit_request_budget(key.key_id, &ctx.reservation_id, 0.0, &policy, now)
+                    .await?
+                {
+                    BudgetDecision::Allowed(_) => {
+                        ctx.budget_reserved = true;
+                        ctx.budget_reserved_at = Some(now);
+                    }
+                    BudgetDecision::Exceeded(_) => return Err(GatewayError::BudgetExceeded),
                 }
-                BudgetDecision::Exceeded(_) => return Err(GatewayError::BudgetExceeded),
             }
             ctx.policy = Some(policy);
-            (format!("service:{service}"), key.key_id)
+            (scope, key.key_id)
         };
         if expires_at <= now.timestamp() {
             return Err(GatewayError::PolicyDenied);
