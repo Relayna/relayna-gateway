@@ -83,8 +83,12 @@ async fn agents(
 async fn decision(
     State(state): State<Arc<Mock>>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    bytes: axum::body::Bytes,
 ) -> Json<Value> {
+    assert_eq!(headers.get("content-length"), Some(&bytes.len().into()));
+    assert!(!headers.contains_key("transfer-encoding"));
+    assert_eq!(headers["content-type"], "application/json");
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(headers["authorization"], "Bearer mock-decision-token");
     for name in ["api-key", "x-api-key", "cookie", "x-relayna-key"] {
         assert!(!headers.contains_key(name));
@@ -751,8 +755,60 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     let answer: Value = result.json().await.unwrap();
     assert_eq!(answer["answers"]["visible"]["noul"], 0.95);
     assert_eq!(answer["model"], "microsoft-decision-1.1");
-    assert!(mock.calls.lock().unwrap().last().unwrap().1 == payload);
+    {
+        let calls = mock.calls.lock().unwrap();
+        let (headers, body) = calls.last().unwrap();
+        assert_eq!(headers["content-length"], at_limit.len().to_string());
+        assert!(body == &payload);
+    }
     assert_eq!(mock.tokens.load(Ordering::SeqCst), 2);
+
+    // A chunked client provides no length to copy, even above the retry buffer limit.
+    let result = client
+        .post(&systemone)
+        .bearer_auth(&key.raw_key)
+        .header("transfer-encoding", "chunked")
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(result.status(), 200);
+    assert!(mock.calls.lock().unwrap().last().unwrap().1 == payload);
+
+    // A client-selected guardrail changes the length of a fixed-size upload.
+    store
+        .upsert_guardrail_policy_for_key(
+            record.id,
+            &GuardrailPolicy {
+                optional_guardrails: vec!["pii-redact".into()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut guarded = payload.clone();
+    guarded["guardrails"] = json!(["pii-redact"]);
+    let result = client
+        .post(&systemone)
+        .bearer_auth(&key.raw_key)
+        .json(&guarded)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(result.status(), 200);
+    {
+        let calls = mock.calls.lock().unwrap();
+        let (headers, body) = calls.last().unwrap();
+        assert!(body == &payload);
+        assert_eq!(
+            headers["content-length"],
+            serde_json::to_vec(&payload).unwrap().len().to_string()
+        );
+    }
+    store
+        .upsert_guardrail_policy_for_key(record.id, &GuardrailPolicy::default())
+        .await
+        .unwrap();
 
     let before = mock.calls.lock().unwrap().len();
     at_limit.push(b' ');
@@ -801,6 +857,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     let denied = client
         .post(&systemone)
         .bearer_auth(&key.raw_key)
+        .header("expect", "100-continue")
         .json(&payload)
         .send()
         .await

@@ -1,5 +1,7 @@
 #[path = "accessa_runtime.rs"]
 mod accessa_runtime;
+#[path = "decision.rs"]
+mod decision;
 #[path = "managed_responses.rs"]
 mod managed_responses;
 #[cfg(test)]
@@ -2608,6 +2610,14 @@ where
                     }
                 }
                 gateway_telemetry::record_provider_selection();
+                if ctx
+                    .foundry
+                    .as_ref()
+                    .is_some_and(|(binding, _)| binding.is_decision())
+                {
+                    decision::forward(self, session, ctx).await?;
+                    return Ok(false);
+                }
                 Ok(true)
             }
             Ok(BudgetDecision::Exceeded(_)) => {
@@ -2981,8 +2991,10 @@ where
             if binding.deployment_route() == Some(Route::AnthropicMessages) {
                 upstream_request.insert_header("anthropic-version", "2023-06-01")?;
             }
-            upstream_request.remove_header("content-length");
-            upstream_request.insert_header("transfer-encoding", "chunked")?;
+            if !binding.is_decision() {
+                upstream_request.remove_header("content-length");
+                upstream_request.insert_header("transfer-encoding", "chunked")?;
+            }
             upstream_request.insert_header("content-type", "application/json")?;
         } else if !ctx.socket
             && !ctx.litellm_passthrough
@@ -3603,10 +3615,13 @@ where
             let (source, code) = traffic_transport_error(error);
             ctx.traffic.fail(source, code);
         }
+        let can_send_error = session
+            .response_written()
+            .is_none_or(|response| response.status.is_informational() && response.status != 101);
         if let Some(gateway_error) = ctx.guardrail_error.clone() {
             let status_code = gateway_error.status_code().as_u16();
             ctx.terminal_status_code = Some(status_code);
-            if session.response_written().is_none() {
+            if can_send_error {
                 if let Err(write_error) = respond_error(session, gateway_error, ctx).await {
                     tracing::error!(
                         request_id = %ctx.request_id,
@@ -3622,7 +3637,7 @@ where
         }
         if is_upstream_timeout_error(error) {
             ctx.upstream_timeout = true;
-            if session.response_written().is_none() {
+            if can_send_error {
                 let gateway_error = GatewayError::UpstreamTimeout;
                 ctx.terminal_status_code = Some(gateway_error.status_code().as_u16());
                 if let Err(write_error) = respond_error(session, gateway_error, ctx).await {
@@ -3641,7 +3656,7 @@ where
 
         let error_code = default_proxy_failure_status(error);
         ctx.terminal_status_code = Some(error_code);
-        if error_code > 0 && session.response_written().is_none() {
+        if error_code > 0 && can_send_error {
             let public_error = if error.esource() == &ErrorSource::Upstream {
                 GatewayError::UpstreamConnection
             } else {
