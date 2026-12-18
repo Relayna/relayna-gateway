@@ -2953,7 +2953,10 @@ where
                 upstream_request.insert_header("x-relayna-service", service_name)?;
             }
         }
-        if ctx.foundry.is_some() {
+        if let Some((binding, _)) = &ctx.foundry {
+            if binding.deployment_route() == Some(Route::AnthropicMessages) {
+                upstream_request.insert_header("anthropic-version", "2023-06-01")?;
+            }
             upstream_request.remove_header("content-length");
             upstream_request.insert_header("transfer-encoding", "chunked")?;
             upstream_request.insert_header("content-type", "application/json")?;
@@ -3824,18 +3827,29 @@ where
                     self.check_litellm_service_path(ctx, route.as_str()).await?;
                 }
                 if let Some(name) = owner.service_name {
-                    let config = owner.config;
-                    ctx.service_upstream = Some(
-                        PingoraUpstreamConfig::from_base_url(
+                    if let Some((binding, config)) = owner.deployment {
+                        config
+                            .identity
+                            .validate(&config.base_url, config.secret.is_some())?;
+                        ctx.service_upstream = Some(PingoraUpstreamConfig::from_base_url(
                             &config.base_url,
-                            config.credential.unwrap_or_default(),
-                        )?
-                        .with_credential_header(
-                            config.credential_header_mode,
-                            config.credential_header_name,
-                            config.credential_header_value_format,
-                        )?,
-                    );
+                            String::new(),
+                        )?);
+                        ctx.foundry = Some((binding, config));
+                    } else {
+                        let config = owner.config;
+                        ctx.service_upstream = Some(
+                            PingoraUpstreamConfig::from_base_url(
+                                &config.base_url,
+                                config.credential.unwrap_or_default(),
+                            )?
+                            .with_credential_header(
+                                config.credential_header_mode,
+                                config.credential_header_name,
+                                config.credential_header_value_format,
+                            )?,
+                        );
+                    }
                     ctx.provider_managed_service = true;
                     matched.service_name = Some(name);
                     matched.provider = Provider::InternalService;
@@ -4080,6 +4094,7 @@ where
         S: PolicyLookup,
         R: RateLimitStore,
     {
+        let mut outgoing = None;
         let result: GatewayResult<()> = async {
             if let (Some(task), Some(submitted_id), Some(_)) = (
                 &ctx.global_task,
@@ -4101,10 +4116,28 @@ where
                 // Image requests routinely exceed the 64 KiB usage prefix.
                 ctx.body_prefix.model = analyzed.features().model;
             }
+            if let Some((binding, _)) = &ctx.foundry {
+                if binding.deployment_route().is_some() {
+                    let bytes = binding.deployment_body(&analyzed.bytes)?;
+                    if ctx
+                        .route_match
+                        .as_ref()
+                        .is_none_or(|r| bytes.len() > r.max_body_bytes)
+                    {
+                        return Err(GatewayError::RequestBodyTooLarge);
+                    }
+                    ctx.body_prefix.model = analyzed.features().model;
+                    outgoing = Some(Bytes::from(bytes));
+                }
+            }
             // Rewritten output must fit before reserving a service charge.
             // The lease is transferred to the forwarded bytes after admission.
             if let Some(lease) = ctx.request_body_lease.as_mut() {
-                let additional_bytes = analyzed.bytes.len().saturating_sub(lease.reserved_bytes());
+                let additional_bytes = outgoing
+                    .as_ref()
+                    .unwrap_or(&analyzed.bytes)
+                    .len()
+                    .saturating_sub(lease.reserved_bytes());
                 lease.try_reserve(additional_bytes)?;
             }
             let key = ctx.key.as_ref().ok_or(GatewayError::MissingAuthorization)?;
@@ -4212,7 +4245,7 @@ where
             respond_error(session, error, ctx).await?;
             return Err(PingoraError::new(ErrorType::InternalError));
         }
-        *body = Some(analyzed.bytes);
+        *body = Some(outgoing.unwrap_or(analyzed.bytes));
         Ok(())
     }
 

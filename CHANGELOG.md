@@ -4,6 +4,9 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+- Register model deployments and client aliases on Microsoft Foundry connections
+  and assign them to Responses, Messages, chat completions or embeddings.
+
 - Assign a saved provider to Responses, Messages, chat completions or
   embeddings in Routes or Providers. Restore default routing per endpoint.
   Added the `POST /messages` alias for `/v1/messages`.

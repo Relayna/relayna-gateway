@@ -178,7 +178,11 @@ before selecting a native connection. PostgreSQL stores one assignment per
 canonical path. A revision check, optional global connection disable and audit
 event commit together. Each new request reads the selected connection by ID
 and retains the canonical identity and policy. Service-backed owners also
-require the specific service grant. A disabled owner blocks forwarding unless
+require the specific service grant. Foundry owners pin the service and its deployment binding through a composite
+foreign key. A request reads the selected resource identity and binding in one
+snapshot. The proxy checks the public alias before policy evaluation and again
+after guardrails, then sends the mapped name to the Azure resource API.
+A disabled owner blocks forwarding unless
 the assignment explicitly allows default routing while disabled.
 
 Under default routing, an enabled saved native connection takes precedence for its supported routes,

@@ -35,9 +35,39 @@ impl FoundryIdentity {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeploymentApi {
+    Responses,
+    Messages,
+    ChatCompletions,
+    Embeddings,
+}
+
+impl DeploymentApi {
+    pub fn route(self) -> crate::Route {
+        match self {
+            Self::Responses => crate::Route::Responses,
+            Self::Messages => crate::Route::AnthropicMessages,
+            Self::ChatCompletions => crate::Route::ChatCompletions,
+            Self::Embeddings => crate::Route::LiteLlmEmbeddings,
+        }
+    }
+
+    pub fn operation(self) -> &'static str {
+        self.route().as_str().trim_start_matches("/v1/")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FoundryBinding {
+    ModelDeployment {
+        provider_id: Uuid,
+        api: DeploymentApi,
+        deployment: String,
+        model_alias: String,
+    },
     RegisteredAgent {
         provider_id: Uuid,
         agent_name: String,
@@ -55,13 +85,31 @@ pub enum FoundryBinding {
 impl FoundryBinding {
     pub fn provider_id(&self) -> Uuid {
         match self {
-            Self::RegisteredAgent { provider_id, .. }
+            Self::ModelDeployment { provider_id, .. }
+            | Self::RegisteredAgent { provider_id, .. }
             | Self::EndpointPassthrough { provider_id }
             | Self::MicrosoftDecision { provider_id } => *provider_id,
         }
     }
 
     pub fn validate(&self) -> GatewayResult<()> {
+        if let Self::ModelDeployment {
+            deployment,
+            model_alias,
+            ..
+        } = self
+        {
+            for name in [deployment, model_alias] {
+                if name.is_empty()
+                    || name.len() > 128
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                {
+                    return Err(GatewayError::InvalidFoundryConfiguration);
+                }
+            }
+        }
         if let Self::RegisteredAgent {
             agent_name,
             agent_version,
@@ -81,9 +129,24 @@ impl FoundryBinding {
         matches!(self, Self::MicrosoftDecision { .. })
     }
 
-    /// Decision is a resource API, while Responses is scoped to the project.
+    pub fn deployment_route(&self) -> Option<crate::Route> {
+        match self {
+            Self::ModelDeployment { api, .. } => Some(api.route()),
+            _ => None,
+        }
+    }
+
+    /// Resource deployments and Decision use resource paths. Agents remain project scoped.
     pub fn upstream_path(&self, endpoint: &str) -> GatewayResult<String> {
         let url = project_url(endpoint)?;
+        if let Self::ModelDeployment { api, .. } = self {
+            let prefix = if *api == DeploymentApi::Messages {
+                "anthropic"
+            } else {
+                "openai"
+            };
+            return Ok(format!("/{prefix}{}", api.route().as_str()));
+        }
         if self.is_decision() {
             Ok("/providers/microsoft/v1/systemone".into())
         } else {
@@ -101,7 +164,9 @@ impl FoundryBinding {
         uri: &http::Uri,
         route: &str,
     ) -> GatewayResult<()> {
-        let operation = if self.is_decision() {
+        let operation = if let Self::ModelDeployment { api, .. } = self {
+            api.operation()
+        } else if self.is_decision() {
             "systemone"
         } else {
             "responses"
@@ -114,6 +179,19 @@ impl FoundryBinding {
             return Err(GatewayError::InvalidFoundryRequest);
         }
         Ok(())
+    }
+
+    /// Revalidate the result of any guardrail rewrite. The public alias remains
+    /// the model used by policy and usage, and only Azure sees the target name.
+    pub fn deployment_body(&self, body: &[u8]) -> GatewayResult<Vec<u8>> {
+        let Self::ModelDeployment { deployment, .. } = self else {
+            return Err(GatewayError::InvalidFoundryConfiguration);
+        };
+        let checked = self.prepare_request(body)?;
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&checked).map_err(|_| GatewayError::InvalidFoundryRequest)?;
+        value["model"] = deployment.clone().into();
+        serde_json::to_vec(&value).map_err(|_| GatewayError::InvalidFoundryRequest)
     }
 
     pub fn prepare_request(&self, body: &[u8]) -> GatewayResult<Vec<u8>> {
@@ -132,6 +210,37 @@ impl FoundryBinding {
         let object = value
             .as_object_mut()
             .ok_or(GatewayError::InvalidFoundryRequest)?;
+        if let Self::ModelDeployment {
+            api, model_alias, ..
+        } = self
+        {
+            if object.get("model").and_then(|v| v.as_str()) != Some(model_alias.as_str())
+                || [
+                    "agent_reference",
+                    "agent",
+                    "deployment",
+                    "deployment_id",
+                    "model_extras",
+                    "data_sources",
+                ]
+                .iter()
+                .any(|key| object.contains_key(*key))
+            {
+                return Err(GatewayError::InvalidFoundryRequest);
+            }
+            if *api != DeploymentApi::Responses {
+                let required = if *api == DeploymentApi::Embeddings {
+                    "input"
+                } else {
+                    "messages"
+                };
+                if !object.contains_key(required) || object.get("store").is_some_and(|v| v != false)
+                {
+                    return Err(GatewayError::InvalidFoundryRequest);
+                }
+                return serde_json::to_vec(&value).map_err(|_| GatewayError::InvalidFoundryRequest);
+            }
+        }
         // Responses and conversations are shared under the provider identity. Do not
         // permit callers to access persisted state or run work after admission ends.
         for name in ["conversation", "previous_response_id", "background"] {
@@ -355,6 +464,51 @@ mod tests {
             agent_version: Some("3".into()),
         }
     }
+    #[test]
+    fn deployments_pin_resource_api_and_alias() {
+        for (api, path) in [
+            (DeploymentApi::Responses, "/openai/v1/responses"),
+            (DeploymentApi::Messages, "/anthropic/v1/messages"),
+            (
+                DeploymentApi::ChatCompletions,
+                "/openai/v1/chat/completions",
+            ),
+            (DeploymentApi::Embeddings, "/openai/v1/embeddings"),
+        ] {
+            let binding = FoundryBinding::ModelDeployment {
+                provider_id: Uuid::nil(),
+                api,
+                model_alias: "public".into(),
+                deployment: "blue-01".into(),
+            };
+            binding.validate().unwrap();
+            assert_eq!(
+                binding
+                    .upstream_path("https://a.services.ai.azure.com/api/projects/p")
+                    .unwrap(),
+                path
+            );
+            let body = rewritten_body(&binding);
+            assert_eq!(body["model"], "blue-01");
+            assert!(binding
+                .deployment_body(br#"{"model":"blue-01","input":[],"messages":[]}"#)
+                .is_err());
+            assert!(binding
+                .deployment_body(
+                    br#"{"model":"public","agent_reference":{},"input":[],"messages":[]}"#
+                )
+                .is_err());
+        }
+        fn rewritten_body(binding: &FoundryBinding) -> serde_json::Value {
+            serde_json::from_slice(
+                &binding
+                    .deployment_body(br#"{"model":"public","input":"test","messages":[]}"#)
+                    .unwrap(),
+            )
+            .unwrap()
+        }
+    }
+
     #[test]
     fn configuration_validates_endpoints_and_identity() {
         let url = "https://account.services.ai.azure.com/api/projects/demo";

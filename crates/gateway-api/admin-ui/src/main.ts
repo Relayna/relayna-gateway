@@ -1882,16 +1882,16 @@ function liteLlmSpendContent(snapshot) {
   return `<div class="stat"><span>LiteLLM reported spend · USD</span><strong>${money(snapshot.spend_usd)}</strong></div><p>${esc(scope)} · Retrieved ${time(snapshot.fetched_at)}</p>`;
 }
 
-async function openFoundryEditor(kind, record, trigger) {
+async function openFoundryEditor(kind, record, trigger, deploymentProvider = "") {
   if (kind === "service") state.providers = await api("/admin-ui/admin/providers");
-  mountFoundryEditor({ kind, record, restoreFocus: trigger,
+  mountFoundryEditor({ kind, deploymentProvider, record, restoreFocus: trigger,
     providers: (state.providers || []).filter(p => p.provider === "azure-foundry"), projects: state.projects || [],
     onSave: async body => {
       const collection = kind === "provider" ? "providers" : "services";
       const id = record && (kind === "provider" ? record.id : record.name);
       await api(`/admin-ui/admin/${collection}${id ? `/${encodeURIComponent(id)}` : ""}`, { method: record ? "PATCH" : "POST", body: JSON.stringify(body) });
       setNotice(kind === "provider" ? "Foundry connection saved." : "Foundry service saved. Configure caller profiles and service limits with Edit.", "success");
-      if (kind === "provider") await providers(); else await services();
+      if (kind === "provider" || deploymentProvider) await providers(); else await services();
     },
   });
 }
@@ -1943,6 +1943,7 @@ function openProviderSettings(row, trigger) {
       <div class="panel-heading"><h3>Connection</h3><span class="subtle">${esc(providerName(row.provider))}</span></div>
       ${foundry ? `<p><code>${esc(row.base_url)}</code></p><div class="actions">
         <button type="button" data-foundry-provider>Configure Azure identity</button>
+        <button type="button" data-foundry-deployment>Configure deployment</button>
         <button type="button" data-foundry-check>Verify connection</button>
       </div>` : providerAuthSettingsForm(row)}
     </section>
@@ -1955,7 +1956,7 @@ function openProviderSettings(row, trigger) {
       </form>` : ""}
       <div class="actions">
         ${litellm ? '<button type="button" data-open-litellm-settings>Open LiteLLM routing</button>' : ""}
-        ${row.enabled && (serviceName || litellm) ? '<button type="button" data-takeover>Take over route</button>' : ""}
+        ${row.enabled && (serviceName || litellm || foundry) ? '<button type="button" data-takeover>Take over route</button>' : ""}
         <button type="button" data-open-provider-routes>${inference ? "Open Routes" : "Open Services"}</button>
       </div>
     </section>
@@ -1970,6 +1971,10 @@ function openProviderSettings(row, trigger) {
   body.querySelector("[data-foundry-provider]")?.addEventListener("click", handleAsync(() => {
     close();
     return openFoundryEditor("provider", row, trigger);
+  }));
+  body.querySelector("[data-foundry-deployment]")?.addEventListener("click", handleAsync(() => {
+    close();
+    return openFoundryEditor("service", undefined, trigger, row.id);
   }));
   body.querySelector("[data-foundry-check]")?.addEventListener("click", () => {
     close();
@@ -2285,9 +2290,11 @@ function openRouteTakeover(inventory, rows, trigger, providerId = "") {
   const routesField = form.elements.namedItem("ownership_route");
   const connection = form.elements.namedItem("connection");
   const selected = () => rows.find(row => row.route === routesField.value);
+  const optionId = candidate => candidate.provider === "azure-foundry" ? candidate.id + "/" + candidate.service_name : candidate.id;
+  const chosen = () => selected().candidates.find(candidate => optionId(candidate) === connection.value);
   const showImpact = () => {
     const row = selected();
-    const next = row.candidates.find(candidate => candidate.id === connection.value);
+    const next = chosen();
     const nativeKind = row.route === "/v1/messages" ? "anthropic" : "openai-compatible";
     const native = inventory.connections.find(candidate => candidate.provider === nativeKind);
     const needsGrant = next.service_name ? `internal-service plus the ${esc(next.service_name)} service` : "LiteLLM";
@@ -2303,7 +2310,7 @@ function openRouteTakeover(inventory, rows, trigger, providerId = "") {
   const update = () => {
     const row = selected();
     connection.innerHTML = row.candidates.filter(candidate => !providerId || candidate.id === providerId).map(candidate =>
-      `<option value="${attr(candidate.id)}" ${candidate.id === row.owner?.provider_id ? "selected" : ""}>${esc(candidate.name)} · ${esc(providerName(candidate.provider))}</option>`).join("");
+      `<option value="${attr(optionId(candidate))}" ${candidate.id === row.owner?.provider_id && candidate.service_name === row.owner.service_name ? "selected" : ""}>${esc(candidate.name)} · ${esc(providerName(candidate.provider))}</option>`).join("");
     showImpact();
   };
   routesField.addEventListener("change", update);
@@ -2315,7 +2322,9 @@ function openRouteTakeover(inventory, rows, trigger, providerId = "") {
     const data = new FormData(form);
     const row = selected();
     await saveRouteOwner(row, {
-      action: "assign", provider_id: data.get("connection"), confirmed_path: data.get("confirmed_path"),
+      action: "assign", provider_id: chosen().id,
+      ...(chosen().provider === "azure-foundry" ? { deployment_service: chosen().service_name } : {}),
+      confirmed_path: data.get("confirmed_path"),
       fallback_when_disabled: data.has("fallback"), disable_native_id: data.get("disable_native_id"),
     });
     close();
@@ -2458,6 +2467,7 @@ function routeConfigForm(row, dataAttrName, native = false, liteLlmSocket = fals
 }
 
 function foundryServiceLabel(binding) {
+  if (binding.mode === "model_deployment") return `${binding.api} · ${binding.model_alias} → ${binding.deployment}`;
   if (binding.mode === "registered_agent") return binding.agent_name;
   return binding.mode === "microsoft_decision" ? "Microsoft Decision 1.1" : "Responses passthrough";
 }

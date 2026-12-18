@@ -51,6 +51,10 @@ impl RouteOwner {
 
 // Credentials are confined to the request plane.
 pub struct RuntimeOwner {
+    pub deployment: Option<(
+        crate::foundry::FoundryBinding,
+        crate::foundry::FoundryRuntimeConfig,
+    )>,
     pub service_name: Option<String>,
     pub kind: ProviderConfigKind,
     pub config: ProviderRuntimeConfig,
@@ -61,6 +65,7 @@ pub struct RuntimeOwner {
 pub enum RouteChange {
     Assign {
         provider_id: Uuid,
+        deployment_service: Option<String>,
         confirmed_path: String,
         expected_revision: Option<Uuid>,
         #[serde(default)]
