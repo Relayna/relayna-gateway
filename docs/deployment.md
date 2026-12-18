@@ -10,6 +10,25 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.11.1
+
+From v1.11.0, keep the existing database, Redis state, service bindings
+and request limits. If upgrading from an older release, follow the
+[v1.11.0 migration steps](#upgrade-to-1110) as well.
+
+1. Roll out v1.11.1 to every replica and check `/admin-ui/readyz` on each.
+   During a mixed rollout, v1.11.0 replicas can still trigger Azure's
+   `no_content_length_header` error.
+2. If you use [Microsoft Decision](azure-foundry.md#send-an-image-to-microsoft-decision-11),
+   send a small test image through the service with an allowed key. Confirm
+   that Azure accepts the request and Gateway records usage. Check that a
+   key without the service grant is denied.
+
+To roll back to v1.11.0, redeploy the previous binary or image. No schema
+rollback is needed. This restores the Decision request length bug.
+
+[Release benchmark results](benchmarks/v1.11.1.md).
+
 ## Upgrade to 1.11.0
 
 From v1.10.0, keep the existing Redis configuration. For older deployments,

@@ -4,6 +4,25 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.11.1 - 2026-12-18
+
+### Microsoft Decision
+
+- Fixed Azure HTTP 400 `no_content_length_header` on
+  [Microsoft Decision 1.1 requests](https://relayna.github.io/relayna-gateway/azure-foundry/#send-an-image-to-microsoft-decision-11)
+  ([#198](https://github.com/Relayna/relayna-gateway/issues/198)). Gateway sends
+  the final JSON byte count in `Content-Length` for both fixed-length and
+  chunked uploads, including images and requests changed by guardrails.
+- [Upgrade all replicas](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-1111)
+  from v1.11.0. No client, configuration or database changes are required.
+
+### Release validation
+
+- The [v1.11.1 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.11.1/)
+  covers 246 native amd64 trials from 5 to 100 MiB. All 18 confirmations
+  completed without a restart or out-of-memory event. In seven confirmations
+  the client lost some rejection responses under overload.
+
 ## 1.11.0 - 2026-12-18
 
 ### Route ownership and WebSockets

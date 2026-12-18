@@ -1,5 +1,11 @@
 # Current Feature Highlights
 
+## Microsoft Decision uploads (1.11.1)
+
+Send [Decision requests with images](azure-foundry.md#send-an-image-to-microsoft-decision-11)
+using either fixed-length or chunked uploads. Gateway calculates the
+`Content-Length` Azure requires after validating and filtering the JSON.
+
 ## Route ownership and Microsoft Foundry (1.11.0)
 
 To move one API to another provider, [assign its owner](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route).
