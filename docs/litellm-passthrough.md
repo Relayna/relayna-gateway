@@ -122,8 +122,9 @@ additive columns. Existing settings need no data rewrite.
 ## Request Model
 
 For opt-in caller-owned WebSocket sessions, see [WebSocket transport](websocket-transport.md).
-Relayna-governed LiteLLM WebSocket sessions are deferred; existing HTTP and SSE
-contracts continue to apply.
+A saved LiteLLM owner can also opt in to [managed Responses
+takeover](websocket-transport.md#managed-responses-takeover). The caller uses
+a Relayna key and the gateway checks each turn.
 
 Gateway-managed traffic never treats a LiteLLM master key or LiteLLM virtual key
 as a Relayna client credential. Those keys are upstream credentials managed by

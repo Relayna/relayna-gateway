@@ -7,6 +7,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{SinkExt, StreamExt};
 use gateway_core::admin::KeyPolicyPatch;
 use gateway_core::traffic::TrafficStore;
 use gateway_core::*;
@@ -19,6 +20,10 @@ use std::{
         Arc, Mutex,
     },
     time::{Duration, Instant},
+};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Message},
 };
 use uuid::Uuid;
 
@@ -92,6 +97,24 @@ async fn decision(
     }))
 }
 
+async fn socket_responses(
+    State(mock): State<Arc<Mock>>,
+    headers: HeaderMap,
+    ws: axum::extract::WebSocketUpgrade,
+) -> axum::response::Response {
+    assert_eq!(headers["authorization"], "Bearer mock-azure-access-token");
+    assert!(!headers.contains_key("x-relayna-key"));
+    ws.on_upgrade(move |mut socket|async move {
+        while let Some(Ok(axum::extract::ws::Message::Text(text)))=socket.recv().await {
+            let body:Value=serde_json::from_str(&text).unwrap();
+            assert_eq!(body["model"],"blue-01");
+            assert_eq!(body["store"],false);
+            mock.calls.lock().unwrap().push((headers.clone(),body));
+            let response=json!({"type":"response.completed","response":{"id":"resp_blue","usage":{"input_tokens":7,"output_tokens":4,"total_tokens":11}}});
+            socket.send(axum::extract::ws::Message::Text(response.to_string().into())).await.unwrap();
+        }
+    })
+}
 async fn responses(
     State(state): State<Arc<Mock>>,
     headers: HeaderMap,
@@ -189,7 +212,10 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
             )
             .route("/api/projects/demo/agents", get(agents))
             .route("/api/projects/demo/openai/v1/responses", post(responses))
-            .route("/openai/v1/responses", post(responses))
+            .route(
+                "/openai/v1/responses",
+                post(responses).get(socket_responses),
+            )
             .with_state(mock.clone()),
     )
     .await;
@@ -1047,7 +1073,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     )
     .await;
     let takeover = "provider-routes/responses/takeover";
-    let change = json!({"action":"assign","provider_id":provider_id,"deployment_service":"blue","confirmed_path":"/v1/responses"});
+    let change = json!({"action":"assign","websocket":true,"provider_id":provider_id,"deployment_service":"blue","confirmed_path":"/v1/responses"});
     admin(&client,&admin_url,&operator.raw_token,reqwest::Method::POST,"provider-routes/messages/takeover",json!({"confirmed_path":"/v1/messages","action":"assign","provider_id":provider_id,"deployment_service":"blue"}),400).await;
     let assignment = admin(
         &client,
@@ -1097,6 +1123,43 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
         mock.calls.lock().unwrap().last().unwrap().1["model"],
         "blue-01"
     );
+    assert_eq!(assignment["owner"]["websocket"], true);
+    let mut request = format!("ws://127.0.0.1:{port}/responses")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        format!("Bearer {}", deployed.raw_key).parse().unwrap(),
+    );
+    let (mut socket, _) = connect_async(request).await.unwrap();
+    let mut turn = json!({"type":"response.create","model":"public-model","input":[]});
+    for _ in 0..2 {
+        socket
+            .send(Message::Text(turn.to_string().into()))
+            .await
+            .unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(event.to_text().unwrap().contains("response.completed"));
+        turn["previous_response_id"] = "resp_blue".into();
+    }
+    turn["previous_response_id"] = "another-session".into();
+    socket
+        .send(Message::Text(turn.to_string().into()))
+        .await
+        .unwrap();
+    assert!(!matches!(
+        tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap(),
+        Some(Ok(Message::Text(_)))
+    ));
+    assert_eq!(mock.calls.lock().unwrap().len(), before + 3);
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM usage_events WHERE model='public-model' AND total_tokens=11 AND status_code=200").fetch_one(store.pool()).await.unwrap();
+    assert_eq!(count, 2);
     admin(
         &client,
         &admin_url,

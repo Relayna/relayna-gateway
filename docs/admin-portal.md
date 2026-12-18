@@ -657,8 +657,10 @@ The following table describes which choices Gateway offers.
    turns off the saved native connection for all routes. Deployment-provided
    connections can still participate in default routing.
 4. Send a test request and check **Usage** and **Audit log**. Takeovers use
-   Gateway-managed HTTP, including SSE. They suspend direct LiteLLM bearer
-   passthrough and WebSocket upgrades for the selected route.
+   Gateway-managed HTTP, including SSE. Direct LiteLLM bearer passthrough
+   is suspended. For a compatible Responses owner, optionally select
+   [Enable managed Responses WebSocket](websocket-transport.md#managed-responses-takeover).
+   This requires a Relayna key and checks each generation separately.
 
 A disabled owner blocks requests unless you selected **Use default routing
 when this connection is disabled**. That option runs normal provider

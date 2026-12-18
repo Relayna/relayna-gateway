@@ -6,7 +6,7 @@ fn unavailable(_: sqlx::Error) -> GatewayError {
     GatewayError::StoreUnavailable
 }
 
-const OWNERS: &str = "SELECT t.route, t.provider_id, t.revision, t.fallback_when_disabled,
+const OWNERS: &str = "SELECT t.route, t.provider_id, t.revision, t.fallback_when_disabled,t.websocket,
     p.provider, COALESCE(t.deployment_service,p.name) AS name,
     (p.enabled AND COALESCE(s.enabled,true)) AS enabled, COALESCE(t.deployment_service,p.service_name) AS service_name
     FROM provider_route_takeovers t JOIN provider_configs p ON p.id = t.provider_id
@@ -14,6 +14,7 @@ const OWNERS: &str = "SELECT t.route, t.provider_id, t.revision, t.fallback_when
 
 fn owner(row: &sqlx::postgres::PgRow) -> GatewayResult<RouteOwner> {
     Ok(RouteOwner {
+        websocket: row.try_get("websocket").map_err(unavailable)?,
         route: row.try_get("route").map_err(unavailable)?,
         provider_id: row.try_get("provider_id").map_err(unavailable)?,
         revision: row.try_get("revision").map_err(unavailable)?,
@@ -43,7 +44,7 @@ pub(super) async fn resolve(
     // Read the binding and credential in one snapshot. Never reselect by kind.
     let Some(row) = sqlx::query("SELECT p.provider, (p.enabled AND COALESCE(s.enabled,true)) AS enabled,
         COALESCE(t.deployment_service,p.service_name) AS service_name, p.base_url,
-        t.deployment_binding, p.foundry, p.config_revision, s.access,
+        t.websocket,t.deployment_binding, p.foundry, p.config_revision, s.access,
         p.credential_secret, p.credential_header_mode, p.credential_header_name,
         p.credential_header_value_format, t.fallback_when_disabled
         FROM provider_route_takeovers t JOIN provider_configs p ON p.id=t.provider_id LEFT JOIN service_registrations s ON s.name=t.deployment_service WHERE t.route=$1")
@@ -90,6 +91,7 @@ pub(super) async fn resolve(
         Provider::LiteLlm
     };
     Ok(Some(RuntimeOwner {
+        websocket: row.try_get("websocket").map_err(unavailable)?,
         deployment,
         service_name,
         kind,
@@ -149,6 +151,7 @@ pub(super) async fn change(
         RouteChange::Assign {
             provider_id,
             deployment_service,
+            websocket,
             confirmed_path,
             fallback_when_disabled,
             disable_native_id,
@@ -162,7 +165,7 @@ pub(super) async fn change(
             .await
             .map_err(unavailable)?
             .ok_or(GatewayError::MissingProviderConfig)?;
-            if confirmed_path != route.as_str() {
+            if confirmed_path != route.as_str() || (websocket && route != Route::Responses) {
                 return Err(GatewayError::InvalidProviderConfigPayload);
             }
             let binding = if let Some(service) = &deployment_service {
@@ -192,11 +195,11 @@ pub(super) async fn change(
                     return Err(GatewayError::RouteOwnerConflict);
                 }
             }
-            sqlx::query("INSERT INTO provider_route_takeovers (route, provider_id, revision, fallback_when_disabled, deployment_service, deployment_binding)
-                VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(route) DO UPDATE SET provider_id=EXCLUDED.provider_id,
-                deployment_service=EXCLUDED.deployment_service, deployment_binding=EXCLUDED.deployment_binding,
+            sqlx::query("INSERT INTO provider_route_takeovers (route, provider_id, revision, fallback_when_disabled, deployment_service, deployment_binding,websocket)
+                VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(route) DO UPDATE SET provider_id=EXCLUDED.provider_id,
+                websocket=EXCLUDED.websocket, deployment_service=EXCLUDED.deployment_service, deployment_binding=EXCLUDED.deployment_binding,
                 revision=EXCLUDED.revision, fallback_when_disabled=EXCLUDED.fallback_when_disabled")
-                .bind(route.as_str()).bind(provider_id).bind(Uuid::new_v4()).bind(fallback_when_disabled).bind(deployment_service).bind(binding)
+                .bind(route.as_str()).bind(provider_id).bind(Uuid::new_v4()).bind(fallback_when_disabled).bind(deployment_service).bind(binding).bind(websocket)
                 .execute(&mut *tx).await.map_err(unavailable)?;
             let saved = owner(
                 &sqlx::query(OWNERS)

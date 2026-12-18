@@ -406,6 +406,23 @@ fn validate_input(value: &serde_json::Value) -> GatewayResult<()> {
     Ok(())
 }
 
+/// The Responses upgrade is served at the Azure OpenAI resource host.
+pub fn responses_socket_endpoint(endpoint: &str) -> GatewayResult<String> {
+    let mut url = project_url(endpoint)?;
+    if url.scheme() == "https" {
+        let resource = url
+            .host_str()
+            .and_then(|h| h.strip_suffix(".services.ai.azure.com"))
+            .filter(|name| valid_segment(name))
+            .ok_or(GatewayError::InvalidFoundryConfiguration)?;
+        let host = format!("{resource}.openai.azure.com");
+        url.set_host(Some(&host))
+            .map_err(|_| GatewayError::InvalidFoundryConfiguration)?;
+    }
+    url.set_path("/");
+    Ok(url.to_string())
+}
+
 pub fn project_url(endpoint: &str) -> GatewayResult<url::Url> {
     let url = url::Url::parse(endpoint).map_err(|_| GatewayError::InvalidFoundryConfiguration)?;
     let host = url.host_str().unwrap_or_default();
@@ -464,6 +481,16 @@ mod tests {
             agent_version: Some("3".into()),
         }
     }
+    #[test]
+    fn responses_upgrade_uses_resource_host_only() {
+        assert_eq!(
+            responses_socket_endpoint("https://west.services.ai.azure.com/api/projects/demo")
+                .unwrap(),
+            "https://west.openai.azure.com/"
+        );
+        assert!(responses_socket_endpoint("https://other.example/api/projects/demo").is_err());
+    }
+
     #[test]
     fn deployments_pin_resource_api_and_alias() {
         for (api, path) in [
