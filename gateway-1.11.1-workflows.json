@@ -1,0 +1,56 @@
+[
+  {
+    "conclusion": "success",
+    "createdAt": "2026-12-18T09:54:59Z",
+    "databaseId": 50270777850,
+    "displayTitle": "Body admission amd64 / 5 MiB / full / source build",
+    "headSha": "3f6dd0440cee2e0755928bd47f5b73f4c5fc1ccd",
+    "status": "completed",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/50270777850"
+  },
+  {
+    "conclusion": "success",
+    "createdAt": "2026-12-18T09:54:59Z",
+    "databaseId": 50270777826,
+    "displayTitle": "Body admission amd64 / 10 MiB / full / source build",
+    "headSha": "3f6dd0440cee2e0755928bd47f5b73f4c5fc1ccd",
+    "status": "completed",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/50270777826"
+  },
+  {
+    "conclusion": "success",
+    "createdAt": "2026-12-18T09:54:59Z",
+    "databaseId": 50270777846,
+    "displayTitle": "Body admission amd64 / 20 MiB / full / source build",
+    "headSha": "3f6dd0440cee2e0755928bd47f5b73f4c5fc1ccd",
+    "status": "completed",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/50270777846"
+  },
+  {
+    "conclusion": "success",
+    "createdAt": "2026-12-18T09:54:59Z",
+    "databaseId": 50270777755,
+    "displayTitle": "Body admission amd64 / 40 MiB / full / source build",
+    "headSha": "3f6dd0440cee2e0755928bd47f5b73f4c5fc1ccd",
+    "status": "completed",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/50270777755"
+  },
+  {
+    "conclusion": "success",
+    "createdAt": "2026-12-18T09:54:59Z",
+    "databaseId": 50270778077,
+    "displayTitle": "Body admission amd64 / 80 MiB / full / source build",
+    "headSha": "3f6dd0440cee2e0755928bd47f5b73f4c5fc1ccd",
+    "status": "completed",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/50270778077"
+  },
+  {
+    "conclusion": "success",
+    "createdAt": "2026-12-18T09:54:59Z",
+    "databaseId": 50270778204,
+    "displayTitle": "Body admission amd64 / 100 MiB / full / source build",
+    "headSha": "3f6dd0440cee2e0755928bd47f5b73f4c5fc1ccd",
+    "status": "completed",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/50270778204"
+  }
+]
