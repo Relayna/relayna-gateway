@@ -1,5 +1,25 @@
 # Releases
 
+## 1.11.0 Route ownership, Responses WebSockets and Microsoft Foundry
+
+Administrators can [assign one provider per route](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)
+for Responses, Messages, chat completions and embeddings. For example,
+moving Messages also moves the new `POST /messages` alias. Other Anthropic
+routes keep their current providers unless you disable the connection globally.
+
+[Register a Foundry deployment](azure-foundry.md#2d-register-a-model-deployment)
+to use an alias across policy, clients and usage. Test it on its service
+path before assigning it to a route. For compatible Responses owners,
+[enable WebSockets](websocket-transport.md#managed-responses-takeover)
+to run multiple sequential turns with a policy and budget check per turn.
+
+For [Microsoft Decision 1.1](azure-foundry.md#2c-register-microsoft-decision-11),
+register a service on the same Foundry connection. Send typed questions and
+optional image `assets` to `POST /services/{name}/systemone`. The default
+for new Decision services is 10 MiB including base64 and JSON overhead.
+
+[Upgrade and rollback](deployment.md#upgrade-to-1110).
+
 ## 1.10.0 Task interactions and revision usage
 
 Callers can [send an interaction](relayna-task-services.md#send-an-interaction)

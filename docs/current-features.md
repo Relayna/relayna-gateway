@@ -1,5 +1,16 @@
 # Current Feature Highlights
 
+## Route ownership and Microsoft Foundry (1.11.0)
+
+To move one API to another provider, [assign its owner](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route).
+The same owner serves both `/messages` and `/v1/messages`, for example.
+[Managed Responses WebSockets](websocket-transport.md#managed-responses-takeover)
+let clients reuse a connection while Gateway checks each turn.
+
+Use a [Foundry model alias](azure-foundry.md#2d-register-a-model-deployment)
+to keep a stable model name for clients. For classification with images, use
+the separate [Decision endpoint](azure-foundry.md#send-an-image-to-microsoft-decision-11).
+
 ## Task interactions and revision usage (1.10.0)
 
 [Discover a task service](relayna-task-services.md#discover-the-mode) before

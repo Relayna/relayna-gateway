@@ -4,19 +4,34 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
-- Enable managed WebSockets on a Responses route owner, including Microsoft
-  Foundry, with per-turn policy, rate limits, budgets and usage.
+## 1.11.0 - 2026-12-18
 
-- Register model deployments and client aliases on Microsoft Foundry connections
-  and assign them to Responses, Messages, chat completions or embeddings.
+### Route ownership and WebSockets
 
-- Assign a saved provider to Responses, Messages, chat completions or
-  embeddings in Routes or Providers. Restore default routing per endpoint.
-  Added the `POST /messages` alias for `/v1/messages`.
+- [Assign a saved provider](https://relayna.github.io/relayna-gateway/admin-portal/#give-a-connection-exclusive-ownership-of-an-inference-route)
+  to Responses, Messages, chat completions or embeddings. Each route and
+  its aliases share an owner. Use `POST /messages` as an alias for `POST /v1/messages`.
+- Enable [managed WebSockets](https://relayna.github.io/relayna-gateway/websocket-transport/#managed-responses-takeover)
+  on a compatible Responses owner, including a Microsoft Foundry deployment.
+  Gateway checks policy, rate limits and budget and records usage for each turn.
 
-- Register Microsoft Decision 1.1 on an existing Azure Foundry connection.
-  Send text, JSON and inline image `assets` to `POST /services/{name}/systemone`.
-  New Decision services default to a 10 MiB request body limit.
+### Microsoft Foundry
+
+- [Register a model deployment](https://relayna.github.io/relayna-gateway/admin-portal/#configure-a-microsoft-foundry-deployment)
+  with a client-facing alias. Test the service before assigning it to a matching
+  route. Policy and usage records use the alias.
+- Send text, JSON and [inline image assets](https://relayna.github.io/relayna-gateway/azure-foundry/#send-an-image-to-microsoft-decision-11)
+  to Microsoft Decision 1.1 at `POST /services/{name}/systemone` using an existing
+  Azure Foundry connection. New Decision services default to **10 MiB** for the
+  complete JSON request, including base64 data. Saved limits stay in effect.
+
+### Upgrade
+
+- Startup applies three PostgreSQL migrations. Upgrade all replicas before
+  assigning owners or creating new Foundry bindings. Existing routing stays
+  in place until an administrator assigns an owner. A disabled owner blocks
+  requests unless fallback was explicitly enabled.
+  See [upgrade and rollback](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-1110).
 
 ## 1.10.0 - 2026-12-17
 

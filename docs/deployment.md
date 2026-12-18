@@ -10,6 +10,35 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.11.0
+
+From v1.10.0, keep the existing Redis configuration. For older deployments,
+review the [v1.10.0 upgrade steps](#upgrade-to-1100) first.
+
+1. Back up PostgreSQL and verify that you can restore it. Allow time for
+   three startup migrations. They create [route ownership records](database.md#provider_route_takeovers),
+   pin Foundry bindings and add the Responses WebSocket flag. No route
+   is assigned automatically.
+2. Upgrade every replica and check `/admin-ui/readyz` on each one before
+   saving new bindings or assigning owners. Review ingress rules for the
+   new `POST /messages` alias. Check that both Messages paths enforce
+   the intended policy.
+3. For [Decision](azure-foundry.md#2c-register-microsoft-decision-11), check
+   ingress, key and service limits against the complete encoded request.
+   For a [model deployment](azure-foundry.md#2d-register-a-model-deployment),
+   verify the alias on the service route with an allowed key and a denied key.
+4. [Assign an owner](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)
+   one route at a time. Confirm the selected provider and model in Usage.
+   If enabling [managed WebSockets](websocket-transport.md#managed-responses-takeover),
+   allow upgrades through the ingress and check two sequential turns.
+
+To undo a routing change, choose **Restore default** and re-enable any
+connection you disabled globally. Drain existing WebSockets because they
+retain their original owner. To roll back the binary, stop writes, reconcile
+usage and configuration changes since the backup, then restore the matching
+v1.10.0 database and binaries together. The previous binary lacks the new
+SQLx migrations and Foundry binding types.
+
 ## Upgrade to 1.10.0
 
 From v1.9.1, keep the existing PostgreSQL schema, Redis configuration and
