@@ -79,7 +79,7 @@ impl Route {
             {
                 Ok(RouteMatch::litellm(Self::LiteLlmAudioTranscriptions))
             }
-            "/v1/messages" if method == Method::POST => {
+            "/messages" | "/v1/messages" if method == Method::POST => {
                 Ok(RouteMatch::litellm(Self::AnthropicMessages))
             }
             "/v1/messages/count_tokens" if method == Method::POST => {
