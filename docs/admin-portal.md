@@ -1569,6 +1569,7 @@ store it before closing; the raw value cannot be recovered afterward.
 ## Azure Foundry
 
 Use an Azure Foundry connection for a registered agent, project Responses
-passthrough or Microsoft Decision 1.1. Each service applies Relayna caller
+passthrough, a [model deployment](#configure-a-microsoft-foundry-deployment)
+or Microsoft Decision 1.1. Each service applies Relayna caller
 authentication and policy. The [Foundry guide](azure-foundry.md) covers Azure
 identity setup, API boundaries and an image request using Decision assets.

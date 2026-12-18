@@ -1,4 +1,4 @@
-# Azure Foundry agents, Responses and Microsoft Decision 1.1
+# Azure Foundry agents, model deployments and Microsoft Decision 1.1
 
 Relayna Gateway can authenticate and govern requests before forwarding them
 to Microsoft Foundry. Add an **Azure Foundry connection** in
@@ -16,6 +16,7 @@ simulated connection checks.
 | **Registered agent** | An administrator fixes the Foundry agent name and optionally its version. | Applications should invoke one approved existing agent. Recommended for your research or Bing-grounded agent. |
 | **Foundry endpoint passthrough** | An authorized client supplies a model deployment or `agent_reference`, instructions and tools. | Trusted applications need the project's Responses API flexibility. |
 | **Microsoft Decision 1.1** | The caller names a deployment and supplies typed questions. | Classify text, structured data or inline images with [Decision](#2c-register-microsoft-decision-11). |
+| **Model deployment** | An administrator maps one client alias to a deployment and API. | Serve a [specific model](#2d-register-a-model-deployment) on a service path or take over a compatible route. |
 
 The first two modes expose **POST `/services/NAME/responses`**. They forward to the configured
 project's `/openai/v1/responses` endpoint. Passthrough does **not** skip Relayna
@@ -53,7 +54,7 @@ flowchart LR
    endpoint and the Azure identity endpoint. Private endpoint deployments still
    need working DNS and network access from the gateway.
 
-The two Responses modes target the [modern project Responses API](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/responses-api).
+The agent and passthrough modes target the [modern project Responses API](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/responses-api).
 Gateway does not translate classic assistant IDs, threads/runs APIs, published Agent
 Application URLs, or per-agent protocol URLs. An existing classic agent needs a
 compatible modern agent before it can be registered here.
@@ -74,7 +75,7 @@ project endpoint, and an Azure identity method.
 | **Managed identity (Azure VM)** | Optional user-assigned client ID | Run on an Azure VM with its identity enabled and IMDS reachable. Blank client ID uses the system-assigned identity. App Service's separate identity endpoint is not supported. |
 | **Client secret** | Tenant ID, client ID and client secret | Store and rotate the Entra application secret through the connection editor. |
 
-Responses and connection verification use `https://ai.azure.com/.default`.
+Model deployments, project Responses and connection verification use `https://ai.azure.com/.default`.
 Decision uses `https://cognitiveservices.azure.com/.default`. VM IMDS uses the
 corresponding resource without `/.default`. Gateway caches tokens in memory and
 shares refreshes only within the same connection and token audience.
@@ -225,6 +226,22 @@ Stricter key, project and ingress limits still apply. Token admission estimates 
 strings, so check input and per-minute limits too. Usage records use the
 requested deployment name and token counts returned by Foundry when available.
 
+## 2D. Register a model deployment
+
+In **Providers → Configure → Configure deployment**, map a client alias
+to one deployment and one supported API. For example, register service
+`blue` for Responses with alias `public-model` and deployment `blue-01`.
+Grant the caller access as described below and test with
+`POST /services/blue/responses` using `model: "public-model"`. Gateway
+sends `blue-01` to Azure and uses `public-model` for policy and usage.
+
+See [deployment paths](admin-portal.md#configure-a-microsoft-foundry-deployment)
+for Messages, chat completions and embeddings. To use the same alias on
+a [canonical route](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route),
+keep the service's default authentication, grant access to the service
+and the canonical route, then assign the deployment as owner. Only a
+Responses deployment can opt into [managed WebSockets](websocket-transport.md#managed-responses-takeover).
+
 ## 3. Configure caller access
 
 ![Services filtered to a registered Foundry agent with its Edit action](assets/screenshots/foundry/services.png)
@@ -351,7 +368,7 @@ Avoid `input`, `stream`, `store`, query strings and external file URLs.
 
 ## Conversation and API boundaries
 
-The two Responses modes support **stateless text invocation**. Relayna forces
+The agent and project passthrough modes support **stateless text invocation**. Relayna forces
 `store:false` and rejects stored conversation IDs, previous response IDs,
 background execution, item/file references and tool-result submissions. Send
 history as inline user/assistant messages instead:
@@ -366,7 +383,7 @@ history as inline user/assistant messages instead:
 }
 ```
 
-Only inline text is accepted on `/responses`. Image/audio/file inputs, persisted conversations,
+These two modes accept only inline text on `/services/NAME/responses`. Image/audio/file inputs, persisted conversations,
 response retrieval/cancellation, agent creation, file management and Azure
 management APIs are outside this route. No query parameters are accepted. The
 upstream API path is fixed, so a caller cannot replace it with another Azure URL.
@@ -450,7 +467,8 @@ and key assignments remain in place.
 
 ## Upgrade and verification
 
-Decision uses the existing Foundry binding JSON and requires no new migration.
+Decision uses the existing Foundry binding JSON. The [v1.11.0 upgrade](deployment.md#upgrade-to-1110)
+applies three migrations for route ownership.
 Upgrade all replicas before saving a Decision binding. Before rolling back to
 a version without this mode, delete or convert those bindings.
 

@@ -15,7 +15,7 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [Gateway v1.10.0](docs/releases.md).
+These workflows target [Gateway v1.11.0](docs/releases.md).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
@@ -148,6 +148,12 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.11.0** lets administrators [assign a provider per route](docs/admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)
+and enable [Responses WebSockets](docs/websocket-transport.md#managed-responses-takeover).
+Microsoft Foundry connections now support model aliases and
+[Decision 1.1 image requests](docs/azure-foundry.md#send-an-image-to-microsoft-decision-11).
+See the [upgrade steps](docs/deployment.md#upgrade-to-1110) and [benchmark results](docs/benchmarks/v1.11.0.md).
 
 Version **1.10.0** routes task interactions, validates conversation commands
 on opted-in services and exposes per-revision worker usage. See the

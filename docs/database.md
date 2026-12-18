@@ -26,7 +26,7 @@ of that schema.
 | Projects | `projects` | Groups project-owned virtual keys and service access. |
 | Virtual keys | `api_keys`, `key_policies`, `key_guardrail_policies`, `policy_layers` | Stores key identity, inherited request policy, limits, budgets, lifecycle metadata, and guardrail policy. |
 | Services | `service_registrations`, `project_service_links`, `key_service_links` | Registers `/services/<service-name>/*` routes and grants project or individual-key access. |
-| Providers and routes | `provider_configs`, `litellm_credential_mappings`, `litellm_passthrough_settings`, `openai_route_settings`, `anthropic_route_settings`, `route_identity_settings`, `route_policies` | Stores upstream provider settings, LiteLLM credential mapping, wildcard passthrough settings, and global OpenAI-compatible and Anthropic-compatible route toggles/modes. |
+| Providers and routes | `provider_configs`, `provider_route_takeovers`, `litellm_credential_mappings`, `litellm_passthrough_settings`, `openai_route_settings`, `anthropic_route_settings`, `route_identity_settings`, `route_policies` | Stores upstream provider settings, LiteLLM credential mapping, wildcard passthrough settings, and global OpenAI-compatible and Anthropic-compatible route toggles/modes. |
 | Guardrails | `guardrail_definitions`, `guardrail_execution_events` | Stores guardrail catalog entries and execution audit records. |
 | Studio settings | `studio_connection_settings` | Stores the optional Relayna Studio import connection. |
 | Operators | `operator_tokens` | Stores hashed tokens for `/admin-ui/admin/*` and `/admin-ui` access. |
@@ -304,6 +304,19 @@ Migration `20260929000100_litellm_caller_policy.sql` adds `authentication_mode`
 (empty by default). Denies precede allows, including canonical direct routes.
 Upgrade all replicas before opting in; older binaries cannot enforce these fields.
 See [LiteLLM policy and rollback](litellm-passthrough.md).
+
+### `provider_route_takeovers`
+
+Each row assigns a canonical route to one saved provider. An absent row
+uses normal provider selection. The `revision` UUID protects concurrent
+edits. Disabling the owner keeps the row. The `fallback_when_disabled`
+and Responses-only `websocket` flags both default to false.
+
+The provider foreign key prevents deletion while assigned. A Foundry
+assignment also pins the pair `(name, foundry)` on `service_registrations`
+through `deployment_service` and `deployment_binding`.
+[Restore default routing or change owners](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)
+before deleting the registration or changing its binding.
 
 ### `openai_route_settings`
 
