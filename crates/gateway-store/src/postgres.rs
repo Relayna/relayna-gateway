@@ -4752,6 +4752,10 @@ impl AdminServiceStore for PostgresStore {
                 profile_write_error(error)
             } else if is_unique_violation(&error) {
                 GatewayError::DuplicateService
+            } else if error.as_database_error().and_then(|e| e.constraint())
+                == Some("pinned_deployment")
+            {
+                GatewayError::ProviderConfigInUse
             } else if is_foreign_key_violation(&error) {
                 GatewayError::MissingProject
             } else {
@@ -4781,7 +4785,13 @@ impl AdminServiceStore for PostgresStore {
         .execute(&self.pool)
         .await
         .map(|result| result.rows_affected() > 0)
-        .map_err(|_| GatewayError::StoreUnavailable)?;
+        .map_err(|e| {
+            if is_foreign_key_violation(&e) {
+                GatewayError::ProviderConfigInUse
+            } else {
+                GatewayError::StoreUnavailable
+            }
+        })?;
         if !result
             && self
                 .get_service(name)

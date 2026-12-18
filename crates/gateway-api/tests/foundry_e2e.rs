@@ -189,6 +189,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
             )
             .route("/api/projects/demo/agents", get(agents))
             .route("/api/projects/demo/openai/v1/responses", post(responses))
+            .route("/openai/v1/responses", post(responses))
             .with_state(mock.clone()),
     )
     .await;
@@ -1032,6 +1033,88 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
         &format!("keys/{}", record.id),
         json!({"disabled":false}),
         200,
+    )
+    .await;
+    let binding = json!({"mode":"model_deployment","provider_id":provider_id,"api":"responses","deployment":"blue-01","model_alias":"public-model"});
+    admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::POST,
+        "services",
+        json!({"name":"blue","allowed_methods":["POST"],"foundry":binding}),
+        200,
+    )
+    .await;
+    let takeover = "provider-routes/responses/takeover";
+    let change = json!({"action":"assign","provider_id":provider_id,"deployment_service":"blue","confirmed_path":"/v1/responses"});
+    admin(&client,&admin_url,&operator.raw_token,reqwest::Method::POST,"provider-routes/messages/takeover",json!({"confirmed_path":"/v1/messages","action":"assign","provider_id":provider_id,"deployment_service":"blue"}),400).await;
+    let assignment = admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::POST,
+        takeover,
+        change,
+        200,
+    )
+    .await;
+    assert_eq!(assignment["owner"]["service_name"], "blue");
+    admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::DELETE,
+        "services/blue",
+        json!({}),
+        409,
+    )
+    .await;
+    let deployed = VirtualKeyMaterial::generate().unwrap();
+    store.create_admin_key(serde_json::from_value(json!({"owner_type":"individual","policy":{"allowed_routes":["/v1/responses"],"allowed_providers":["internal-service"],"allowed_models":["public-model","other"],"allowed_services":["blue"],"allow_streaming":true}})).unwrap(),&deployed).await.unwrap();
+    let before = mock.calls.lock().unwrap().len();
+    for (caller, model, status) in [
+        (&key, "public-model", 403),
+        (&deployed, "other", 400),
+        (&deployed, "public-model", 200),
+    ] {
+        let response = client
+            .post(format!("http://127.0.0.1:{port}/v1/responses"))
+            .bearer_auth(&caller.raw_key)
+            .json(&json!({"model":model,"input":[]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            status,
+            "{}",
+            response.text().await.unwrap()
+        );
+    }
+    assert_eq!(mock.calls.lock().unwrap().len(), before + 1);
+    assert_eq!(
+        mock.calls.lock().unwrap().last().unwrap().1["model"],
+        "blue-01"
+    );
+    admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::POST,
+        takeover,
+        json!({"action":"restore","expected_revision":assignment["owner"]["revision"]}),
+        200,
+    )
+    .await;
+    admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::DELETE,
+        "services/blue",
+        json!({}),
+        204,
     )
     .await;
     // Configuration edits preserve bindings and reject mixed generic/Foundry settings.

@@ -3,11 +3,12 @@ import { createRoot } from "react-dom/client";
 import { Button, Dialog, Field, Input, NativeSelect } from "../components/ui";
 
 type Identity = { method: string; tenant_id: string | null; client_id: string | null };
-type Binding = { mode: string; provider_id: string; agent_name?: string; agent_version?: string | null };
+type Binding = { mode: string; provider_id: string; api?: string; deployment?: string; model_alias?: string; agent_name?: string; agent_version?: string | null };
 export type FoundryRecord = { id?: string; name: string; base_url?: string; enabled?: boolean; credential_configured?: boolean; foundry?: Identity | Binding };
 type Props = {
   kind: "provider" | "service";
   record?: FoundryRecord;
+  deploymentProvider?: string;
   providers: FoundryRecord[];
   projects: { id: string; name: string }[];
   onSave: (body: Record<string, unknown>) => Promise<void>;
@@ -29,10 +30,12 @@ export function FoundryIdentityFields({ identity, credentialConfigured = false }
   </>;
 }
 
-export function FoundryEditor({ kind, record, providers, projects, onSave, onClose, restoreFocus }: Props) {
+export function FoundryEditor({ kind, deploymentProvider, record, providers, projects, onSave, onClose, restoreFocus }: Props) {
   const identity = record?.foundry as Identity | undefined;
   const binding = record?.foundry as Binding | undefined;
-  const [mode, setMode] = useState(binding?.mode || "registered_agent");
+  const [mode, setMode] = useState(binding?.mode || (deploymentProvider ? "model_deployment" : "registered_agent"));
+  const deployment = mode === "model_deployment";
+  const [api, setApi] = useState(binding?.api || "responses");
   const decision = mode === "microsoft_decision";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -53,7 +56,7 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
       else if (secret) body.credential = secret;
     } else {
       body = {
-        foundry: { mode, provider_id: value("provider_id"), ...(mode === "registered_agent" ? { agent_name: value("agent_name"), agent_version: value("agent_version") || null } : {}) },
+        foundry: { mode, provider_id: value("provider_id"), ...(deployment ? { api, model_alias: value("model_alias"), deployment: value("deployment") } : mode === "registered_agent" ? { agent_name: value("agent_name"), agent_version: value("agent_version") || null } : {}) },
         ...(record ? {} : {
           name: value("name"), project_id: value("project_id") || null,
           route_pattern: `/services/${value("name")}/*`, allowed_methods: ["POST"],
@@ -75,10 +78,20 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
         <Field label="Project endpoint" help="Copy the project endpoint from Foundry. Use https://ACCOUNT.services.ai.azure.com/api/projects/PROJECT. Do not paste an agent or model deployment URL."><Input name="base_url" required type="url" defaultValue={record?.base_url || ""} placeholder="https://account.services.ai.azure.com/api/projects/project" /></Field>
         <FoundryIdentityFields identity={identity} credentialConfigured={record?.credential_configured} />
       </> : <>
-        <Field label="Foundry connection"><NativeSelect name="provider_id" required defaultValue={binding?.provider_id || ""}><option value="">Choose a connection…</option>{providers.map(p => <option key={p.id} value={p.id}>{p.name}{p.enabled ? "" : " (disabled)"}</option>)}</NativeSelect></Field>
+        <Field label="Foundry connection"><NativeSelect name="provider_id" required defaultValue={binding?.provider_id || deploymentProvider || ""}><option value="">Choose a connection…</option>{providers.map(p => <option key={p.id} value={p.id}>{p.name}{p.enabled ? "" : " (disabled)"}</option>)}</NativeSelect></Field>
         {!providers.length && <p role="status" className="text-xs text-muted-foreground">Add an Azure Foundry connection in Providers first.</p>}
-        <Field label="Integration mode"><NativeSelect value={mode} onChange={e => setMode(e.target.value)}><option value="registered_agent">Registered agent</option><option value="endpoint_passthrough">Foundry endpoint passthrough</option><option value="microsoft_decision">Microsoft Decision 1.1</option></NativeSelect></Field>
-        {mode === "registered_agent" ? <>
+        <Field label="Integration mode"><NativeSelect value={mode} onChange={e => setMode(e.target.value)}><option value="registered_agent">Registered agent</option><option value="endpoint_passthrough">Foundry endpoint passthrough</option><option value="model_deployment">Model deployment</option><option value="microsoft_decision">Microsoft Decision 1.1</option></NativeSelect></Field>
+        {deployment ? <>
+          <Field label="Deployment API"><NativeSelect value={api} onChange={e => setApi(e.target.value)}>
+            <option value="responses">OpenAI Responses</option>
+            <option value="messages">Anthropic Messages</option>
+            <option value="chat_completions">Chat completions</option>
+            <option value="embeddings">Embeddings</option>
+          </NativeSelect></Field>
+          <Field label="Azure deployment name"><Input name="deployment" required pattern="[A-Za-z0-9_.\-]{1,128}" defaultValue={binding?.deployment} /></Field>
+          <Field label="Client model alias" help="Use this name in model policies and client requests."><Input name="model_alias" required pattern="[A-Za-z0-9_.\-]{1,128}" defaultValue={binding?.model_alias} /></Field>
+          <p className="text-xs text-muted-foreground">Register each API separately. To serve its canonical path, assign the deployment in Routes after saving.</p>
+        </> : mode === "registered_agent" ? <>
           <Field label="Agent name" help="The existing Foundry agent's API name, not its display label or classic assistant ID. Use 1–128 letters, digits, hyphens or underscores. Callers cannot override this agent."><Input name="agent_name" pattern="[A-Za-z0-9_-]{1,128}" title="Use 1–128 letters, digits, hyphens or underscores." required defaultValue={binding?.agent_name || ""} /></Field>
           <Field label="Agent version (optional)" help="Pin a version for predictable deployments. Blank uses Foundry's default version selection."><Input name="agent_version" pattern="[A-Za-z0-9_-]{1,128}" title="Use 1–128 letters, digits, hyphens or underscores, or leave blank." defaultValue={binding?.agent_version || ""} /></Field>
         </> : decision ? <p className="text-xs text-muted-foreground">
@@ -87,7 +100,7 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
         {!record && <>
           <Field label="Project (optional)"><NativeSelect name="project_id"><option value="">No project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</NativeSelect></Field>
           <Field label="Caller authentication"><NativeSelect name="caller_auth"><option value="inherit">Use gateway settings</option><option value="key_only">Relayna key only</option></NativeSelect></Field>
-          <p className="text-xs text-muted-foreground">Invoke /services/NAME/{decision ? "systemone" : "responses"} with a permitted Relayna key. After creating the service, use Edit to configure authentication profiles, limits and pricing.</p>
+          <p className="text-xs text-muted-foreground">Invoke /services/NAME/{decision ? "systemone" : deployment ? api.replace("_", "/") : "responses"} with a permitted Relayna key. After creating the service, use Edit to configure authentication profiles, limits and pricing.</p>
         </>}
       </>}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

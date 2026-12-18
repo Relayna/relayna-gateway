@@ -4359,6 +4359,7 @@ async fn list_provider_routes(
             anthropic,
             owners,
             connections,
+            services,
         ) = tokio::try_join!(
             store.list_openai_route_settings(),
             store.list_anthropic_route_settings(),
@@ -4367,6 +4368,7 @@ async fn list_provider_routes(
             store.active_native_config(Provider::Anthropic),
             store.list_route_owners(),
             store.list_provider_configs(),
+            store.list_services(),
         )?;
         let deployed = deployed.with_saved_native(openai.is_some(), anthropic.is_some());
         let litellm = deployed.litellm || registered_litellm.is_some();
@@ -4402,6 +4404,30 @@ async fn list_provider_routes(
                 Provider::LiteLlm.as_str(),
             );
         }
+        let deployments = services
+            .into_iter()
+            .filter_map(|service| {
+                let binding = service.foundry?;
+                let route = binding.deployment_route()?;
+                if !service.enabled
+                    || service.access.authentication_profiles.is_some()
+                    || service.access.entra.is_some()
+                    || service.access.user_token_forwarding.is_some()
+                {
+                    return None;
+                }
+                let provider = connections
+                    .iter()
+                    .find(|p| p.id == binding.provider_id() && p.enabled)?;
+                Some(RouteConnection {
+                    id: provider.id,
+                    provider: provider.provider,
+                    name: format!("{} / {}", provider.name, service.name),
+                    service_name: Some(service.name),
+                    routes: vec![route.as_str()],
+                })
+            })
+            .collect::<Vec<_>>();
         let connections = connections
             .into_iter()
             .filter(|p| p.enabled)
@@ -4419,6 +4445,7 @@ async fn list_provider_routes(
                     routes,
                 })
             })
+            .chain(deployments)
             .collect();
         let owners = owners
             .into_iter()

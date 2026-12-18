@@ -594,6 +594,39 @@ passthrough until you enable it. After activation, **Disable** blocks both
 `/v1/audio/transcriptions` and `/audio/transcriptions`. See the
 [transcription setup and request example](litellm-passthrough.md#audio-transcriptions).
 
+#### Configure a Microsoft Foundry deployment
+
+In **Providers → Configure → Configure deployment**, choose a unique service
+name, the API exposed by the deployment, its Azure deployment name, and the
+model alias callers send. Use one registration per API. For example, a
+Responses deployment named `blue-01` can accept `model: "public-model"`
+through the service `blue`. Test it at `POST /services/blue/responses`.
+Manage existing registrations under **Services**.
+
+| Deployment API | Service suffix | Azure resource path |
+| --- | --- | --- |
+| Responses | `responses` | `/openai/v1/responses` |
+| Anthropic Messages | `messages` | `/anthropic/v1/messages` |
+| Chat completions | `chat/completions` | `/openai/v1/chat/completions` |
+| Embeddings | `embeddings` | `/openai/v1/embeddings` |
+
+Choose the API supported by your deployment, including compatible DeepSeek,
+Mistral or Llama chat models. Gateway derives the resource host from the saved
+project endpoint and obtains an Entra token with that connection's identity.
+Policies and usage use the client alias. Only the configured alias is accepted.
+Responses uses inline input with storage disabled. Agent, project passthrough
+and Microsoft Decision bindings cannot own canonical routes.
+
+For takeover, leave service authentication at gateway defaults. Canonical
+requests retain the route's identity and limits and require an explicit grant
+for the deployment service. Restore the route or assign a different owner
+before changing the deployment binding or deleting the service. Disabling
+either the service or the provider activates the chosen disabled-owner behavior.
+For API automation, set `foundry` on the service to
+`{"mode":"model_deployment","provider_id":"<uuid>","api":"responses","deployment":"blue-01","model_alias":"public-model"}`.
+Use `responses`, `messages`, `chat_completions` or `embeddings` for `api`. Supply
+the service name as `deployment_service` alongside `provider_id` on assignment.
+
 #### Give a connection exclusive ownership of an inference route
 
 In **Routes → Route ownership**, choose **Take over route**. You can also start
@@ -602,14 +635,13 @@ The following table describes which choices Gateway offers.
 
 | Route ID | Canonical POST path | Eligible saved connections |
 | --- | --- | --- |
-| `responses` | `/v1/responses` | vLLM, Ollama, LiteLLM |
-| `messages` | `/v1/messages` | vLLM, SGLang, Ollama, LiteLLM |
-| `chat-completions` | `/v1/chat/completions` | vLLM, SGLang, Ollama, LiteLLM |
-| `embeddings` | `/v1/embeddings` | vLLM, SGLang, Ollama, LiteLLM |
+| `responses` | `/v1/responses` | vLLM, Ollama, LiteLLM, matching Foundry deployment |
+| `messages` | `/v1/messages` | vLLM, SGLang, Ollama, LiteLLM, matching Foundry deployment |
+| `chat-completions` | `/v1/chat/completions` | vLLM, SGLang, Ollama, LiteLLM, matching Foundry deployment |
+| `embeddings` | `/v1/embeddings` | vLLM, SGLang, Ollama, LiteLLM, matching Foundry deployment |
 
 1. Verify the deployed model supports the exact path and wire format, including
-   streaming and any tools your callers use. Gateway forwards the canonical
-   path and query without translating schemas or model names. It does not
+   streaming and any tools your callers use. Foundry uses the resource paths and model mapping above. Other connections receive the canonical path and query with the original model name. It does not
    probe the deployment. Registered services still take precedence on
    unversioned aliases such as `/embeddings`. Otherwise `/responses`,
    `/messages`, `/chat/completions` and `/embeddings` share their canonical owner.
