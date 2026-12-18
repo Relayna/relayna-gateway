@@ -1887,7 +1887,7 @@ where
             }
         }
         if let Some((binding, _)) = &ctx.foundry {
-            raw_body = match binding.prepare_request(&raw_body) {
+            raw_body = match binding.prepare_request_body(std::borrow::Cow::Owned(raw_body)) {
                 Ok(body) => body,
                 Err(error) => {
                     ctx.guardrail_error = Some(error);
@@ -2231,6 +2231,19 @@ where
 
         let now = Utc::now();
         let body_empty = session.as_mut().is_body_empty();
+        if ctx
+            .foundry
+            .as_ref()
+            .is_some_and(|(binding, _)| binding.is_decision())
+            && (body_empty
+                || !ctx
+                    .request_content_type
+                    .as_deref()
+                    .is_some_and(is_json_content_type))
+        {
+            respond_error(session, GatewayError::InvalidFoundryRequest, ctx).await?;
+            return Ok(false);
+        }
         if ctx.global_task.is_some()
             && matches!(ctx.task_operation, Some(TaskOperation::Submit))
             && (body_empty
@@ -2554,10 +2567,10 @@ where
                     }
                     return Ok(false);
                 }
-                if let Some((_, config)) = &ctx.foundry {
+                if let Some((binding, config)) = &ctx.foundry {
                     let result = tokio::time::timeout(
                         Duration::from_millis(matched.timeout_ms),
-                        self.foundry_tokens.token(config),
+                        self.foundry_tokens.token_for_binding(config, binding),
                     )
                     .await
                     .unwrap_or(Err(GatewayError::UpstreamTimeout));
@@ -2885,10 +2898,10 @@ where
                 }
             }
         }
-        if let Some((_, config)) = &ctx.foundry {
-            let url = gateway_core::foundry::project_url(&config.base_url)
+        if let Some((binding, config)) = &ctx.foundry {
+            let path = binding
+                .upstream_path(&config.base_url)
                 .map_err(|_| PingoraError::new(ErrorType::InternalError))?;
-            let path = format!("{}/openai/v1/responses", url.path().trim_end_matches('/'));
             upstream_request.set_uri(
                 path.parse()
                     .map_err(|_| PingoraError::new(ErrorType::InternalError))?,
@@ -4009,6 +4022,17 @@ where
                 if task_api::submission_id(&analyzed.bytes, &task.service)? != *submitted_id {
                     return Err(GatewayError::InvalidTaskSubmission);
                 }
+            }
+            if ctx
+                .foundry
+                .as_ref()
+                .is_some_and(|(binding, _)| binding.is_decision())
+            {
+                if ctx.pre_guardrail_plan.is_some() {
+                    gateway_core::foundry::validate_decision_request(&analyzed.bytes)?;
+                }
+                // Image requests routinely exceed the 64 KiB usage prefix.
+                ctx.body_prefix.model = analyzed.features().model;
             }
             // Rewritten output must fit before reserving a service charge.
             // The lease is transferred to the forwarded bytes after admission.

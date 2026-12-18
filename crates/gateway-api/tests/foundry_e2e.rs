@@ -42,13 +42,17 @@ async fn token(
     axum::extract::Form(form): axum::extract::Form<std::collections::HashMap<String, String>>,
 ) -> axum::response::Response {
     assert_eq!(form["grant_type"], "client_credentials");
-    assert_eq!(form["scope"], "https://ai.azure.com/.default");
+    let access_token = match form["scope"].as_str() {
+        "https://ai.azure.com/.default" => "mock-azure-access-token",
+        "https://cognitiveservices.azure.com/.default" => "mock-decision-token",
+        _ => panic!("unexpected Azure token audience"),
+    };
     state.tokens.fetch_add(1, Ordering::SeqCst);
     if form["client_secret"] == "invalid-secret" {
         return (StatusCode::UNAUTHORIZED, "never leak token error details").into_response();
     }
     assert_eq!(form["client_secret"], "mock-client-secret");
-    Json(json!({"access_token":"mock-azure-access-token","token_type":"Bearer","expires_in":if state.short_token_lifetime.load(Ordering::SeqCst) { 3 } else { 3600 }}))
+    Json(json!({"access_token":access_token,"token_type":"Bearer","expires_in":if state.short_token_lifetime.load(Ordering::SeqCst) { 3 } else { 3600 }}))
         .into_response()
 }
 async fn agents(
@@ -71,6 +75,23 @@ async fn agents(
     )
         .into_response()
 }
+async fn decision(
+    State(state): State<Arc<Mock>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    assert_eq!(headers["authorization"], "Bearer mock-decision-token");
+    for name in ["api-key", "x-api-key", "cookie", "x-relayna-key"] {
+        assert!(!headers.contains_key(name));
+    }
+    state.calls.lock().unwrap().push((headers, body));
+    Json(json!({
+        "answers":{"visible":{"noul":0.95}},
+        "model":"microsoft-decision-1.1",
+        "usage":{"input_tokens":23,"output_tokens":1,"total_tokens":24}
+    }))
+}
+
 async fn responses(
     State(state): State<Arc<Mock>>,
     headers: HeaderMap,
@@ -162,6 +183,10 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     let upstream = serve(
         Router::new()
             .route("/token", post(token))
+            .route(
+                "/providers/microsoft/v1/systemone",
+                post(decision).layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)),
+            )
             .route("/api/projects/demo/agents", get(agents))
             .route("/api/projects/demo/openai/v1/responses", post(responses))
             .with_state(mock.clone()),
@@ -506,7 +531,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     mock.tokens.store(0, Ordering::SeqCst);
 
     let key = VirtualKeyMaterial::generate().unwrap();
-    let record = store.create_admin_key(serde_json::from_value(json!({"owner_type":"individual","policy":{"allowed_routes":["/services/*"],"allowed_providers":["internal-service"],"allowed_models":[],"allowed_services":["research","foundry"],"allow_streaming":true,"allow_tools":true}})).unwrap(),&key).await.unwrap();
+    let record = store.create_admin_key(serde_json::from_value(json!({"owner_type":"individual","policy":{"allowed_routes":["/services/*"],"allowed_providers":["internal-service"],"allowed_models":[],"allowed_services":["research","foundry","decision"],"allow_streaming":true,"allow_tools":true}})).unwrap(),&key).await.unwrap();
     let outsider = VirtualKeyMaterial::generate().unwrap();
     store.create_admin_key(serde_json::from_value(json!({"owner_type":"individual","policy":{"allowed_routes":["/services/*"],"allowed_providers":["internal-service"],"allowed_models":[]}})).unwrap(),&outsider).await.unwrap();
     for (name, binding) in [
@@ -518,9 +543,21 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
             "foundry",
             json!({"mode":"endpoint_passthrough","provider_id":provider_id}),
         ),
+        (
+            "decision",
+            json!({"mode":"microsoft_decision","provider_id":provider_id}),
+        ),
     ] {
         let service = admin(&client,&admin_url,&operator.raw_token,reqwest::Method::POST,"services",json!({"name":name,"allowed_methods":["POST"],"foundry":binding,"access":{"authentication_profiles":{"revision":0,"profiles":[{"id":"callers","name":"Allowed callers","enabled":true,"type":"relayna_key_only"}],"bindings":[{"key_id":record.id,"profile_id":"callers"}]}}}),200).await;
         assert_eq!(service["missing_runtime_fields"], json!([]));
+        assert_eq!(
+            service["max_body_bytes"],
+            if name == "decision" {
+                10_485_760
+            } else {
+                2_097_152
+            }
+        );
     }
     assert!(store
         .provider_health_check_targets()
@@ -651,6 +688,99 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
         1,
         "token reused across services"
     );
+    // One provider serves two audiences. An image call must neither use
+    // nor evict the cached Responses credential used by the next SSE call.
+    let systemone = format!("http://127.0.0.1:{port}/services/decision/systemone");
+    let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut payload = json!({
+        "model":"decision-deployment",
+        "state":{"attachment":"image:dot.png", "context":"x".repeat(70_000)},
+        "assets":{"dot.png":{"type":"image","format":"png","data_base64":image}},
+        "questions":{"visible":{"type":"noul","instructions":"image:dot.png"}}
+    });
+    assert!(client
+        .post(&systemone)
+        .bearer_auth(&outsider.raw_key)
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .is_client_error());
+    // Pad valid JSON to the exact service limit without a large image fixture.
+    let mut at_limit = serde_json::to_vec(&payload).unwrap();
+    at_limit.resize(10_485_760, b' ');
+    let result = client
+        .post(&systemone)
+        .bearer_auth(&key.raw_key)
+        .header("api-key", "unused")
+        .header("cookie", "unused")
+        .header("content-type", "application/json")
+        .body(at_limit.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(result.status(), 200);
+    let answer: Value = result.json().await.unwrap();
+    assert_eq!(answer["answers"]["visible"]["noul"], 0.95);
+    assert_eq!(answer["model"], "microsoft-decision-1.1");
+    assert!(mock.calls.lock().unwrap().last().unwrap().1 == payload);
+    assert_eq!(mock.tokens.load(Ordering::SeqCst), 2);
+
+    let before = mock.calls.lock().unwrap().len();
+    at_limit.push(b' ');
+    let oversized = client
+        .post(&systemone)
+        .bearer_auth(&key.raw_key)
+        .header("content-type", "application/json")
+        .body(at_limit)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(oversized.status(), 413);
+    assert_eq!(mock.calls.lock().unwrap().len(), before);
+    admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::PATCH,
+        &format!("keys/{}", record.id),
+        json!({"policy":{"allowed_models":["permitted"]}}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        client
+            .post(&systemone)
+            .bearer_auth(&key.raw_key)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    admin(
+        &client,
+        &admin_url,
+        &operator.raw_token,
+        reqwest::Method::PATCH,
+        &format!("keys/{}", record.id),
+        json!({"policy":{"allowed_models":[]}}),
+        200,
+    )
+    .await;
+    payload["assets"]["dot.png"]["data_base64"] = json!("invalid!");
+    let denied = client
+        .post(&systemone)
+        .bearer_auth(&key.raw_key)
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 400);
+    assert!(!denied.text().await.unwrap().contains("invalid!"));
+    assert_eq!(mock.calls.lock().unwrap().len(), before);
     let mut response = client
         .post(&endpoint)
         .bearer_auth(&key.raw_key)
@@ -670,6 +800,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     mock.finish_stream.notify_one();
     let rest = response.text().await.unwrap();
     assert!(rest.contains("url_citation"));
+    assert_eq!(mock.tokens.load(Ordering::SeqCst), 2);
     for body in [
         json!({"input":"hello","model":"escape"}),
         json!({"input":"hello","agent_reference":{"name":"escape"}}),
@@ -1145,7 +1276,16 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
         accounted >= 4,
         "JSON and SSE usage must both be recorded: {accounted}"
     );
+    let metered: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM usage_events WHERE model='decision-deployment' AND input_tokens=23 AND output_tokens=1 AND total_tokens=24 AND status_code=200)"
+    ).fetch_one(store.pool()).await.unwrap();
+    assert!(
+        metered,
+        "large Decision requests retain deployment and token usage"
+    );
     let serialized = serde_json::to_string(&rows).unwrap();
+    assert!(!serialized.contains(image));
+    assert!(!serialized.contains("mock-decision-token"));
     for secret in [
         &key.raw_key,
         "mock-client-secret",

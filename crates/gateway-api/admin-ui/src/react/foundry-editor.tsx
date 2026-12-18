@@ -33,6 +33,7 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
   const identity = record?.foundry as Identity | undefined;
   const binding = record?.foundry as Binding | undefined;
   const [mode, setMode] = useState(binding?.mode || "registered_agent");
+  const decision = mode === "microsoft_decision";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const provider = kind === "provider";
@@ -56,7 +57,9 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
         ...(record ? {} : {
           name: value("name"), project_id: value("project_id") || null,
           route_pattern: `/services/${value("name")}/*`, allowed_methods: ["POST"],
-          timeout_ms: 120000, max_body_bytes: 1048576, access: { skip_entra: value("caller_auth") === "key_only" },
+          timeout_ms: 120000,
+          ...(decision ? {} : { max_body_bytes: 1048576 }),
+          access: { skip_entra: value("caller_auth") === "key_only" },
         }),
       };
     }
@@ -65,7 +68,7 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
     catch (error) { setError(String(error instanceof Error ? error.message : error)); setBusy(false); }
   };
   return <Dialog layout="drawer" title={provider ? "Azure Foundry connection" : "Foundry service"} onClose={() => { if (!busy) onClose(); }} restoreFocus={restoreFocus}
-    description={provider ? "Azure credentials are used only by the gateway. Caller authentication is configured on each service." : "Register an existing agent or expose the project Responses endpoint."}>
+    description={provider ? "Azure credentials are used only by the gateway. Caller authentication is configured on each service." : "Choose an existing connection and the Foundry API this service can call."}>
     <form onSubmit={submit} className="grid gap-4">
       {(provider || !record) && <Field label="Name"><Input name="name" required defaultValue={record?.name || ""} pattern={provider ? undefined : "[a-z0-9][a-z0-9-]{0,62}[a-z0-9]|[a-z0-9]"} placeholder={provider ? "Production Foundry" : "research-agent"} /></Field>}
       {provider ? <>
@@ -74,15 +77,17 @@ export function FoundryEditor({ kind, record, providers, projects, onSave, onClo
       </> : <>
         <Field label="Foundry connection"><NativeSelect name="provider_id" required defaultValue={binding?.provider_id || ""}><option value="">Choose a connection…</option>{providers.map(p => <option key={p.id} value={p.id}>{p.name}{p.enabled ? "" : " (disabled)"}</option>)}</NativeSelect></Field>
         {!providers.length && <p role="status" className="text-xs text-muted-foreground">Add an Azure Foundry connection in Providers first.</p>}
-        <Field label="Integration mode"><NativeSelect value={mode} onChange={e => setMode(e.target.value)}><option value="registered_agent">Registered agent</option><option value="endpoint_passthrough">Foundry endpoint passthrough</option></NativeSelect></Field>
+        <Field label="Integration mode"><NativeSelect value={mode} onChange={e => setMode(e.target.value)}><option value="registered_agent">Registered agent</option><option value="endpoint_passthrough">Foundry endpoint passthrough</option><option value="microsoft_decision">Microsoft Decision 1.1</option></NativeSelect></Field>
         {mode === "registered_agent" ? <>
           <Field label="Agent name" help="The existing Foundry agent's API name, not its display label or classic assistant ID. Use 1–128 letters, digits, hyphens or underscores. Callers cannot override this agent."><Input name="agent_name" pattern="[A-Za-z0-9_-]{1,128}" title="Use 1–128 letters, digits, hyphens or underscores." required defaultValue={binding?.agent_name || ""} /></Field>
           <Field label="Agent version (optional)" help="Pin a version for predictable deployments. Blank uses Foundry's default version selection."><Input name="agent_version" pattern="[A-Za-z0-9_-]{1,128}" title="Use 1–128 letters, digits, hyphens or underscores, or leave blank." defaultValue={binding?.agent_version || ""} /></Field>
-        </> : <p className="text-xs text-muted-foreground">Clients supply the model or agent reference. Only stateless POST responses is exposed; Azure management and conversation APIs remain closed.</p>}
+        </> : decision ? <p className="text-xs text-muted-foreground">
+          Send the deployment name in <code>model</code> with <code>state</code> and <code>questions</code>. For images, include base64 data in <code>assets</code> and reference each image as <code>image:filename</code>. The body limit includes encoded images.{!record && " New Decision services default to 10 MiB."}
+        </p> : <p className="text-xs text-muted-foreground">Clients supply the model or agent reference. Only stateless POST responses is exposed; Azure management and conversation APIs remain closed.</p>}
         {!record && <>
           <Field label="Project (optional)"><NativeSelect name="project_id"><option value="">No project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</NativeSelect></Field>
           <Field label="Caller authentication"><NativeSelect name="caller_auth"><option value="inherit">Use gateway settings</option><option value="key_only">Relayna key only</option></NativeSelect></Field>
-          <p className="text-xs text-muted-foreground">Invoke /services/NAME/responses with a permitted Relayna key. After creating the service, use Edit to configure authentication profiles, limits and pricing.</p>
+          <p className="text-xs text-muted-foreground">Invoke /services/NAME/{decision ? "systemone" : "responses"} with a permitted Relayna key. After creating the service, use Edit to configure authentication profiles, limits and pricing.</p>
         </>}
       </>}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

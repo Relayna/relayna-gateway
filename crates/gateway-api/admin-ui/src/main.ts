@@ -2348,6 +2348,11 @@ function routeConfigForm(row, dataAttrName, native = false, liteLlmSocket = fals
   </form>`;
 }
 
+function foundryServiceLabel(binding) {
+  if (binding.mode === "registered_agent") return binding.agent_name;
+  return binding.mode === "microsoft_decision" ? "Microsoft Decision 1.1" : "Responses passthrough";
+}
+
 function serviceRouteTable(rows) {
   return table(
     ["Service", "Route", "Protocol", "Identity", "State", "Methods", "Upstream", "Timeout", "Health check", "Credential"],
@@ -2358,7 +2363,7 @@ function serviceRouteTable(rows) {
       endpointIdentityBadge(row.access),
       serviceBadges(row),
       esc(listValue(row.allowed_methods, "none")),
-      esc(row.foundry ? `Azure Foundry · ${row.foundry.mode === "registered_agent" ? row.foundry.agent_name : "Responses passthrough"}` : row.upstream_base_url || "missing"),
+      esc(row.foundry ? `Azure Foundry · ${foundryServiceLabel(row.foundry)}` : row.upstream_base_url || "missing"),
       row.provider_config_id ? esc(row.timeout_ms) : serviceRouteTimeoutForm(row),
       esc(row.foundry ? "Not probed" : healthCheckLabel(row)),
       row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : row.provider_config_id ? '<span class="badge">none</span>' : '<span class="badge bad">missing</span>',
@@ -2845,7 +2850,7 @@ function serviceEditForm(service) {
     <div class="panel-heading"><h3>Edit service</h3><span class="subtle">${esc(service.name)}</span></div>
     <form id="service-edit-form" class="form-grid" data-service-name="${attr(service.name)}">
       <div class="field wide-field"><span>Saved endpoint protocols</span><div>${serviceProtocolSummary(service)}</div><small class="field-hint">WS means WebSocket on the displayed GET route. SSE uses HTTP. Labels describe saved configuration, not current availability.</small></div>
-      ${service.foundry ? `<div class="wide-field"><span class="subtle">Azure Foundry · ${service.foundry.mode === "registered_agent" ? esc(service.foundry.agent_name) : "Endpoint passthrough"}</span> <button type="button" data-foundry-service="${attr(service.name)}">Configure Foundry</button></div>` : ""}
+      ${service.foundry ? `<div class="wide-field"><span class="subtle">Azure Foundry · ${esc(foundryServiceLabel(service.foundry))}</span> <button type="button" data-foundry-service="${attr(service.name)}">Configure Foundry</button></div>` : ""}
       ${formSection("Identity and routing", "Update registry identity, route, upstream, and methods.", `
         <label>Studio service ID<input name="studio_service_id" value="${attr(service.studio_service_id ?? "")}"></label>
         <label>Route pattern<input name="route_pattern" list="service-routes" value="${attr(service.route_pattern)}"></label>
@@ -3221,7 +3226,7 @@ function servicePickerTable(rows, selected) {
       <td><strong>${esc(row.name)}</strong><div class="subtle">${esc(row.studio_service_id || "local")}</div></td>
       <td>${esc(row.sync_status || (row.enabled ? "enabled" : "disabled"))}</td>
       <td><code>${esc(row.route_pattern)}</code></td>
-      <td><code>${esc(row.foundry ? `Azure Foundry · ${row.foundry.mode === "registered_agent" ? row.foundry.agent_name : "Responses passthrough"}` : row.upstream_base_url || "missing")}</code></td>
+      <td><code>${esc(row.foundry ? `Azure Foundry · ${foundryServiceLabel(row.foundry)}` : row.upstream_base_url || "missing")}</code></td>
     </tr>`)
     .join("")}</tbody></table></div>`;
 }
@@ -3359,7 +3364,7 @@ function serviceTable(rows) {
       `<code>${esc(row.route_pattern)}</code>`,
       `<i class="ti ti-plug-connected" aria-hidden="true"></i> ${serviceProtocolSummary(row)}`,
       endpointIdentityBadge(row.access),
-      esc(row.foundry ? `Azure Foundry · ${row.foundry.mode === "registered_agent" ? row.foundry.agent_name : "Responses passthrough"}` : row.upstream_base_url || "missing"),
+      esc(row.foundry ? `Azure Foundry · ${foundryServiceLabel(row.foundry)}` : row.upstream_base_url || "missing"),
       esc(row.foundry ? "Not probed" : healthCheckLabel(row)),
       row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : row.provider_config_id ? '<span class="badge">none</span>' : '<span class="badge bad">missing</span>',
       `${esc(row.cost_mode)} ${row.estimated_cost_usd == null ? "" : money(row.estimated_cost_usd)}`,

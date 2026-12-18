@@ -177,7 +177,9 @@ followed by the existing deployment configuration and route selection rules.
 Gateway reads the enabled saved connection when selecting the upstream.
 The proxy evaluates the selected provider against the effective policy and
 keeps the existing route enablement, limits, and request governance.
-Foundry uses the registered service and its configured identity.
+Foundry uses the registered service and its configured identity. The binding
+selects either project Responses or resource-level Microsoft Decision. Gateway
+keeps tokens for the two Azure audiences separate even on the same connection.
 [Configure upstream access](getting-started.md#configure-upstream-access).
 
 The global task API routes service-qualified IDs to an exact task service

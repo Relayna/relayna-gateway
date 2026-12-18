@@ -4,6 +4,10 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+- Register Microsoft Decision 1.1 on an existing Azure Foundry connection.
+  Send text, JSON and inline image `assets` to `POST /services/{name}/systemone`.
+  New Decision services default to a 10 MiB request body limit.
+
 ## 1.10.0 - 2026-12-17
 
 ### Relayna task services

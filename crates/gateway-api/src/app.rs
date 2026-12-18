@@ -9543,7 +9543,7 @@ mod tests {
                 allowed_methods: request.allowed_methods.clone(),
                 credential_configured: request.credential.is_some(),
                 timeout_ms: request.timeout_ms,
-                max_body_bytes: request.max_body_bytes,
+                max_body_bytes: request.effective_max_body_bytes(),
                 cost_mode: request.cost_mode,
                 estimated_cost_usd: request.estimated_cost_usd,
                 pricing_rules: request.pricing_rules.clone(),

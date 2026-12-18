@@ -159,7 +159,8 @@ require an assigned Relayna key even with direct LiteLLM forwarding. See the
 
 Azure Foundry is available through **Providers → Add provider → Azure Foundry**.
 Connections support workload, managed and client-secret identities, read-only
-connection verification, registered agents and project Responses passthrough.
+connection verification, registered agents, project Responses passthrough and
+Microsoft Decision 1.1 with inline images.
 See the [illustrated Foundry guide](azure-foundry.md), including API and streaming
 limitations.
 
@@ -621,7 +622,7 @@ assumptions.
 
 ## Azure Foundry
 
-Add an Azure Foundry connection in Providers, then register a fixed agent or a
-project Responses passthrough service. Both use Relayna caller authentication and
-service policy. See the [illustrated Foundry guide](azure-foundry.md) for Azure
-identity setup, the two modes, request examples and supported API boundaries.
+Use an Azure Foundry connection for a registered agent, project Responses
+passthrough or Microsoft Decision 1.1. Each service applies Relayna caller
+authentication and policy. The [Foundry guide](azure-foundry.md) covers Azure
+identity setup, API boundaries and an image request using Decision assets.
