@@ -18,8 +18,10 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ### Release validation
 
-- See the [v1.11.1 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.11.1/)
-  for the six native amd64 searches covering 5 to 100 MiB requests.
+- The [v1.11.1 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.11.1/)
+  covers 246 native amd64 trials from 5 to 100 MiB. All 18 confirmations
+  completed without a restart or out-of-memory event. In seven confirmations
+  the client lost some rejection responses under overload.
 
 ## 1.11.0 - 2026-12-18
 
