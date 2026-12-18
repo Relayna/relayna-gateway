@@ -185,6 +185,12 @@ after guardrails, then sends the mapped name to the Azure resource API.
 A disabled owner blocks forwarding unless
 the assignment explicitly allows default routing while disabled.
 
+An opt-in [managed Responses socket](websocket-transport.md#managed-responses-takeover)
+pins the owner at upgrade. The frame parser bounds fragmented messages and
+the proxy waits for a complete client event before forwarding it. Each turn
+has a unique usage and budget reservation ID. A terminal event starts settlement
+and the proxy waits for it before admitting the next turn or finishing cleanup.
+
 Under default routing, an enabled saved native connection takes precedence for its supported routes,
 followed by the existing deployment configuration and route selection rules.
 Gateway reads the enabled saved connection when selecting the upstream.

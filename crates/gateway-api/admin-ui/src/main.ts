@@ -2262,7 +2262,7 @@ function ownershipPanel(rows) {
     const disabled = owner && !owner.enabled;
     return [
       `<code>${esc(route)}</code>${row.enabled ? "" : " " + badge("Route disabled", "warn")}`,
-      `<strong>${esc(row.current)}</strong>${disabled ? `<div class="subtle">${esc(owner.name)} disabled</div>` : ""}`,
+      `<strong>${esc(row.current)}</strong>${owner?.websocket && owner.enabled ? " " + badge("WebSocket", "good") : ""}${disabled ? `<div class="subtle">${esc(owner.name)} disabled</div>` : ""}`,
       owner ? (owner.fallback_when_disabled ? "Use default routing" : "Reject requests") : "Default routing",
       `<div class="actions">
         ${candidates.length ? `<button data-assign-route="${attr(route)}">${owner ? "Change owner" : "Take over route"}</button>` : ""}
@@ -2301,7 +2301,9 @@ function openRouteTakeover(inventory, rows, trigger, providerId = "") {
     form.querySelector("[data-impact]").innerHTML = `
       <p>Current owner <strong>${esc(row.current)}</strong></p>
       <p>Only <strong>${esc(next.name)}</strong> will receive new requests to <code>${esc(row.route)}</code>. Keys need access to this route and to ${needsGrant}.</p>
-      <p class="field-hint">Gateway manages HTTP requests. Direct passthrough and WebSocket upgrades are unavailable during takeover.</p>
+      <p class="field-hint">Gateway manages HTTP and streaming requests. Direct passthrough is unavailable during takeover.</p>
+      ${row.route === "/v1/responses" ? `<label class="check"><input type="checkbox" name="websocket" ${row.owner?.websocket && row.owner.provider_id === next.id && row.owner.service_name === next.service_name ? "checked" : ""}> Enable managed Responses WebSocket</label>
+        <p class="field-hint">Confirm this deployment supports WebSocket upgrades. Each connection stays with this owner. Gateway checks and meters one response.create turn at a time.</p>` : ""}
       <label class="check"><input type="checkbox" required name="confirmed_path" value="${attr(row.route)}"> I verified that this deployment supports POST ${esc(row.route)}.</label>
       <label class="check"><input type="checkbox" name="fallback" ${row.owner?.fallback_when_disabled ? "checked" : ""}> Use default routing when this connection is disabled.</label>
       ${native ? `<label class="check"><input type="checkbox" name="disable_native_id" value="${attr(native.id)}"> Also disable ${esc(native.name)} on all routes.</label>
@@ -2324,6 +2326,7 @@ function openRouteTakeover(inventory, rows, trigger, providerId = "") {
     await saveRouteOwner(row, {
       action: "assign", provider_id: chosen().id,
       ...(chosen().provider === "azure-foundry" ? { deployment_service: chosen().service_name } : {}),
+      ...(row.route === "/v1/responses" ? { websocket: data.has("websocket") } : {}),
       confirmed_path: data.get("confirmed_path"),
       fallback_when_disabled: data.has("fallback"), disable_native_id: data.get("disable_native_id"),
     });

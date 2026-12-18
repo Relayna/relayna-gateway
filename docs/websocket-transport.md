@@ -1,8 +1,43 @@
 # WebSocket transport
 
 From v0.1.46, Relayna can proxy WebSockets alongside HTTP on the existing public listener.
-This is opt-in for registered services and caller-owned LiteLLM passthrough.
+This is opt-in for managed Responses owners, registered services and caller-owned LiteLLM passthrough.
 Existing Accessa bindings retain their separate run-socket contract.
+
+## Managed Responses takeover
+
+In [Route ownership](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route),
+choose a saved Responses owner and select **Enable managed Responses WebSocket**.
+Verify that the upstream accepts WebSocket upgrades for the Responses API.
+HTTP and SSE stay available. The default assignment is HTTP and SSE only.
+For the admin API, set `"websocket": true` on the Responses assignment.
+Other route IDs reject that flag. To turn it off, update the assignment with
+the current revision and `"websocket": false`.
+
+Connect to `wss://GATEWAY/v1/responses` or `wss://GATEWAY/responses` using
+the route's Relayna authentication and a key with streaming permission.
+Service-backed owners also require the named service grant. Omit query strings
+and subprotocols. Only the saved upstream credential goes to the provider.
+For a Foundry Responses deployment, Gateway uses the connection's Entra
+identity at `wss://RESOURCE.openai.azure.com/openai/v1/responses` and maps
+the same client model alias as HTTP.
+
+Send one UTF-8 JSON text message per generation, for example
+`{"type":"response.create","model":"public-model","input":[]}`.
+Supply a model every turn. Wait for a terminal event before sending another
+turn. The gateway disables storage and permits only the last successful
+response ID on this socket as `previous_response_id`. Use inline input for
+Foundry. Binary messages, unsupported commands, overlapping turns, active HTTP
+guardrails and policy violations close the socket. Closing a connection
+cancels its active turn. The gateway never retries a turn on another owner.
+
+Each turn checks key status, route enablement, model and service policy,
+request and token rates, and budget. Usage is recorded per turn with the
+client alias, reported tokens and available cost. An interrupted turn gets
+a failure record and releases its reservation. Traffic shows the connection.
+The route's saved WebSocket limits apply, with the defaults below when absent.
+Changes to ownership affect new handshakes. Existing connections stay pinned
+until disconnect or expiry.
 
 ## Registered services
 
@@ -160,7 +195,7 @@ fixtures; external provider inference was not part of this test.
 
 LiteLLM's managed Responses mode bridges provider HTTP streaming to WebSocket
 messages. It remains caller-owned from Relayna's perspective and is separate
-from the deferred Relayna-governed session feature. Native provider fixtures
+from managed Responses takeover. Native provider fixtures
 used HTTPS/WSS, because v1.106.0 rejected a plain `ws://` Responses backend with
 an SSL configuration error. Verify the provider URL and protocol supported by
 your deployed LiteLLM version.
