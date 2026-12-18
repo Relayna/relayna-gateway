@@ -153,7 +153,7 @@ Version **1.11.0** lets administrators [assign a provider per route](docs/admin-
 and enable [Responses WebSockets](docs/websocket-transport.md#managed-responses-takeover).
 Microsoft Foundry connections now support model aliases and
 [Decision 1.1 image requests](docs/azure-foundry.md#send-an-image-to-microsoft-decision-11).
-See the [upgrade steps](docs/deployment.md#upgrade-to-1110).
+See the [upgrade steps](docs/deployment.md#upgrade-to-1110) and [benchmark results](docs/benchmarks/v1.11.0.md).
 
 Version **1.10.0** routes task interactions, validates conversation commands
 on opted-in services and exposes per-revision worker usage. See the

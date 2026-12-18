@@ -18,7 +18,8 @@ register a service on the same Foundry connection. Send typed questions and
 optional image `assets` to `POST /services/{name}/systemone`. The default
 for new Decision services is 10 MiB including base64 and JSON overhead.
 
-[Upgrade and rollback](deployment.md#upgrade-to-1110).
+[Upgrade and rollback](deployment.md#upgrade-to-1110) ·
+[Release benchmark results](benchmarks/v1.11.0.md).
 
 ## 1.10.0 Task interactions and revision usage
 

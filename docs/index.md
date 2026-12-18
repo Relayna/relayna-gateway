@@ -11,7 +11,7 @@ Relayna Gateway is the Rust control plane and proxy for Relayna AI traffic. It g
 
 The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-compatible traffic to LiteLLM or direct providers, records usage events, and exposes an operator admin portal from the same binary.
 
-[What's new in 1.11.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1110)
+[What's new in 1.11.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1110) · [Release evidence](benchmarks/v1.11.0.md)
 
 ## Start with a task
 

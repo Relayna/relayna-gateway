@@ -33,6 +33,13 @@ All notable changes to Relayna Gateway are documented in this file.
   requests unless fallback was explicitly enabled.
   See [upgrade and rollback](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-1110).
 
+### Release validation
+
+- The [v1.11.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.11.0/)
+  covers 262 fresh-pod trials on native amd64 across six request sizes from
+  5 to 100 MiB. Of 18 resource-stable confirmations, 15 completed without
+  transport errors.
+
 ## 1.10.0 - 2026-12-17
 
 ### Relayna task services

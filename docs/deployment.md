@@ -39,6 +39,8 @@ usage and configuration changes since the backup, then restore the matching
 v1.10.0 database and binaries together. The previous binary lacks the new
 SQLx migrations and Foundry binding types.
 
+[Release benchmark results](benchmarks/v1.11.0.md).
+
 ## Upgrade to 1.10.0
 
 From v1.9.1, keep the existing PostgreSQL schema, Redis configuration and

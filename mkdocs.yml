@@ -70,6 +70,7 @@ nav:
       - Historical console tour (1.0): v1.0.0.md
   - Benchmarks:
       - Release benchmark history: benchmarks/index.md
+      - v1.11.0 validation: benchmarks/v1.11.0.md
       - v1.10.0 validation: benchmarks/v1.10.0.md
       - v1.9.1 validation: benchmarks/v1.9.1.md
       - v1.9.0 validation: benchmarks/v1.9.0.md
