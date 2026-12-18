@@ -1,5 +1,19 @@
 # Releases
 
+## 1.11.1 Microsoft Decision request length
+
+Azure could reject `POST /services/{name}/systemone` with HTTP 400
+`no_content_length_header` even when the client supplied a length. Gateway
+v1.11.0 forwarded the request to Azure using chunked transfer encoding.
+
+Gateway now sends Microsoft Decision the exact length of the validated JSON
+after guardrail changes. Clients can keep sending fixed-length or chunked
+requests. The [image upload limits](azure-foundry.md#send-an-image-to-microsoft-decision-11)
+and other Foundry routes are unchanged.
+
+[Upgrade and rollback](deployment.md#upgrade-to-1111) ·
+[Release benchmark results](benchmarks/v1.11.1.md).
+
 ## 1.11.0 Route ownership, Responses WebSockets and Microsoft Foundry
 
 Administrators can [assign one provider per route](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)

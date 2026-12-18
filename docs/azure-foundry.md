@@ -223,8 +223,9 @@ below 7.5 MiB to leave room for the rest of the request.
 Gateway validates the complete Decision request and sets `Content-Length` to
 the byte count after any guardrail changes. Clients can send a fixed-length
 or chunked upload. Gateway sends a fixed-length JSON body to Azure in both cases.
-If Azure returns `no_content_length_header`, check that all replicas have the
-fix for [issue #198](https://github.com/Relayna/relayna-gateway/issues/198).
+If Azure returns HTTP 400 `no_content_length_header`, check that all replicas
+run [v1.11.1 or later](deployment.md#upgrade-to-1111)
+([issue #198](https://github.com/Relayna/relayna-gateway/issues/198)).
 Setting the header on the client alone does not fix affected replicas.
 
 Existing services retain their saved limits. To change one, open **Services →

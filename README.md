@@ -15,7 +15,7 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [Gateway v1.11.0](docs/releases.md).
+These workflows target [Gateway v1.11.1](docs/releases.md).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
@@ -148,6 +148,11 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.11.1** fixes Azure's `no_content_length_header` error on
+[Microsoft Decision requests](docs/azure-foundry.md#send-an-image-to-microsoft-decision-11).
+Gateway sends the length of the final JSON after guardrail processing.
+See the [upgrade steps](docs/deployment.md#upgrade-to-1111) and [benchmark results](docs/benchmarks/v1.11.1.md).
 
 Version **1.11.0** lets administrators [assign a provider per route](docs/admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route)
 and enable [Responses WebSockets](docs/websocket-transport.md#managed-responses-takeover).
