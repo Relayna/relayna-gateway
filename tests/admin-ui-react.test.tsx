@@ -975,6 +975,19 @@ describe("Foundry connection and service editors", () => {
     await user.selectOptions(screen.getByLabelText("Integration mode"),"endpoint_passthrough");expect(screen.queryByLabelText("Agent name")).toBeNull();await user.selectOptions(screen.getByLabelText("Project (optional)"),"");await user.selectOptions(screen.getByLabelText("Caller authentication"),"inherit");
     await act(async()=>submit());expect(p.onSave).toHaveBeenLastCalledWith(expect.objectContaining({project_id:null,max_body_bytes:1048576,access:{skip_entra:false},foundry:{mode:"endpoint_passthrough",provider_id:"p1"}}));
   });
+  it("registers the chosen deployment API and public alias on the selected connection", async () => {
+    const p = { ...props(), kind: "service" as const, providers: [{ id: "p1", name: "Production", enabled: true }] };
+    render(<FoundryEditor {...p} deploymentProvider="p1"/>);
+    fill("Name", "blue");
+    await userEvent.setup().selectOptions(screen.getByLabelText("Deployment API"), "chat_completions");
+    fill("Azure deployment name", "azure-blue");
+    fill("Client model alias", "client-model");
+    expect(screen.getByText(/services\/NAME\/chat\/completions/)).toBeTruthy();
+    await act(async () => submit());
+    expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({
+      foundry: {mode:"model_deployment", provider_id:"p1",api:"chat_completions",deployment:"azure-blue",model_alias:"client-model"},
+    }));
+  });
   it("registers Decision with the existing Foundry provider and shows the image endpoint", async () => {
     const p = { ...props(), kind: "service" as const, providers: [{ id: "p1", name: "Production", enabled: true }] };
     const user = userEvent.setup();

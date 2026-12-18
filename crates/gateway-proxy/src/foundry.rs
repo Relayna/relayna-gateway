@@ -438,6 +438,19 @@ impl FoundryUsage {
                                     count("output_tokens"),
                                     count("total_tokens"),
                                 );
+                            } else if let Some(message) =
+                                value.get("message").filter(|m| m.get("usage").is_some())
+                            {
+                                // Claude sends input at message_start, cumulative output at message_delta.
+                                self.tokens = gateway_core::extract_usage_tokens(
+                                    message.to_string().as_bytes(),
+                                );
+                            } else if value.get("usage").is_some_and(|usage| usage.is_object()) {
+                                let (input, output, total) =
+                                    gateway_core::extract_usage_tokens(data);
+                                let input = input.or(self.tokens.0);
+                                self.tokens =
+                                    (input, output, total.or_else(|| input?.checked_add(output?)));
                             }
                         }
                     }
@@ -457,6 +470,22 @@ impl FoundryUsage {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+    #[test]
+    fn deployment_streams_count_chat_and_split_messages_usage() {
+        let mut usage = FoundryUsage::default();
+        usage.feed(
+            br#"data: {"message":{"usage":{"input_tokens":7,"output_tokens":1}}}
+data: {"usage":{"output_tokens":5}}
+"#,
+        );
+        assert_eq!(usage.tokens, (Some(7), Some(5), Some(12)));
+        usage.feed(
+            br#"data: {"usage":{"prompt_tokens":9,"completion_tokens":2,"total_tokens":11}}
+"#,
+        );
+        assert_eq!(usage.tokens, (Some(9), Some(2), Some(11)));
+    }
+
     #[test]
     fn streaming_usage_handles_chunk_boundaries_and_bounded_observation() {
         let mut usage = FoundryUsage::default();
