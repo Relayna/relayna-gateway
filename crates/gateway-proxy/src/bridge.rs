@@ -168,9 +168,64 @@ pub(super) fn prepare(req: &mut RequestHeader, principal: &str) -> PingoraResult
     Ok(())
 }
 
+pub(super) fn record(ctx: &mut PingoraContext) {
+    use gateway_core::traffic::bridge::{BridgeDiagnostics, BridgeTransport};
+    if ctx.access.relayna_bridge.is_none() {
+        return;
+    }
+    let transport = match &ctx.task_operation {
+        _ if ctx.socket_requested => BridgeTransport::Websocket,
+        Some(TaskOperation::Events) => BridgeTransport::Sse,
+        Some(TaskOperation::Mcp(_)) => BridgeTransport::McpTasks,
+        _ => BridgeTransport::Http,
+    };
+    let timing = ctx
+        .traffic
+        .upstream_timings
+        .last()
+        .and_then(|t| t.response_headers_ms);
+    let mut row = BridgeDiagnostics::new(transport, ctx.traffic.attempts, timing);
+    if ctx.traffic.client_status == Some(200)
+        && ctx.traffic.diagnostics.upstream_status == Some(200)
+        && ctx.traffic.diagnostics.failure_code.is_none()
+        && ctx.response_body_prefix.len() == ctx.response_bytes_seen
+    {
+        if let Some((resource @ ("/status" | "/history"), id)) = ctx
+            .endpoint_path
+            .as_deref()
+            .and_then(|p| p.rsplit_once('/'))
+        {
+            row.observe(id, resource == "/history", &ctx.response_body_prefix);
+        }
+    }
+    ctx.traffic.diagnostics.bridge = Some(row);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bridge_evidence_requires_a_complete_successful_document() {
+        let mut ctx = new_pingora_context_for_tests();
+        record(&mut ctx);
+        assert!(ctx.traffic.diagnostics.bridge.is_none());
+        ctx.access.relayna_bridge = Some(Default::default());
+        ctx.traffic.attempts = 3;
+        ctx.endpoint_path = Some("/status/t".into());
+        ctx.traffic.client_status = Some(200);
+        ctx.traffic.diagnostics.upstream_status = Some(200);
+        ctx.response_body_prefix =
+            br#"{"event":{"task_id":"t","meta":{"bridge":{"phase":"polling"}}}}"#.to_vec();
+        ctx.response_bytes_seen = ctx.response_body_prefix.len() + 1;
+        record(&mut ctx);
+        let row = ctx.traffic.diagnostics.bridge.as_ref().unwrap();
+        assert_eq!(row.gateway_retries, Some(2));
+        assert_eq!(row.poll_events, None);
+        ctx.response_bytes_seen -= 1;
+        record(&mut ctx);
+        assert_eq!(ctx.traffic.diagnostics.bridge.unwrap().poll_events, Some(1));
+    }
+
     #[test]
     fn bridge_rejects_ambiguous_headers_and_out_of_contract_queries() {
         let mut ctx = new_pingora_context_for_tests();

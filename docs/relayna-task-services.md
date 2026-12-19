@@ -229,6 +229,37 @@ drain sockets, then replace access without `relayna_bridge` while disabled
 before rolling binaries back. Keep old state isolated. An enabled Bridge
 rejects an access replacement that drops its ownership setting.
 
+### Inspect Bridge activity
+
+Use the existing Traffic history permission to read completed requests.
+For example, from the control network, inspect the last page for reports.
+
+```bash
+curl -fsS -H "Authorization: Bearer $ADMIN" \
+  "$CONTROL/admin-ui/admin/traffic/history?service=reports&limit=50" |
+  jq '.[] | .diagnostics.bridge | select(. != null)'
+```
+
+| Field | Evidence |
+| --- | --- |
+| `transport` | HTTP, SSE, WebSocket or MCP Tasks request |
+| `upstream_headers_ms` | Time to response headers on the last Gateway attempt, including connection setup |
+| `gateway_retries` | Attempts after the first. Local responses have no upstream attempt |
+| `worker_retry_attempt` | SDK failure metadata `spooltail_retry.attempt`, when present |
+| `poll_events` | Number of explicit polling phase events observed in this response |
+| `stream_sequence` | Highest reported streaming sequence observed in this response |
+| `approval` | Latest waiting, applied, rejected or denied indication. Applied means the worker accepted a decision. A refusal can then yield denied |
+
+A null field means the evidence was unavailable. Zero requires an actual
+measurement. Gateway reads only complete successful status and history
+documents within its existing 64 KiB response prefix and checks task IDs.
+For live streams use Traffic duration, outcome and socket counters. Frame
+payloads, task IDs, job handles, inputs, deltas and question text stay out
+of Bridge diagnostics. The SDK does not expose the worker's remote call
+latency or a universal retry counter. Use worker telemetry for those.
+Never add observations from overlapping history pages or reconnects.
+These diagnostics produce no usage events or charges of their own.
+
 ## Register the SDK service
 
 Register the private HTTP origin. Keep broker addresses and credentials

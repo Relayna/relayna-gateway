@@ -18,6 +18,8 @@ const JOURNAL_CAPACITY: usize = 512;
 const TIMELINE_CAPACITY: usize = 32;
 const ACTIVE_RECORD_LIMIT: usize = 2048;
 const ACTIVE_BYTE_LIMIT: usize = 2 * 1024 * 1024;
+pub mod bridge;
+
 const SOCKET_SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
 // Reserve space for cumulative counters and activity timestamps so frame hooks
 // can coalesce fixed-size metadata without per-frame serialization.
@@ -25,6 +27,8 @@ const SOCKET_PROGRESS_RESERVE: usize = 512;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RequestDiagnostics {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge: Option<bridge::BridgeDiagnostics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authentication_profile: Option<AuthenticationProfileDiagnostics>,
     #[serde(default)]

@@ -389,3 +389,56 @@ for _ in range(50):
     time.sleep(0.1)
 assert state["result"]["content"][0]["text"] == "Report for 2026-11"
 print(backend, "MCP Tasks PASS", flush=True)
+
+
+declined = submit("effect")
+question = poll(declined, "waiting_for_approval")["meta"]["interaction"]["question"]
+required(
+    client.post(
+        "/v1/tasks/" + declined + "/interactions",
+        json=dict(
+            interaction_id=uuid.uuid4().hex,
+            question_id=question["id"],
+            expected_revision=0,
+            action="approve",
+            input={"approved": False},
+        ),
+    ),
+    202,
+)
+assert poll(declined, "failed")["meta"]["bridge"]["code"] == "approval_denied"
+
+
+def diagnostics(kind):
+    rows = required(
+        ctl.get("traffic/history", params={"service": names[kind], "limit": 200})
+    )
+    evidence = [
+        r["diagnostics"]["bridge"] for r in rows if "bridge" in r["diagnostics"]
+    ]
+    assert evidence
+    assert any(
+        e["upstream_headers_ms"] is not None and e["gateway_retries"] == 0
+        for e in evidence
+    )
+    assert all(
+        r["diagnostics"].get("entra") is None
+        or not r["diagnostics"]["entra"].get("object_id")
+        for r in rows
+    )
+    for hidden in (principals[kind], secret, "2026-11", "forged"):
+        assert hidden not in json.dumps(evidence)
+    return evidence
+
+
+assert {e["transport"] for e in diagnostics("http")} == {
+    "websocket",
+    "http",
+    "sse",
+    "mcp_tasks",
+}
+assert any(e["poll_events"] for e in diagnostics("job"))
+assert any(e["stream_sequence"] == 2 for e in diagnostics("sse"))
+assert any(e["approval"] == "applied" for e in diagnostics("effect"))
+assert any(e["approval"] == "denied" for e in diagnostics("effect"))
+print(backend, "Bridge Traffic evidence PASS", flush=True)
