@@ -1,5 +1,18 @@
 # Current Feature Highlights
 
+## Relayna Bridge (1.12.0)
+
+[Register a Bridge](relayna-task-services.md#register-a-relayna-bridge) to
+restrict portable tasks to their submitting user. Start with HTTP and SSE.
+Enable WebSocket updates for clients that resume from an event ID, or
+MCP Tasks for agents that need to start, read and cancel work. Each optional
+transport needs its own SDK mount.
+
+In **Discover → Services**, [check the saved profile](relayna-task-services.md#configure-bridge-in-the-admin-ui)
+before enabling a transport. In [Traffic](relayna-task-services.md#inspect-bridge-activity),
+look for upstream header latency and the last reported approval outcome.
+A missing observation appears as `null`.
+
 ## Microsoft Decision uploads (1.11.1)
 
 Send [Decision requests with images](azure-foundry.md#send-an-image-to-microsoft-decision-11)
