@@ -1350,12 +1350,16 @@ where
                 .await
             {
                 Ok(identity) => {
-                    ctx.traffic
-                        .diagnostics
-                        .entra
-                        .as_mut()
-                        .unwrap()
-                        .verified(&identity);
+                    if ctx.access.relayna_bridge.is_some() {
+                        ctx.traffic.diagnostics.entra = None;
+                    } else {
+                        ctx.traffic
+                            .diagnostics
+                            .entra
+                            .as_mut()
+                            .unwrap()
+                            .verified(&identity);
+                    }
                     ctx.entra_identity = Some(identity);
                     if let Some(profile) = &mut ctx.traffic.diagnostics.authentication_profile {
                         profile.outcome = "verified".into();
@@ -6402,6 +6406,7 @@ fn finish_traffic(
         }
     }
     finish_attempt_timing(ctx);
+    bridge::record(ctx);
     if let Some(socket) = &mut ctx.traffic.diagnostics.websocket {
         let now = Timestamp::now();
         socket.observed_at = Some(now);
