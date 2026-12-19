@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult, Route};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use http::Method;
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +43,7 @@ pub struct OpenAiRouteSetting {
     pub timeout_ms: i64,
     pub max_request_body_bytes: i64,
     pub max_response_body_bytes: i64,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,7 +114,7 @@ pub struct LiteLlmPassthroughSettings {
     pub timeout_ms: i64,
     pub max_request_body_bytes: i64,
     pub max_response_body_bytes: i64,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 #[async_trait]
@@ -430,7 +430,7 @@ impl Default for LiteLlmRouteLimits {
 }
 
 impl LiteLlmPassthroughSettings {
-    pub fn default_with_updated_at(updated_at: DateTime<Utc>) -> Self {
+    pub fn default_with_updated_at(updated_at: Timestamp) -> Self {
         Self {
             authentication_mode: LiteLlmAuthenticationMode::Gateway,
             blocked_paths: Vec::new(),
@@ -744,7 +744,7 @@ fn is_litellm_admin_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use gateway_time::Timestamp;
 
     #[test]
     fn rerank_is_a_canonical_litellm_route_setting() {
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn operator_only_sensitive_paths_are_routeable_but_classified() {
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         settings.enabled = true;
         settings.allowed_paths = vec!["/v1/*".to_owned(), "/ui".to_owned(), "/key/*".to_owned()];
         settings.ui_exposure = LiteLlmSensitiveRouteExposure::OperatorOnly;
@@ -778,7 +778,7 @@ mod tests {
 
     #[test]
     fn disabled_sensitive_paths_stay_blocked_even_when_allowlisted() {
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         settings.enabled = true;
         settings.allowed_paths = vec!["/v1/*".to_owned(), "/ui".to_owned(), "/key/*".to_owned()];
 
@@ -788,7 +788,7 @@ mod tests {
 
     #[test]
     fn trusted_ingress_ui_exposure_only_bypasses_ui_browser_paths() {
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         settings.enabled = true;
         settings.allowed_paths = vec![
             "/ui".to_owned(),
@@ -830,7 +830,7 @@ mod tests {
 
     #[test]
     fn trusted_ingress_passthrough_can_include_explicit_admin_paths() {
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         settings.enabled = true;
         settings.allowed_paths = vec![
             "/ui".to_owned(),
@@ -1047,7 +1047,7 @@ mod tests {
         let invalid_methods = patch(None, Some(vec!["NOT A METHOD".to_owned()]));
         assert!(invalid_methods.validate().is_err());
 
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         assert!(!settings.allows(&Method::GET, "/v1/models"));
         settings.enabled = true;
         assert!(!settings.allows(&Method::DELETE, "/v1/models"));
@@ -1056,7 +1056,7 @@ mod tests {
     }
     #[test]
     fn passthrough_denies_win_and_reject_ambiguous_paths() {
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         settings.enabled = true;
         settings.allowed_paths = vec!["/*".into()];
         settings.ui_exposure = LiteLlmSensitiveRouteExposure::TrustedIngress;
@@ -1124,7 +1124,7 @@ mod tests {
         let patch: LiteLlmPassthroughSettingsPatchRequest = serde_json::from_str("{}").unwrap();
         assert_eq!(patch.authentication_mode, None);
         assert_eq!(patch.blocked_paths, None);
-        let settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         assert_eq!(
             settings.authentication_mode,
             LiteLlmAuthenticationMode::Gateway

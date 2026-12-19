@@ -7,7 +7,7 @@ use argon2::{
     Argon2,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -44,7 +44,7 @@ pub struct StoredOperatorToken {
     pub roles: Vec<String>,
     pub scopes: Vec<String>,
     pub disabled: bool,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -54,10 +54,10 @@ pub struct OperatorTokenResponse {
     pub roles: Vec<String>,
     pub scopes: Vec<String>,
     pub disabled: bool,
-    pub revoked_at: Option<DateTime<Utc>>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub revoked_at: Option<Timestamp>,
+    pub last_used_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -96,7 +96,7 @@ pub struct AuditEvent {
     pub request_id: String,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -143,14 +143,14 @@ pub trait OperatorTokenStore: Send + Sync {
     async fn verify_operator_token(
         &self,
         raw_token: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<OperatorAuthorization>;
 
     async fn rotate_operator_token(
         &self,
         current_raw_token: &str,
         material: &OperatorTokenMaterial,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<OperatorTokenResponse>;
 }
 
@@ -176,7 +176,7 @@ where
     async fn verify_operator_token(
         &self,
         raw_token: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<OperatorAuthorization> {
         (**self).verify_operator_token(raw_token, now).await
     }
@@ -185,7 +185,7 @@ where
         &self,
         current_raw_token: &str,
         material: &OperatorTokenMaterial,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<OperatorTokenResponse> {
         (**self)
             .rotate_operator_token(current_raw_token, material, now)

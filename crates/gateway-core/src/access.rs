@@ -1,6 +1,6 @@
 use crate::{EntraIdentityContext, GatewayError, GatewayResult, ProjectResponse};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -168,9 +168,9 @@ pub struct PortalMember {
     pub display_name: Option<String>,
     pub status: MemberStatus,
     pub roles: Vec<String>,
-    pub last_sign_in_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub last_sign_in_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl PortalMember {
@@ -196,8 +196,8 @@ pub struct ServiceMembership {
     pub member_id: Uuid,
     pub service_name: String,
     pub role: ServiceMemberRole,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -211,8 +211,8 @@ pub struct ProjectMembership {
     pub member_id: Uuid,
     pub project_id: Uuid,
     pub role: ServiceMemberRole,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -231,8 +231,8 @@ pub struct ManagedIdentityBinding {
     pub service_name: String,
     pub required_role: String,
     pub enabled: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -273,8 +273,8 @@ pub struct ManagedIdentityProjectBinding {
     pub project_id: Uuid,
     pub required_role: String,
     pub enabled: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -320,7 +320,7 @@ pub struct OidcLoginTransaction {
     pub nonce: String,
     pub pkce_verifier: String,
     pub return_to: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,7 +328,7 @@ pub struct NewPortalSession {
     pub session_hash: String,
     pub member_id: Uuid,
     pub csrf_hash: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,8 +336,8 @@ pub struct StoredPortalSession {
     pub session_hash: String,
     pub member: PortalMember,
     pub csrf_hash: String,
-    pub expires_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
+    pub last_seen_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -365,8 +365,8 @@ pub struct OwnerProjectKey {
     pub name: Option<String>,
     pub key_prefix: String,
     pub disabled: bool,
-    pub revoked_at: Option<DateTime<Utc>>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
+    pub expires_at: Option<Timestamp>,
 }
 
 #[async_trait]
@@ -375,7 +375,7 @@ pub trait PortalAccessStore: Send + Sync {
         &self,
         identity: &EntraIdentityContext,
         bootstrap_policy: &PortalAdminBootstrapPolicy,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<PortalMember>;
 
     async fn list_members(&self) -> GatewayResult<Vec<PortalMember>>;
@@ -450,13 +450,13 @@ pub trait PortalAccessStore: Send + Sync {
         &self,
         state_hash: &str,
         binding_hash: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Option<OidcLoginTransaction>>;
     async fn create_portal_session(&self, session: NewPortalSession) -> GatewayResult<()>;
     async fn resolve_portal_session(
         &self,
         session_hash: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Option<StoredPortalSession>>;
     async fn delete_portal_session(&self, session_hash: &str) -> GatewayResult<bool>;
 
@@ -505,7 +505,7 @@ where
         &self,
         identity: &EntraIdentityContext,
         bootstrap_policy: &PortalAdminBootstrapPolicy,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<PortalMember> {
         (**self)
             .upsert_oidc_member(identity, bootstrap_policy, now)
@@ -620,7 +620,7 @@ where
         &self,
         state_hash: &str,
         binding_hash: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Option<OidcLoginTransaction>> {
         (**self)
             .consume_oidc_login_transaction(state_hash, binding_hash, now)
@@ -632,7 +632,7 @@ where
     async fn resolve_portal_session(
         &self,
         session_hash: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Option<StoredPortalSession>> {
         (**self).resolve_portal_session(session_hash, now).await
     }
@@ -718,7 +718,7 @@ mod tests {
 
     #[test]
     fn only_active_admin_members_are_administrators() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut member = PortalMember {
             id: Uuid::new_v4(),
             tenant_id: "tenant".into(),

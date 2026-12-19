@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -20,8 +20,8 @@ pub struct ProjectResponse {
     pub id: Uuid,
     pub name: String,
     pub service_names: Vec<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[async_trait]

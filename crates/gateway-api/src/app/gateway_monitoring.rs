@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(1);
 const IO_TIMEOUT: Duration = Duration::from_millis(750);
-const STALE_AFTER_MS: i64 = 5_000;
+const STALE_AFTER_MS: i128 = 5_000;
 const WINDOWS: [u64; 3] = [60, 300, 900];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -25,7 +25,7 @@ struct DependencySnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PublishedStats {
     instance_id: String,
-    sampled_at: chrono::DateTime<Utc>,
+    sampled_at: Timestamp,
     revision: u64,
     windows: Vec<RuntimeSnapshot>,
     traffic: TrafficSummarySnapshot,
@@ -59,7 +59,7 @@ static TRAFFIC_CACHE: OnceLock<tokio::sync::Mutex<Option<CachedFleet>>> = OnceLo
 fn local_stats(dependencies: DependencySnapshot, revision: u64) -> PublishedStats {
     PublishedStats {
         instance_id: traffic::monitor().instance_id.clone(),
-        sampled_at: Utc::now(),
+        sampled_at: Timestamp::now(),
         revision,
         windows: WINDOWS.into_iter().map(runtime_snapshot).collect(),
         traffic: traffic::monitor().summary_snapshot(),
@@ -147,8 +147,8 @@ fn selection(instance: Option<&str>) -> GatewayResult<Option<Uuid>> {
     }
 }
 
-fn stale(sampled_at: chrono::DateTime<Utc>, now: chrono::DateTime<Utc>) -> bool {
-    let age = (now - sampled_at).num_milliseconds();
+fn stale(sampled_at: Timestamp, now: Timestamp) -> bool {
+    let age = (now - sampled_at).whole_milliseconds();
     !(-STALE_AFTER_MS..=STALE_AFTER_MS).contains(&age)
 }
 
@@ -189,7 +189,7 @@ async fn read_fleet(
         IO_TIMEOUT,
         redis
             .monitoring()
-            .snapshots(include_traffic, instance_id, Utc::now()),
+            .snapshots(include_traffic, instance_id, Timestamp::now()),
     )
     .await;
     let fleet = match result {
@@ -238,8 +238,8 @@ async fn read_fleet(
                     unavailable: true,
                 });
             previous.instances.retain(|instance| {
-                (Utc::now() - instance.stats.sampled_at).num_milliseconds()
-                    <= gateway_store::monitoring::MONITORING_LEASE_MS
+                (Timestamp::now() - instance.stats.sampled_at).whole_milliseconds()
+                    <= i128::from(gateway_store::monitoring::MONITORING_LEASE_MS)
             });
             previous.partial = true;
             previous.unavailable = true;
@@ -314,16 +314,11 @@ pub(super) async fn status(
         Err(error) => return error_response(&headers, error),
     };
     let fleet = read_fleet(&state.redis, false, instance).await;
-    let now = Utc::now();
+    let now = Timestamp::now();
     private_json(status_response(fleet, window, instance, now))
 }
 
-fn status_response(
-    fleet: Fleet,
-    window: u64,
-    instance: Option<Uuid>,
-    now: chrono::DateTime<Utc>,
-) -> Value {
+fn status_response(fleet: Fleet, window: u64, instance: Option<Uuid>, now: Timestamp) -> Value {
     let instances = fleet
         .instances
         .iter()
@@ -400,14 +395,14 @@ pub(super) async fn cluster_traffic(
         Err(error) => return error_response(&headers, error),
     };
     let fleet = read_fleet(&state.redis, true, instance).await;
-    private_json(traffic_response(fleet, &query, instance, Utc::now()))
+    private_json(traffic_response(fleet, &query, instance, Timestamp::now()))
 }
 
 fn traffic_response(
     fleet: Fleet,
     query: &ClusterTrafficQuery,
     instance: Option<Uuid>,
-    now: chrono::DateTime<Utc>,
+    now: Timestamp,
 ) -> Value {
     let mut rows = Vec::new();
     let mut instances = Vec::new();
@@ -473,22 +468,22 @@ mod tests {
     fn instance_selection_and_freshness_reject_ambiguity() {
         assert!(selection(Some("all")).unwrap().is_none());
         assert!(selection(Some("not-a-process-id")).is_err());
-        let now = Utc::now();
+        let now = Timestamp::now();
         assert!(!stale(now, now));
-        assert!(stale(now - ChronoDuration::seconds(6), now));
-        assert!(stale(now + ChronoDuration::seconds(6), now));
+        assert!(stale(now - TimeDuration::seconds(6), now));
+        assert!(stale(now + TimeDuration::seconds(6), now));
     }
 
     #[test]
     fn cluster_filters_precede_limits_and_stale_pods_are_explicit() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let project = Uuid::new_v4();
         let mut stats = local_stats(DependencySnapshot::default(), 1);
-        stats.sampled_at = now - ChronoDuration::seconds(6);
+        stats.sampled_at = now - TimeDuration::seconds(6);
         stats.traffic.counts.http = 2;
         let matching = TrafficRequest {
             project_id: Some(project),
-            started_at: now - ChronoDuration::seconds(2),
+            started_at: now - TimeDuration::seconds(2),
             ..Default::default()
         };
         let unrelated = TrafficRequest {
@@ -530,7 +525,7 @@ mod tests {
 
     #[test]
     fn incompatible_histograms_never_become_a_zero_fleet_aggregate() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut stats = local_stats(DependencySnapshot::default(), 1);
         stats.windows[0].schema_version = 99;
         let fleet = Fleet {

@@ -7,6 +7,7 @@ use gateway_core::{
 };
 use gateway_proxy::{PingoraLiteLlmConfig, PingoraUpstreamConfig, RelaynaPingoraProxy};
 use gateway_store::{PostgresStore, RedisControlState, RedisReadiness};
+use gateway_time::Timestamp;
 use pingora_core::server::Server;
 use std::{sync::Arc, thread};
 use tokio::net::TcpListener;
@@ -225,7 +226,7 @@ async fn rehydrate_budget_counters(
     store: &PostgresStore,
     redis: &RedisControlState,
 ) -> anyhow::Result<usize> {
-    let now = chrono::Utc::now();
+    let now = Timestamp::now();
     let seeds = store
         .budget_counter_seeds(now)
         .await

@@ -37,7 +37,7 @@ impl<S, R> RelaynaPingoraProxy<S, R> {
     pub(super) async fn verify_endpoint_identity(
         &self,
         req: &RequestHeader,
-        now: chrono::DateTime<Utc>,
+        now: Timestamp,
         auth: &GatewayAuthRuntimeSnapshot,
         request_id: &str,
         policy: &EndpointEntraPolicy,
@@ -70,7 +70,7 @@ impl<S, R> RelaynaPingoraProxy<S, R> {
                 .as_ref()
                 .filter(|config| config.tenant_id == identity.tenant_id)
                 .ok_or(GatewayError::InvalidEntraIssuer)?;
-            policy.authorize(&identity, now.timestamp(), Some(&entra.audience))?;
+            policy.authorize(&identity, now.unix_timestamp(), Some(&entra.audience))?;
             return Ok(identity);
         }
         let authorization =
@@ -122,7 +122,7 @@ where
                 ..Default::default()
             },
         )?;
-        evaluate_policy_limits(&policy, Utc::now(), None, None, None, None, None)?;
+        evaluate_policy_limits(&policy, Timestamp::now(), None, None, None, None, None)?;
         Ok(policy)
     }
 
@@ -131,7 +131,7 @@ where
         key: &AuthenticatedKey,
         policy: &KeyPolicy,
     ) -> GatewayResult<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut decision = self
             .control_state
             .check_budget(
@@ -165,7 +165,7 @@ where
     async fn accessa_rate(&self, key: &AuthenticatedKey, policy: &KeyPolicy) -> GatewayResult<()> {
         match self
             .control_state
-            .check_request_rate_limit(key.key_id, policy.rpm_limit, Utc::now())
+            .check_request_rate_limit(key.key_id, policy.rpm_limit, Timestamp::now())
             .await?
         {
             RateLimitDecision::Allowed { .. } => Ok(()),
@@ -216,7 +216,7 @@ where
             ctx.is_streaming = true;
         }
         if binding.app.is_some() {
-            let now = Utc::now().timestamp();
+            let now = Timestamp::now().unix_timestamp();
             let expires_at = identity
                 .expires_at
                 .ok_or(GatewayError::ExpiredEntraToken)?
@@ -247,7 +247,7 @@ where
             ctx.admission_token = Some(token);
             ctx.socket_expires_at = expires_at;
             if let Some(socket) = &mut ctx.traffic.diagnostics.websocket {
-                socket.session_expires_at = chrono::DateTime::from_timestamp(expires_at, 0);
+                socket.session_expires_at = Timestamp::from_unix_timestamp(expires_at);
             }
         }
         Ok(())
@@ -284,8 +284,8 @@ where
         if let Some(profile) = &mut ctx.traffic.diagnostics.authentication_profile {
             profile.outcome = "credential_pending".into();
         }
-        let now = Utc::now();
-        if snapshot.expires_at <= now.timestamp() {
+        let now = Timestamp::now();
+        if snapshot.expires_at <= now.unix_timestamp() {
             return Err(GatewayError::ExpiredEntraToken);
         }
         let stored = self
@@ -352,7 +352,7 @@ where
         };
         entra.authorize(
             &snapshot.identity,
-            now.timestamp(),
+            now.unix_timestamp(),
             auth.as_ref()
                 .and_then(|auth| auth.config.entra_auth.as_ref())
                 .map(|config| config.audience.as_str()),
@@ -365,7 +365,7 @@ where
             .await?;
         self.accessa_budget(&key, &policy).await?;
         let admission_key = format!("{session_key}:turn:{turn}");
-        let ttl = (snapshot.expires_at - now.timestamp()) as u64;
+        let ttl = (snapshot.expires_at - now.unix_timestamp()) as u64;
         // One rate charge for repeated admission of a turn. Router owns durable run deduplication.
         if self
             .control_state
@@ -498,7 +498,7 @@ mod tests {
             &self,
             _: Uuid,
             _: Option<i32>,
-            _: chrono::DateTime<Utc>,
+            _: Timestamp,
         ) -> GatewayResult<RateLimitDecision> {
             *self.rate_calls.lock().unwrap() += 1;
             Ok(if *self.rate_denied.lock().unwrap() {
@@ -515,7 +515,7 @@ mod tests {
             _: Uuid,
             _: Option<i32>,
             _: i64,
-            _: chrono::DateTime<Utc>,
+            _: Timestamp,
         ) -> GatewayResult<RateLimitDecision> {
             unreachable!()
         }
@@ -527,7 +527,7 @@ mod tests {
             _: Uuid,
             _: Option<f64>,
             _: Option<f64>,
-            _: chrono::DateTime<Utc>,
+            _: Timestamp,
         ) -> GatewayResult<BudgetDecision> {
             let state = gateway_core::BudgetState {
                 daily_spend_usd: 0.0,
@@ -539,12 +539,7 @@ mod tests {
                 BudgetDecision::Allowed(state)
             })
         }
-        async fn add_budget_spend(
-            &self,
-            _: Uuid,
-            _: f64,
-            _: chrono::DateTime<Utc>,
-        ) -> GatewayResult<()> {
+        async fn add_budget_spend(&self, _: Uuid, _: f64, _: Timestamp) -> GatewayResult<()> {
             panic!("admission must never charge")
         }
         async fn admit_budget(
@@ -554,7 +549,7 @@ mod tests {
             _estimated_cost_usd: f64,
             daily_budget_usd: Option<f64>,
             monthly_budget_usd: Option<f64>,
-            now: chrono::DateTime<Utc>,
+            now: Timestamp,
         ) -> GatewayResult<BudgetDecision> {
             self.check_budget(key_id, daily_budget_usd, monthly_budget_usd, now)
                 .await
@@ -565,7 +560,7 @@ mod tests {
             _: Uuid,
             _: &str,
             _: f64,
-            _: chrono::DateTime<Utc>,
+            _: Timestamp,
         ) -> GatewayResult<()> {
             panic!("admission must never reserve")
         }
@@ -574,7 +569,7 @@ mod tests {
             _: Uuid,
             _: &str,
             _: f64,
-            _: chrono::DateTime<Utc>,
+            _: Timestamp,
         ) -> GatewayResult<()> {
             panic!("admission must never reconcile")
         }
@@ -583,7 +578,7 @@ mod tests {
         }
     }
     fn identity() -> EntraIdentityContext {
-        serde_json::from_value(serde_json::json!({"tenant_id":"tenant","object_id":"user","scopes":["run"],"roles":[],"groups":[],"token_version":"2.0","source":"jwt","audiences":["accessa"],"expires_at":Utc::now().timestamp()+3600})).unwrap()
+        serde_json::from_value(serde_json::json!({"tenant_id":"tenant","object_id":"user","scopes":["run"],"roles":[],"groups":[],"token_version":"2.0","source":"jwt","audiences":["accessa"],"expires_at":Timestamp::now().unix_timestamp()+3600})).unwrap()
     }
 
     #[test]
@@ -648,8 +643,8 @@ mod tests {
             sync_status: gateway_core::ServiceSyncStatus::Local,
             last_synced_at: None,
             disabled_at: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         };
         let key = AuthenticatedKey {
             key_id: Uuid::new_v4(),
@@ -715,11 +710,11 @@ mod tests {
                 GatewayError::DisabledVirtualKey,
             ),
             (
-                |s| s.key.lock().unwrap().as_mut().unwrap().revoked_at = Some(Utc::now()),
+                |s| s.key.lock().unwrap().as_mut().unwrap().revoked_at = Some(Timestamp::now()),
                 GatewayError::RevokedVirtualKey,
             ),
             (
-                |s| s.key.lock().unwrap().as_mut().unwrap().expires_at = Some(Utc::now()),
+                |s| s.key.lock().unwrap().as_mut().unwrap().expires_at = Some(Timestamp::now()),
                 GatewayError::ExpiredVirtualKey,
             ),
             (
@@ -741,7 +736,7 @@ mod tests {
             (
                 |s| {
                     s.policy.lock().unwrap().allowed_hours_utc =
-                        vec![(chrono::Timelike::hour(&Utc::now()) as i32 + 1) % 24]
+                        vec![(Timestamp::now().utc().hour() as i32 + 1) % 24]
                 },
                 GatewayError::PolicyDenied,
             ),
@@ -1000,12 +995,12 @@ mod endpoint_tests {
             allowed_groups: vec![],
             allow_apigee: true,
         };
-        let identity:EntraIdentityContext=serde_json::from_value(serde_json::json!({"tenant_id":"tenant","object_id":"employee","audiences":["internal"],"expires_at":Utc::now().timestamp()+60,"scopes":["internal.invoke"],"roles":[],"groups":[],"source":"jwt","token_version":"2.0"})).unwrap();
+        let identity:EntraIdentityContext=serde_json::from_value(serde_json::json!({"tenant_id":"tenant","object_id":"employee","audiences":["internal"],"expires_at":Timestamp::now().unix_timestamp()+60,"scopes":["internal.invoke"],"roles":[],"groups":[],"source":"jwt","token_version":"2.0"})).unwrap();
         let mut req = RequestHeader::build("GET", b"/internal-service", None).unwrap();
         let snapshot = auth.snapshot().unwrap();
         assert_eq!(
             proxy
-                .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+                .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
                 .await
                 .unwrap_err(),
             GatewayError::MissingEntraAuthorization
@@ -1013,7 +1008,7 @@ mod endpoint_tests {
         req.insert_header("authorization", "Basic invalid").unwrap();
         assert_eq!(
             proxy
-                .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+                .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
                 .await
                 .unwrap_err(),
             GatewayError::MalformedEntraAuthorization
@@ -1021,7 +1016,7 @@ mod endpoint_tests {
         req.insert_header("authorization", "Bearer malformed")
             .unwrap();
         assert!(proxy
-            .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+            .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
             .await
             .is_err());
         for (field, value, error) in [
@@ -1056,7 +1051,7 @@ mod endpoint_tests {
                 .unwrap();
             assert_eq!(
                 proxy
-                    .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+                    .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
                     .await
                     .unwrap_err(),
                 error
@@ -1068,13 +1063,13 @@ mod endpoint_tests {
         req.insert_header("x-apigee-entra-signature", signature)
             .unwrap();
         assert!(proxy
-            .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+            .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
             .await
             .is_ok());
         policy.allow_apigee = false;
         assert_eq!(
             proxy
-                .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+                .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
                 .await
                 .unwrap_err(),
             GatewayError::UntrustedApigeeIdentity
@@ -1084,7 +1079,7 @@ mod endpoint_tests {
             .unwrap();
         assert_eq!(
             proxy
-                .verify_endpoint_identity(&req, Utc::now(), &snapshot, "request", &policy)
+                .verify_endpoint_identity(&req, Timestamp::now(), &snapshot, "request", &policy)
                 .await
                 .unwrap_err(),
             GatewayError::UntrustedApigeeIdentity
@@ -1094,14 +1089,14 @@ mod endpoint_tests {
             .snapshot()
             .unwrap();
         assert!(proxy
-            .verify_endpoint_identity(&req, Utc::now(), &missing, "request", &policy)
+            .verify_endpoint_identity(&req, Timestamp::now(), &missing, "request", &policy)
             .await
             .is_err());
         req.remove_header("x-apigee-entra-identity");
         req.remove_header("x-apigee-entra-signature");
         assert_eq!(
             proxy
-                .verify_endpoint_identity(&req, Utc::now(), &missing, "request", &policy)
+                .verify_endpoint_identity(&req, Timestamp::now(), &missing, "request", &policy)
                 .await
                 .unwrap_err(),
             GatewayError::InvalidConfiguration

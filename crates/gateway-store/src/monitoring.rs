@@ -1,6 +1,6 @@
 //! Expiring, bounded observation snapshots. These keys never participate in admission.
-use chrono::{DateTime, Utc};
 use gateway_core::{GatewayError, GatewayResult};
+use gateway_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -41,7 +41,7 @@ impl RedisMonitoringStore {
         instance_id: Uuid,
         stats: &Value,
         traffic: &Value,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         let stats = bounded_json(stats, MAX_MONITORING_STATS_BYTES)?;
         let traffic = bounded_json(traffic, MAX_MONITORING_TRAFFIC_BYTES)?;
@@ -67,7 +67,7 @@ impl RedisMonitoringStore {
         .key(format!("{}{instance_id}:stats", self.prefix))
         .key(format!("{}{instance_id}:traffic", self.prefix))
         .arg(instance_id.to_string())
-        .arg(now.timestamp_millis())
+        .arg(now.unix_millis())
         .arg(MONITORING_LEASE_MS)
         .arg(MAX_MONITORING_INSTANCES)
         .arg(stats)
@@ -84,7 +84,7 @@ impl RedisMonitoringStore {
         &self,
         include_traffic: bool,
         instance_id: Option<Uuid>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<MonitoringRecords> {
         let mut connection = self
             .client
@@ -115,7 +115,7 @@ impl RedisMonitoringStore {
             "#,
         )
         .key(format!("{}instances", self.prefix))
-        .arg(now.timestamp_millis())
+        .arg(now.unix_millis())
         .arg(MONITORING_LEASE_MS)
         .arg(MAX_MONITORING_INSTANCES)
         .arg(&self.prefix)
@@ -180,7 +180,7 @@ mod tests {
         let first = Uuid::new_v4();
         let second = Uuid::new_v4();
         let third = Uuid::new_v4();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let traffic = json!({"rows": [], "padding": "x".repeat(3 * 1024 * 1024)});
         for instance in [first, second, third] {
             store
@@ -215,7 +215,7 @@ mod tests {
             .snapshots(
                 false,
                 None,
-                now + chrono::Duration::milliseconds(MONITORING_LEASE_MS + 1),
+                now + time::Duration::milliseconds(MONITORING_LEASE_MS + 1),
             )
             .await
             .unwrap();
