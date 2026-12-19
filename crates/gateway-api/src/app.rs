@@ -707,6 +707,10 @@ fn router_with_state_and_admission(
             get(service_sync_status),
         )
         .route(
+            "/admin-ui/admin/services/{service_name}/bridge/preview",
+            post(task_detail::bridge_preview),
+        )
+        .route(
             "/admin-ui/admin/services/{service_name}/openapi/preview",
             post(preview_service_openapi),
         )

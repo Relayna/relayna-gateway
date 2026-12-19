@@ -21,7 +21,7 @@ export function catalogServiceTransport(service) {
   if (accessa) {
     return accessaRunPath(service) ? "accessa-websocket" : "http";
   }
-  return service.access?.websocket ? "websocket" : "http";
+  return service.access?.websocket || service.access?.relayna_bridge?.websocket ? "websocket" : "http";
 }
 
 export function accessaRunPath(service) {
