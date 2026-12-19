@@ -1,5 +1,7 @@
 #[path = "accessa_runtime.rs"]
 mod accessa_runtime;
+#[path = "bridge.rs"]
+mod bridge;
 #[path = "decision.rs"]
 mod decision;
 #[path = "managed_responses.rs"]
@@ -626,7 +628,8 @@ pub struct PingoraContext {
     task_usage_service: Option<String>,
     task_operation: Option<TaskOperation>,
     global_task: Option<GlobalTaskRoute>,
-    global_submission_id: Option<String>,
+    validated_submission_id: Option<String>,
+    bridge_principal: Option<String>,
     traceparent: Option<String>,
     trace_id: Option<String>,
     public_origin: Option<String>,
@@ -738,7 +741,8 @@ where
             task_usage_service: None,
             task_operation: None,
             global_task: None,
-            global_submission_id: None,
+            validated_submission_id: None,
+            bridge_principal: None,
             traceparent: None,
             trace_id: None,
             public_origin: None,
@@ -952,6 +956,10 @@ where
                 registration.max_body_bytes,
             )?;
             configure_service_pricing_context(ctx, &registration, &req.method, req.uri.path());
+            if let Err(error) = bridge::configure(ctx, req) {
+                respond_error(session, error, ctx).await?;
+                return Ok(true);
+            }
             matched.estimated_cost_usd = registration.estimated_cost_usd;
             ctx.service_route_pattern = Some(registration.route_pattern);
             ctx.service_upstream = Some(upstream);
@@ -1555,6 +1563,15 @@ where
                 gateway_telemetry::phase_span("gateway.auth.verify", &ctx.request_id)
                     .in_scope(|| tracing::info!("virtual key authenticated"));
                 ctx.key = Some(key.clone());
+                if ctx.access.relayna_bridge.is_some() {
+                    if let Err(error) = bridge::authorize(
+                        ctx,
+                        matched.service_name.as_deref().expect("task registration"),
+                    ) {
+                        respond_error(session, error, ctx).await?;
+                        return Ok(true);
+                    }
+                }
                 traffic_step(ctx, "configuration");
                 match self.store.list_guardrail_definitions().await {
                     Ok(definitions) => ctx.guardrail_definitions = definitions,
@@ -1879,6 +1896,14 @@ where
         }
 
         let mut raw_body = rewriter.take_buffer();
+        match bridge::check_body(ctx, &raw_body) {
+            Ok(id) => ctx.validated_submission_id = id,
+            Err(error) => {
+                ctx.guardrail_error = Some(error.clone());
+                respond_error(session, error, ctx).await?;
+                return Err(PingoraError::new(ErrorType::InternalError));
+            }
+        }
         if let Some(TaskOperation::Interact { target, .. }) = &mut ctx.task_operation {
             match task_api::InteractionTarget::parse(
                 &raw_body,
@@ -1887,20 +1912,6 @@ where
                 Ok(parsed) => *target = Some(parsed),
                 Err(error) => {
                     drop(raw_body);
-                    ctx.guardrail_error = Some(error.clone());
-                    respond_error(session, error, ctx).await?;
-                    return Err(PingoraError::new(ErrorType::InternalError));
-                }
-            }
-        }
-        if let Some(task) = ctx
-            .global_task
-            .as_ref()
-            .filter(|_| matches!(ctx.task_operation, Some(TaskOperation::Submit)))
-        {
-            match task_api::submission_id(&raw_body, &task.service) {
-                Ok(id) => ctx.global_submission_id = Some(id),
-                Err(error) => {
                     ctx.guardrail_error = Some(error.clone());
                     respond_error(session, error, ctx).await?;
                     return Err(PingoraError::new(ErrorType::InternalError));
@@ -2265,8 +2276,11 @@ where
             respond_error(session, GatewayError::InvalidFoundryRequest, ctx).await?;
             return Ok(false);
         }
-        if ctx.global_task.is_some()
-            && matches!(ctx.task_operation, Some(TaskOperation::Submit))
+        if (ctx.global_task.is_some() || ctx.access.relayna_bridge.is_some())
+            && matches!(
+                ctx.task_operation,
+                Some(TaskOperation::Submit | TaskOperation::Mcp(_))
+            )
             && (body_empty
                 || !ctx
                     .request_content_type
@@ -2796,6 +2810,9 @@ where
             // configured header (which may itself be named api-key).
             upstream_request.remove_header("api-key");
         }
+        if let Some(principal) = &ctx.bridge_principal {
+            bridge::prepare(upstream_request, principal)?;
+        }
         prepare_upstream_authority_and_credentials(
             upstream_request,
             upstream,
@@ -3025,6 +3042,13 @@ where
         Self::CTX: Send + Sync,
     {
         let status_code = upstream_response.status.as_u16();
+        if let Some(principal) = &ctx.bridge_principal {
+            upstream_response.remove_header("x-relayna-task-prefix");
+            upstream_response.insert_header("cache-control", "private, no-store")?;
+            if ctx.endpoint_path.as_deref() == Some("/relayna/capabilities") && status_code == 200 {
+                upstream_response.insert_header("x-relayna-task-prefix", principal)?;
+            }
+        }
         if status_code == 101
             && (!ctx.socket
                 || upstream_response
@@ -4164,14 +4188,10 @@ where
     {
         let mut outgoing = None;
         let result: GatewayResult<()> = async {
-            if let (Some(task), Some(submitted_id), Some(_)) = (
-                &ctx.global_task,
-                &ctx.global_submission_id,
-                &ctx.pre_guardrail_plan,
-            ) {
-                if task_api::submission_id(&analyzed.bytes, &task.service)? != *submitted_id {
-                    return Err(GatewayError::InvalidTaskSubmission);
-                }
+            if ctx.pre_guardrail_plan.is_some()
+                && bridge::check_body(ctx, &analyzed.bytes)? != ctx.validated_submission_id
+            {
+                return Err(GatewayError::InvalidTaskSubmission);
             }
             if ctx
                 .foundry
@@ -4244,7 +4264,7 @@ where
                     return Err(GatewayError::InvalidTaskInteraction);
                 }
             }
-            if ctx.provider_managed_service {
+            if ctx.provider_managed_service || ctx.access.relayna_bridge.is_some() {
                 require_service_grant(&policy, &matched)?;
             }
             check_complete_request_policy(&policy, &matched, &analyzed, &features)?;
@@ -4705,6 +4725,10 @@ fn apply_registered_service_identity(
     matched: &RouteMatch,
     ctx: &PingoraContext,
 ) {
+    // The SDK's stateless tools/call envelope has no OpenAI tools array.
+    if matches!(&ctx.task_operation, Some(TaskOperation::Mcp(method)) if method == "tools/call") {
+        features.tools = true;
+    }
     if ctx.provider_managed_service
         || ctx.access.is_task_service()
         || features.service_name.is_none()
@@ -4716,6 +4740,7 @@ fn apply_registered_service_identity(
 #[derive(Debug)]
 enum TaskOperation {
     Submit,
+    Mcp(String),
     Cancel(String),
     Interact {
         task_id: String,
@@ -4844,7 +4869,7 @@ fn accepted_task_id(ctx: &PingoraContext, status_code: u16) -> Option<String> {
     let accepted: TaskAcceptance = serde_json::from_slice(&ctx.response_body_prefix).ok()?;
     if matches!(operation, TaskOperation::Cancel(task_id) if *task_id != accepted.task_id)
         || ctx
-            .global_submission_id
+            .validated_submission_id
             .as_ref()
             .is_some_and(|id| *id != accepted.task_id)
     {
@@ -5984,7 +6009,8 @@ fn new_pingora_context_for_tests() -> PingoraContext {
         task_usage_service: None,
         task_operation: None,
         global_task: None,
-        global_submission_id: None,
+        validated_submission_id: None,
+        bridge_principal: None,
         traceparent: None,
         trace_id: None,
         public_origin: None,

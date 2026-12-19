@@ -4622,6 +4622,13 @@ impl AdminServiceStore for PostgresStore {
         if let Some(mut access) = patch.access {
             // Preserve opt-ins omitted by older clients editing identity. Disabling
             // task mode also clears its conversation contract.
+            // An old client must not silently remove task ownership on a live origin.
+            if registration.enabled
+                && registration.access.relayna_bridge.is_some()
+                && access.relayna_bridge.is_none()
+            {
+                return Err(GatewayError::InvalidServicePayload);
+            }
             access.relayna_tasks = access.relayna_tasks.or(registration.access.relayna_tasks);
             if access.is_task_service() {
                 access.relayna_conversation = access

@@ -17,11 +17,44 @@ pub struct EndpointAccess {
     /// Expose the Relayna SDK task HTTP contract under a service wildcard.
     #[serde(skip_serializing_if = "task_service_disabled")]
     pub relayna_tasks: Option<bool>,
+    /// Bridge transports are independent of the generic socket wildcard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relayna_bridge: Option<BridgeSettings>,
     /// Enforce conversation v1 commands only for explicitly opted-in task services.
     #[serde(skip_serializing_if = "task_service_disabled")]
     pub relayna_conversation: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_token_forwarding: Option<UserTokenForwarding>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BridgeSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub websocket: Option<WebSocketSettings>,
+    pub mcp_tasks: bool,
+}
+
+impl BridgeSettings {
+    /// Bind the task namespace to a delegated user on this registration.
+    /// The prefix is public and confers no authority by itself.
+    pub fn principal(service: &str, identity: &EntraIdentityContext) -> GatewayResult<String> {
+        use sha2::{Digest, Sha256};
+        let user = identity
+            .object_id
+            .as_deref()
+            .filter(|id| valid_claim(id))
+            .ok_or(GatewayError::PolicyDenied)?;
+        if identity.scopes.is_empty() || !valid_claim(&identity.tenant_id) {
+            return Err(GatewayError::PolicyDenied);
+        }
+        let mut hash = Sha256::new();
+        for part in [service, &identity.tenant_id, user] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+        Ok(format!("{service}~{:x}", hash.finalize()))
+    }
 }
 
 fn task_service_disabled(enabled: &Option<bool>) -> bool {
@@ -205,6 +238,20 @@ impl EndpointAccess {
     }
 
     pub fn validate(&self, route_pattern: &str) -> GatewayResult<()> {
+        if let Some(bridge) = &self.relayna_bridge {
+            if !self.is_task_service()
+                || self.is_conversation_service()
+                || self
+                    .entra
+                    .as_ref()
+                    .is_none_or(|policy| policy.required_scopes.is_empty())
+            {
+                return Err(GatewayError::InvalidServicePayload);
+            }
+            if let Some(socket) = &bridge.websocket {
+                socket.validate()?;
+            }
+        }
         if self.is_conversation_service() && !self.is_task_service() {
             return Err(GatewayError::InvalidServicePayload);
         }
@@ -682,6 +729,41 @@ impl RouteIdentitySetting {
 #[cfg(test)]
 mod identity_tests {
     use super::*;
+    #[test]
+    fn bridge_is_scoped_and_never_enables_wildcard_sockets() {
+        let valid = serde_json::json!({"relayna_tasks":true,"entra":{"required_scopes":["invoke"]},
+            "relayna_bridge":{"websocket":{},"mcp_tasks":true}});
+        let parse = |value| serde_json::from_value::<EndpointAccess>(value).unwrap();
+        parse(valid.clone()).validate("/services/report/*").unwrap();
+        for (field, value) in [
+            ("websocket", serde_json::json!({})),
+            ("entra", serde_json::json!({})),
+            ("relayna_tasks", false.into()),
+            ("relayna_conversation", true.into()),
+            (
+                "relayna_bridge",
+                serde_json::json!({"websocket":{"max_connections":0}}),
+            ),
+        ] {
+            let mut invalid = valid.clone();
+            invalid[field] = value;
+            assert!(parse(invalid).validate("/services/report/*").is_err());
+        }
+        let mut identity: EntraIdentityContext = serde_json::from_value(serde_json::json!({
+            "object_id":"one","tenant_id":"a","scopes":["invoke"],"roles":[],"groups":[],
+            "token_version":"2.0","source":"jwt"
+        }))
+        .unwrap();
+        let owner = |identity: &EntraIdentityContext| BridgeSettings::principal("report", identity);
+        let first = owner(&identity).unwrap();
+        identity.tenant_id = "b".into();
+        assert_ne!(first, owner(&identity).unwrap());
+        identity.scopes.clear();
+        assert!(owner(&identity).is_err());
+        identity.object_id = None;
+        assert!(owner(&identity).is_err());
+    }
+
     #[test]
     fn conversation_validation_requires_explicit_task_registration() {
         let mut access = EndpointAccess::default();

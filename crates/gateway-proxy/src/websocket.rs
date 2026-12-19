@@ -136,7 +136,7 @@ where
                 )
                 .await?;
             let policy = effective.policy;
-            if ctx.provider_managed_service {
+            if ctx.provider_managed_service || ctx.access.is_task_service() {
                 super::require_service_grant(&policy, &route)?;
             }
             evaluate_policy(
