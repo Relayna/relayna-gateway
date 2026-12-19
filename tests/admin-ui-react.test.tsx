@@ -1807,3 +1807,96 @@ describe("Gateway customer usage sources", () => {
     expect(screen.getByRole("button", { name: "Load customer usage" })).toBeTruthy();
   });
 });
+
+import { BridgeEditor, mountBridgeEditor, taskAccess } from "../crates/gateway-api/admin-ui/src/react/bridge";
+
+describe("Relayna Bridge service editor", () => {
+  it("keeps legacy services opt-in and validates delegated task routing", () => {
+    const { container } = render(<form><BridgeEditor saved={{}} check={vi.fn()} /></form>);
+    const data = () => new FormData(container.querySelector("form")!);
+    const mode = screen.getByLabelText("Task routing");
+    expect(taskAccess(data())).toEqual({});
+    fireEvent.change(mode, { target: { value: "tasks" } });
+    expect(taskAccess(data())).toEqual({ relayna_tasks: true });
+    expect(screen.getByText(/Save and enable/)).toBeTruthy();
+    for (const field of ["accessa_enabled", "websocket_enabled"]) {
+      const invalid = data();
+      invalid.append(field, "on");
+      expect(() => taskAccess(invalid)).toThrow(/Turn off/);
+    }
+    fireEvent.change(mode, { target: { value: "bridge" } });
+    const draft = data();
+    expect(() => taskAccess(draft)).toThrow(/Require Entra/);
+    draft.set("endpoint_entra_mode", "required");
+    expect(() => taskAccess(draft)).toThrow(/delegated scope/);
+    draft.set("endpoint_scopes", " , invoke");
+    expect(() => taskAccess(draft)).toThrow(/GET and POST/);
+    draft.append("allowed_methods", "GET");
+    expect(() => taskAccess(draft)).toThrow(/GET and POST/);
+    draft.append("allowed_methods", "POST");
+    expect(taskAccess(draft)).toEqual({ relayna_tasks: true, relayna_bridge: { mcp_tasks: false } });
+    fireEvent.click(screen.getByLabelText("WebSocket task updates"));
+    expect((screen.getByLabelText("Idle timeout (ms)") as HTMLInputElement).value).toBe("60000");
+    fireEvent.click(screen.getByLabelText("Agent-facing MCP Tasks"));
+    expect(data().has("bridge_mcp")).toBe(true);
+  });
+
+  it("round trips limits, handles explicit removal and never enables mounts on discovery", async () => {
+    const socket = { idle_timeout_ms: 1100, max_connections: 65, max_connections_per_key: 3, max_frame_bytes: 512, max_session_duration_seconds: 120 };
+    const saved = { relayna_tasks: true, relayna_bridge: { websocket: socket, mcp_tasks: false } };
+    const check = vi.fn()
+      .mockRejectedValueOnce(new Error("PRIVATE"))
+      .mockResolvedValueOnce({ backend: "spooltail", mode: "standard", history: true, cancellation: true, mcp_eligible: true })
+      .mockResolvedValueOnce({ backend: "rabbitmq_redis", mode: "interactive", history: false, cancellation: false, mcp_eligible: false });
+    const { container } = render(<form><BridgeEditor saved={saved} check={check} /></form>);
+    function access() {
+      const data = new FormData(container.querySelector("form")!);
+      data.set("endpoint_entra_mode", "required");
+      data.set("endpoint_scopes", "invoke");
+      for (const method of ["GET", "POST"]) data.append("allowed_methods", method);
+      return taskAccess(data);
+    }
+    expect(access()).toEqual(saved);
+    const button = screen.getByText("Check saved capabilities");
+    fireEvent.click(button);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText(/Check service update permission/);
+    expect(container.textContent).not.toContain("PRIVATE");
+    fireEvent.click(button);
+    await screen.findByText(/Spooltail/);
+    expect(container.textContent).toContain("Profile eligible");
+    expect(access()).toEqual(saved);
+    fireEvent.click(button);
+    await screen.findByText(/RabbitMQ/);
+    expect(container.textContent).toContain("does not qualify");
+    fireEvent.change(screen.getByLabelText("Connections per key"), { target: { value: "4" } });
+    expect(access().relayna_bridge?.websocket?.max_connections_per_key).toBe(4);
+    fireEvent.click(screen.getByLabelText("WebSocket task updates"));
+    expect(access().relayna_bridge?.websocket).toBeUndefined();
+    fireEvent.change(screen.getByLabelText("Task routing"), { target: { value: "generic" } });
+    expect(screen.getByText(/Disable the saved service/)).toBeTruthy();
+    expect(access()).toEqual({ relayna_tasks: false });
+  });
+
+  it("checks the saved registration only, respects presets and releases detached editors", async () => {
+    const form = document.createElement("form");
+    form.dataset.serviceName = "reports test";
+    form.innerHTML = '<select name="service_type"><option>custom</option><option>accessa</option></select><div></div>';
+    document.body.append(form);
+    const host = form.querySelector("div")!;
+    host.dataset.bridge = JSON.stringify({ relayna_tasks: true });
+    const check = vi.fn().mockRejectedValue(new Error());
+    act(() => mountBridgeEditor(host, check));
+    await act(async () => fireEvent.click(screen.getByText("Check saved capabilities")));
+    expect(check).toHaveBeenCalledWith("/admin-ui/admin/services/reports%20test/bridge/preview");
+    const preset = form.querySelector("select")!;
+    fireEvent.change(preset);
+    expect(new FormData(form).get("task_mode")).toBe("tasks");
+    fireEvent.change(preset, { target: { value: "accessa" } });
+    expect(new FormData(form).get("task_mode")).toBe("generic");
+    await act(async () => { form.remove(); });
+    expect(host.innerHTML).toBe("");
+    render(<BridgeEditor saved={{ relayna_conversation: true }} check={check} />);
+    expect(screen.queryByLabelText("Task routing")).toBeNull();
+  });
+});

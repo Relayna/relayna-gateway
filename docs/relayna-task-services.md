@@ -229,6 +229,32 @@ drain sockets, then replace access without `relayna_bridge` while disabled
 before rolling binaries back. Keep old state isolated. An enabled Bridge
 rejects an access replacement that drops its ownership setting.
 
+### Configure Bridge in the Admin UI
+
+1. In **Discover → Services**, create a service on the isolated origin
+   described above. Select GET and POST and enter the upstream credential.
+   Under **Endpoint identity and transport** select **Require Entra** and
+   enter the delegated scope. Keep Accessa and general WebSocket off.
+2. Expand **Relayna Bridge and portable tasks**, choose **Relayna Bridge**
+   and save. HTTP and SSE now use caller-owned IDs. **Portable tasks**
+   retains the older contract without the Bridge ownership checks.
+3. Edit the enabled service and select **Check saved capabilities**. The
+   lookup uses the saved origin and secret even if you have unsaved edits.
+   It requires service update permission and the normal session CSRF check.
+   Gateway reads only the portable capabilities path, with a seven-second
+   maximum timeout, no redirects and a 1 MiB limit. No worker runs.
+4. Compare the backend, mode, history and cancellation flags with the
+   deployment. MCP eligibility describes the profile only. Confirm the
+   SDK mounts and principal callback separately. Select **WebSocket task
+   updates** and set limits, or select **Agent-facing MCP Tasks**, or both.
+   Save and exercise an allowed caller and a denied caller on every mount.
+
+Existing registrations need no database migration. For migration, keep
+the old service available to its existing clients until their tasks drain.
+Do not reuse legacy IDs or expose Bridge state through a legacy registration.
+If discovery fails, check permission, service state, GET access, credentials
+and the SDK profile. A failed check leaves the draft and saved settings intact.
+
 ### Inspect Bridge activity
 
 Use the existing Traffic history permission to read completed requests.
