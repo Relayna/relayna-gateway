@@ -1905,10 +1905,7 @@ where
             }
         }
         if let Some(TaskOperation::Interact { target, .. }) = &mut ctx.task_operation {
-            match task_api::InteractionTarget::parse(
-                &raw_body,
-                ctx.access.is_conversation_service(),
-            ) {
+            match task_api::InteractionTarget::for_service(&raw_body, &ctx.access) {
                 Ok(parsed) => *target = Some(parsed),
                 Err(error) => {
                     drop(raw_body);
@@ -4259,9 +4256,9 @@ where
                 require_service_grant(&policy, &matched)?;
                 if ctx.pre_guardrail_plan.is_some()
                     && target.as_ref()
-                        != Some(&task_api::InteractionTarget::parse(
+                        != Some(&task_api::InteractionTarget::for_service(
                             &analyzed.bytes,
-                            ctx.access.is_conversation_service(),
+                            &ctx.access,
                         )?)
                 {
                     return Err(GatewayError::InvalidTaskInteraction);

@@ -73,6 +73,7 @@ pub(crate) struct InteractionTarget {
     question_id: Option<String>,
     expected_revision: Option<u64>,
     restore_revision: Option<NonZeroU64>,
+    bridge_decision: Option<bool>,
 }
 
 // Optional fields may be omitted, but an explicit null is not a string or revision.
@@ -83,6 +84,25 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 impl InteractionTarget {
+    pub fn for_service(body: &[u8], access: &gateway_core::EndpointAccess) -> GatewayResult<Self> {
+        let mut target = Self::parse(body, access.is_conversation_service())?;
+        if access.relayna_bridge.is_some() {
+            // EffectBridge 1.19 only accepts approve on the original question.
+            // Preserve the decision through any content guardrail rewrite.
+            if target.action != "approve" || target.expected_revision != Some(0) {
+                return Err(GatewayError::InvalidTaskInteraction);
+            }
+            #[derive(Deserialize)]
+            struct Decision {
+                input: Approval,
+            }
+            let decision = serde_json::from_slice::<Decision>(body)
+                .map_err(|_| GatewayError::InvalidTaskInteraction)?;
+            target.bridge_decision = Some(decision.input.approved);
+        }
+        Ok(target)
+    }
+
     pub fn parse(body: &[u8], conversation: bool) -> GatewayResult<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -129,6 +149,7 @@ impl InteractionTarget {
             None
         };
         Ok(Self {
+            bridge_decision: None,
             restore_revision,
             interaction_id: request.interaction_id,
             action: request.action,
@@ -186,18 +207,18 @@ fn conversation_target(action: &str, input: &str) -> GatewayResult<Option<NonZer
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Approval {
+    approved: bool,
+}
+
 fn valid_interaction_input(action: &str, input: &str, has_question: bool) -> bool {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Answer {
         #[serde(rename = "answer")]
         _answer: String,
-    }
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Approval {
-        #[serde(rename = "approved")]
-        _approved: bool,
     }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -287,6 +308,30 @@ fn json_response(value: Value) -> GatewayResult<OutputResponse> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bridge_approvals_are_explicit_and_cannot_be_rewritten() {
+        let access: gateway_core::EndpointAccess =
+            serde_json::from_value(json!({"relayna_bridge":{}})).unwrap();
+        let parse = |body: &Value| {
+            InteractionTarget::for_service(&serde_json::to_vec(body).unwrap(), &access)
+        };
+        let mut body = json!({"interaction_id":"first","question_id":"q","action":"approve","input":{"approved":false}});
+        assert!(parse(&body).is_err());
+        body["expected_revision"] = json!(1);
+        assert!(parse(&body).is_err());
+        body["expected_revision"] = json!(0);
+        let decline = parse(&body).unwrap();
+        body["input"]["approved"] = json!(true);
+        assert_ne!(decline, parse(&body).unwrap());
+        body["action"] = json!("custom");
+        assert!(parse(&body).is_err());
+        assert!(InteractionTarget::for_service(
+            &serde_json::to_vec(&body).unwrap(),
+            &Default::default()
+        )
+        .is_ok());
+    }
 
     #[test]
     fn interactions_require_a_qualified_global_route_and_post() {

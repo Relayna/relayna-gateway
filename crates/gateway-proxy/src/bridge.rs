@@ -10,21 +10,38 @@ pub(super) fn configure(ctx: &mut PingoraContext, req: &RequestHeader) -> Gatewa
         .endpoint_path
         .as_deref()
         .ok_or(GatewayError::UnsupportedRoute)?;
+    // Do not pass alternate cancellation modes, query credentials or ambiguous
+    // replay/protocol selectors into the service. Global submit consumes its
+    // service selector locally before this check.
+    let query = ctx
+        .global_task
+        .as_ref()
+        .map_or_else(|| req.uri.query(), |route| route.query.as_deref());
+    if query.is_some_and(|q| {
+        !(path.starts_with("/history/") || path.starts_with("/ws/")) || !valid_cursor(q)
+    }) || [
+        "last-event-id",
+        "mcp-method",
+        "mcp-protocol-version",
+        "mcp-name",
+        "origin",
+    ]
+    .iter()
+    .any(|name| req.headers.get_all(*name).iter().nth(1).is_some())
+        || req.headers.contains_key("content-encoding")
+    {
+        return Err(GatewayError::UnsupportedRoute);
+    }
     if websocket::upgrade_requested(req) {
         if req.method != http::Method::GET
             || !path.strip_prefix("/ws/").is_some_and(valid_task_id)
             || req.headers.contains_key("sec-websocket-protocol")
-            || req.uri.query().is_some_and(|q| !valid_cursor(q))
         {
             return Err(GatewayError::UnsupportedRoute);
         }
         ctx.access.websocket = settings.websocket.clone();
         ctx.task_operation = Some(TaskOperation::Events);
-    } else if settings.mcp_tasks
-        && path == "/mcp"
-        && req.method == http::Method::POST
-        && req.uri.query().is_none()
-    {
+    } else if settings.mcp_tasks && path == "/mcp" && req.method == http::Method::POST {
         let method = header_value(req, "mcp-method").ok_or(GatewayError::UnsupportedRoute)?;
         if header_value(req, "mcp-protocol-version") != Some("2026-07-28")
             || !matches!(
@@ -154,6 +171,22 @@ pub(super) fn prepare(req: &mut RequestHeader, principal: &str) -> PingoraResult
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bridge_rejects_ambiguous_headers_and_out_of_contract_queries() {
+        let mut ctx = new_pingora_context_for_tests();
+        ctx.access.relayna_bridge = Some(Default::default());
+        ctx.endpoint_path = Some("/tasks/t/cancel".into());
+        let mut request = RequestHeader::build("POST", b"/tasks/t/cancel?mode=hard", None).unwrap();
+        assert!(configure(&mut ctx, &request).is_err());
+        request.set_uri("/v1/tasks?service=example".parse().unwrap());
+        ctx.global_task = GlobalTaskRoute::resolve(&request.method, &request.uri).unwrap();
+        ctx.endpoint_path = Some("/tasks".into());
+        configure(&mut ctx, &request).unwrap();
+        request.append_header("mcp-method", "tools/list").unwrap();
+        request.append_header("mcp-method", "tools/call").unwrap();
+        assert!(configure(&mut ctx, &request).is_err());
+    }
+
     #[test]
     fn one_opaque_replay_cursor() {
         assert!(valid_cursor("after=one%2Ftwo%3D"));
