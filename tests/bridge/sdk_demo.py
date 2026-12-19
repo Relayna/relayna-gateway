@@ -45,7 +45,6 @@ async def serve(app):
 async def suite(backend):
     os.environ["RELAYNA_BACKEND"] = backend
     os.environ["BRIDGE_ACCESS_TOKEN"] = secrets.token_urlsafe()
-    os.environ["TEST_REVIEW"] = os.environ["BRIDGE_ACCESS_TOKEN"]
     print("Bridge SDK", __version__, backend, flush=True)
     app = FastAPI()
 
@@ -78,12 +77,14 @@ async def suite(backend):
         return args == {"month": "2026-11"}
 
     async def review(request, task, command):
-        return (
-            request.headers.get("Authorization")
-            == "Bearer " + os.environ["TEST_REVIEW"]
+        return request.headers.get("Authorization") == auth and task.startswith(
+            request.headers["x-relayna-bridge-principal"] + "."
         )
 
+    dispatches = []
+
     async def dispatch(args, key):
+        dispatches.append(key)
         return "Report for " + args["month"]
 
     async with asyncio.timeout(180), AsyncExitStack() as stack:
@@ -205,6 +206,8 @@ async def suite(backend):
                     backend,
                 )
                 result = await proc.wait()
+                if not result:
+                    assert len(dispatches) == 1
             finally:
                 for b in bridges.values():
                     b.service.stop()

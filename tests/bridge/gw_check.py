@@ -8,12 +8,13 @@ import uuid
 from urllib.parse import urlencode
 
 import httpx
+from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
 
 class Client(httpx.Client):
     def send(self, *args, **kw):
-        for _ in range(4):
+        for _ in range(12):
             r = super().send(*args, **kw)
             if r.status_code != 503 or "authentication_overloaded" not in r.text:
                 return r
@@ -197,6 +198,18 @@ for k in kinds:
     task = submit(k)
     g = "/v1/tasks/" + task
     if k == "http":
+        for denied in [identity(tenant="other"), identity(user=None), identity(age=-5)]:
+            assert client.get(
+                g + "/history", params={"after": "cursor"}, headers=denied
+            ).status_code in (401, 403)
+        assert client.post(g + "/cancel?mode=hard").status_code == 404
+        assert (
+            client.post(
+                prefix + "/tasks",
+                json={"task_id": task, "payload": {"month": "2026-11"}},
+            ).status_code
+            == 202
+        )
         assert (
             client.post(
                 prefix + "/tasks",
@@ -227,20 +240,34 @@ for k in kinds:
     if k == "effect":
         event = poll(task, "waiting_for_approval")
         q = event["meta"]["interaction"]
-        receipt = required(
-            client.post(
-                g + "/interactions",
-                json={
-                    "interaction_id": uuid.uuid4().hex,
-                    "action": "approve",
-                    "expected_revision": q["revision"],
-                    "question_id": q["question"]["id"],
-                    "input": {"approved": True},
-                },
-            ),
-            202,
+        command = dict(
+            interaction_id=uuid.uuid4().hex,
+            action="approve",
+            expected_revision=q["revision"],
+            question_id=q["question"]["id"],
+            input={"approved": True},
         )
+        path = g + "/interactions"
+        assert (
+            client.post(path, json=command, headers=identity("another")).status_code
+            == 403
+        )
+        assert (
+            client.post(path, json={**command, "expected_revision": 1}).status_code
+            == 422
+        )
+        assert (
+            client.post(path, json={**command, "expected_revision": None}).status_code
+            == 422
+        )
+        receipt = required(client.post(path, json=command), 202)
         assert receipt["status"] == "received"
+        retry = client.post(path, json=command)
+        if retry.status_code == 202:
+            assert retry.json() == receipt
+        else:
+            # The worker can seal its feedback journal before the retry.
+            assert retry.status_code in (409, 410), retry.status_code
     done = poll(task, "completed")
     assert done["result"]["text"] == "Report for 2026-11"
     hist = required(client.get(g + "/history"))["events"]
@@ -284,6 +311,19 @@ for k in kinds:
         wsbase = (
             os.environ["PROXY"].replace("http://", "ws://") + prefix + "/ws/" + task
         )
+        for url, caller in [
+            (wsbase, identity("another")),
+            (wsbase + "?after=other", identity(age=-1)),
+            (wsbase + "?after=1&after=2", auth),
+            (wsbase.replace("/ws/", "/events/"), auth),
+        ]:
+            try:
+                with connect(
+                    url, additional_headers=caller, proxy=None, open_timeout=6
+                ):
+                    raise AssertionError("unauthorized subscription")
+            except InvalidStatus as exc:
+                assert exc.response.status_code in (401, 403, 404)
         with connect(
             wsbase + "?" + urlencode({"after": after}),
             additional_headers=auth,
