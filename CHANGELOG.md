@@ -30,6 +30,9 @@ All notable changes to Relayna Gateway are documented in this file.
 ### Release validation
 
 - [v1.12.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.12.0/)
+  covered 216 fresh-pod trials from 5 to 100 MiB. All 18 confirmations ran
+  without restarts or out-of-memory events. In two confirmations under
+  overload, clients lost 16 rejection responses at 10 MiB and two at 100 MiB.
 
 ## 1.11.1 - 2026-12-18
 
