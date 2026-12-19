@@ -20,7 +20,6 @@ ignore = [
     # 0.26.11 only reexports the patched 1.x root set; bans below reject all
     # unpatched root data. Keep SQLx 0.8 compatibility. Revisit by 2026-11-15.
     "RUSTSEC-2026-0381",
-    { id = "RUSTSEC-2026-0543", reason = "Maintenance advisory for chrono, which Pingora 0.9 still requires for HTTP dates", expiry = "2026-12-18" },
 ]
 
 [licenses]
@@ -45,6 +44,7 @@ multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
 deny = [
+    { name = "chrono", reason = "Prevent reintroducing unmaintained chrono (RUSTSEC-2026-0543)" },
     { name = "libsqlite3-sys", version = "<0.39.0", reason = "Reject SQLite builds affected by RUSTSEC-2026-0459" },
     { name = "webpki-roots", version = "<0.26.11", reason = "Reject legacy embedded root data affected by RUSTSEC-2026-0381" },
     { name = "webpki-roots", version = ">0.26.11, <1.0.10", reason = "Only the 0.26.11 reexport wrapper or patched 1.x root data is allowed" },

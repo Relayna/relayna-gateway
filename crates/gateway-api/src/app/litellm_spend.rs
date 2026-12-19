@@ -10,7 +10,7 @@ struct SpendSnapshot {
     status: &'static str,
     mapping_scope: Option<LiteLlmCredentialMappingScope>,
     spend_usd: Option<f64>,
-    fetched_at: Option<chrono::DateTime<Utc>>,
+    fetched_at: Option<Timestamp>,
 }
 
 const CUSTOMER_DEFAULT_PAGE_SIZE: usize = 50;
@@ -29,8 +29,8 @@ pub(super) struct CustomerSpendQuery {
 }
 
 struct CustomerSpendOptions {
-    start_date: chrono::NaiveDate,
-    end_date: chrono::NaiveDate,
+    start_date: time::Date,
+    end_date: time::Date,
     page: usize,
     page_size: usize,
     customer_id: Option<String>,
@@ -66,7 +66,7 @@ impl CustomerSpendQuery {
         })
     }
 
-    fn dates(&self) -> GatewayResult<(chrono::NaiveDate, chrono::NaiveDate)> {
+    fn dates(&self) -> GatewayResult<(time::Date, time::Date)> {
         customer_dates(self.start_date.as_deref(), self.end_date.as_deref())
     }
 }
@@ -74,11 +74,14 @@ impl CustomerSpendQuery {
 pub(super) fn customer_dates(
     start_date: Option<&str>,
     end_date: Option<&str>,
-) -> GatewayResult<(chrono::NaiveDate, chrono::NaiveDate)> {
+) -> GatewayResult<(time::Date, time::Date)> {
     let parse = |value: Option<&str>| {
         let value = value.ok_or(GatewayError::InvalidUsageQuery)?;
-        let parsed = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-            .map_err(|_| GatewayError::InvalidUsageQuery)?;
+        let parsed = time::Date::parse(
+            value,
+            time::macros::format_description!("[year]-[month]-[day]"),
+        )
+        .map_err(|_| GatewayError::InvalidUsageQuery)?;
         if value.len() != 10 || parsed.to_string() != value {
             return Err(GatewayError::InvalidUsageQuery);
         }
@@ -86,7 +89,7 @@ pub(super) fn customer_dates(
     };
     let start = parse(start_date)?;
     let end = parse(end_date)?;
-    if !(0..366).contains(&(end - start).num_days()) {
+    if !(0..366).contains(&(end - start).whole_days()) {
         return Err(GatewayError::InvalidUsageQuery);
     }
     Ok((start, end))
@@ -110,9 +113,9 @@ struct CustomerSpendSnapshot {
     has_more: bool,
     customers_checked: usize,
     customer_id: Option<String>,
-    start_date: chrono::NaiveDate,
-    end_date: chrono::NaiveDate,
-    fetched_at: Option<chrono::DateTime<Utc>>,
+    start_date: time::Date,
+    end_date: time::Date,
+    fetched_at: Option<Timestamp>,
 }
 
 pub(super) async fn customer_spend(
@@ -177,7 +180,7 @@ async fn customer_snapshot(
             result.customers = scan.customers;
             result.has_more = scan.has_more;
             result.customers_checked = scan.customers_checked;
-            result.fetched_at = Some(Utc::now());
+            result.fetched_at = Some(Timestamp::now());
         }
     }
     Ok(Some(result))
@@ -249,7 +252,7 @@ struct CustomerActivityPage {
 
 #[derive(Deserialize)]
 struct CustomerActivityDay {
-    date: chrono::NaiveDate,
+    date: time::Date,
     breakdown: CustomerActivityBreakdown,
 }
 
@@ -321,8 +324,8 @@ impl CustomerSpendContext {
         &self,
         state: &AppState,
         ids: &[String],
-        start: chrono::NaiveDate,
-        end: chrono::NaiveDate,
+        start: time::Date,
+        end: time::Date,
     ) -> Result<Vec<CustomerSpend>, ()> {
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -381,8 +384,8 @@ async fn fetch_customer_spend(
 fn parse_customer_activity(
     bytes: &[u8],
     key_hash: &str,
-    start: chrono::NaiveDate,
-    end: chrono::NaiveDate,
+    start: time::Date,
+    end: time::Date,
     allowed_ids: &BTreeSet<String>,
 ) -> Result<Vec<CustomerSpend>, ()> {
     let activity: CustomerActivityPage = serde_json::from_slice(bytes).map_err(|_| ())?;
@@ -480,7 +483,7 @@ async fn snapshot(state: &AppState, key_id: Uuid) -> GatewayResult<Option<SpendS
         {
             result.status = "available";
             result.spend_usd = Some(spend);
-            result.fetched_at = Some(Utc::now());
+            result.fetched_at = Some(Timestamp::now());
         }
     }
     Ok(Some(result))

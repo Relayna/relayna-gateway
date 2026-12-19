@@ -1,9 +1,9 @@
-use chrono::Utc;
 use gateway_core::{
     AdminServiceStore, BudgetDecision, BudgetStore, ServiceCreateRequest, ServicePatchRequest,
     UsageQuery, UsageQueryStore, UsageRecorder,
 };
 use gateway_store::{PostgresStore, RedisControlState};
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -85,7 +85,7 @@ async fn historical_reporting_updates_preserve_original_budgets_and_are_atomic()
     .pricing_rule_fingerprint;
     let traffic = Uuid::new_v4();
     let default_id = Uuid::new_v4();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut records = Vec::new();
     for (label, cost, source, mode, rule, method, path, service) in [
         (
@@ -468,7 +468,7 @@ async fn record_rule_usage(store: &PostgresStore, name: &str, key: Uuid, tier: &
         None,
         200,
         1,
-        Utc::now(),
+        Timestamp::now(),
     )
     .with_provider(gateway_core::Provider::InternalService)
     .with_estimated_cost_usd(resolved.estimated_cost_usd)
@@ -516,7 +516,10 @@ async fn named_rule_repricing_requires_per_event_selector_proof_across_new_only_
         .await
         .unwrap();
     let new_id = record_rule_usage(&store, &name, key, "new").await;
-    let original_budget = store.committed_budget_spend(key, Utc::now()).await.unwrap();
+    let original_budget = store
+        .committed_budget_spend(key, Timestamp::now())
+        .await
+        .unwrap();
     for cost in [0.0002, 0.0003] {
         let summary = store
             .patch_service(
@@ -543,7 +546,10 @@ async fn named_rule_repricing_requires_per_event_selector_proof_across_new_only_
         assert!(row.2.starts_with("v1:body:"));
         assert!(!row.2.contains("premium"), "only the hash is persisted");
         assert_eq!(
-            store.committed_budget_spend(key, Utc::now()).await.unwrap(),
+            store
+                .committed_budget_spend(key, Timestamp::now())
+                .await
+                .unwrap(),
             original_budget
         );
     }
@@ -608,7 +614,7 @@ async fn endpoint_selector_proof_updates_even_when_the_charge_is_unchanged() {
         None,
         200,
         1,
-        Utc::now(),
+        Timestamp::now(),
     )
     .with_provider(gateway_core::Provider::InternalService)
     .with_estimated_cost_usd(resolved.estimated_cost_usd)
@@ -708,7 +714,7 @@ async fn minimum_service_price_survives_recording_repricing_and_budget_recovery(
     let row: (f64, f64) = sqlx::query_as("SELECT estimated_cost::double precision, budget_estimated_cost::double precision FROM usage_events WHERE id = $1")
         .bind(id).fetch_one(store.pool()).await.unwrap();
     assert_eq!(row, (0.00000002, 0.00000001));
-    let now = Utc::now();
+    let now = Timestamp::now();
     let recovered = store.committed_budget_spend(key, now).await.unwrap();
     assert_eq!(recovered.daily_spend_usd, 0.00000001);
     assert_eq!(recovered.monthly_spend_usd, 0.00000001);
@@ -725,8 +731,18 @@ async fn minimum_service_price_survives_recording_repricing_and_budget_recovery(
             .await
             .unwrap();
         let keys = [
-            format!("budget:day:{key}:{}", now.format("%Y%m%d")),
-            format!("budget:month:{key}:{}", now.format("%Y%m")),
+            format!(
+                "budget:day:{key}:{}",
+                now.utc()
+                    .format(time::macros::format_description!("[year][month][day]"))
+                    .unwrap()
+            ),
+            format!(
+                "budget:month:{key}:{}",
+                now.utc()
+                    .format(time::macros::format_description!("[year][month]"))
+                    .unwrap()
+            ),
         ];
         let _: i64 = redis::cmd("DEL")
             .arg(&keys)

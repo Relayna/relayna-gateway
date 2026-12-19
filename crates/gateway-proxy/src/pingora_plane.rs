@@ -21,7 +21,6 @@ use crate::{
 };
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::Utc;
 use gateway_core::accessa::{
     session_store_key, AccessaSession, AccessaStore, ADMISSION_CONTEXT_HEADER, ADMISSION_PREFIX,
 };
@@ -49,6 +48,7 @@ use gateway_core::{
     ServiceRegistryLookup, ServiceRouteLookup, SharedGatewayAuthRuntime, UsageEvent, UsageRecorder,
     ENTRA_DEFAULT_RELAYNA_KEY_HEADER,
 };
+use gateway_time::Timestamp;
 use http::{header, header::HeaderName, Uri};
 use multra::{Constraints, Multipart, SizeLimit};
 use pingora_core::{
@@ -548,7 +548,7 @@ impl<S, R> RelaynaPingoraProxy<S, R> {
     async fn verify_entra_request(
         &self,
         req: &RequestHeader,
-        now: chrono::DateTime<Utc>,
+        now: Timestamp,
         auth: &GatewayAuthRuntimeSnapshot,
         request_id: &str,
     ) -> GatewayResult<EntraIdentityContext> {
@@ -621,7 +621,7 @@ pub struct PingoraContext {
     first_chunk_recorded: bool,
     budget_reserved: bool,
     request_rate_count: Option<i64>,
-    budget_reserved_at: Option<chrono::DateTime<Utc>>,
+    budget_reserved_at: Option<Timestamp>,
     reservation_id: String,
     task_id: Option<String>,
     run_id: Option<String>,
@@ -806,7 +806,7 @@ where
             traffic::correlation_id(header_value(session.req_header(), "x-request-id"));
         ctx.traffic.request_id = ctx.request_id.clone();
         ctx.traffic.diagnostics.traffic_id = Some(ctx.traffic.id);
-        ctx.traffic.started_at = Utc::now();
+        ctx.traffic.started_at = Timestamp::now();
         ctx.traffic.method = session
             .req_header()
             .method
@@ -1202,7 +1202,7 @@ where
 
         traffic_step(ctx, "authentication");
         ctx.relayna_key_header = auth.config.relayna_key_header.clone();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let authorization = header_value(req, "authorization");
         if matched.route == Route::LiteLlmPassthrough && ctx.litellm_passthrough {
             let settings = match self.store.litellm_passthrough_settings().await {
@@ -1289,11 +1289,11 @@ where
                 Err(GatewayError::MalformedAuthorization)
             } else if dedicated.is_some() {
                 Authenticator::new(self.store.clone())
-                    .authenticate_raw_key(dedicated, Utc::now())
+                    .authenticate_raw_key(dedicated, Timestamp::now())
                     .await
             } else {
                 Authenticator::new(self.store.clone())
-                    .authenticate_authorization(authorization, Utc::now())
+                    .authenticate_authorization(authorization, Timestamp::now())
                     .await
             };
             let key = match result {
@@ -1468,18 +1468,18 @@ where
             Authenticator::new(self.store.clone())
                 .authenticate_raw_key(
                     header_value(req, &auth.config.relayna_key_header),
-                    Utc::now(),
+                    Timestamp::now(),
                 )
                 .await
         } else if ctx.access.skip_entra {
             // Dedicated key header is accepted consistently; never treat a JWT as a key.
             if let Some(key) = header_value(req, &auth.config.relayna_key_header) {
                 Authenticator::new(self.store.clone())
-                    .authenticate_raw_key(Some(key), Utc::now())
+                    .authenticate_raw_key(Some(key), Timestamp::now())
                     .await
             } else {
                 Authenticator::new(self.store.clone())
-                    .authenticate_authorization(authorization, Utc::now())
+                    .authenticate_authorization(authorization, Timestamp::now())
                     .await
             }
         } else if auth.config.unverified_bearer_enabled {
@@ -1488,7 +1488,7 @@ where
                     Authenticator::new(self.store.clone())
                         .authenticate_raw_key(
                             header_value(req, &auth.config.relayna_key_header),
-                            Utc::now(),
+                            Timestamp::now(),
                         )
                         .await
                 }
@@ -1524,12 +1524,12 @@ where
             Authenticator::new(self.store.clone())
                 .authenticate_raw_key(
                     header_value(req, &auth.config.relayna_key_header),
-                    Utc::now(),
+                    Timestamp::now(),
                 )
                 .await
         } else {
             Authenticator::new(self.store.clone())
-                .authenticate_authorization(authorization, Utc::now())
+                .authenticate_authorization(authorization, Timestamp::now())
                 .await
         };
         match key_result {
@@ -1733,7 +1733,7 @@ where
         }
         if ctx.socket {
             if let Some(frames) = &mut ctx.socket_request_frames {
-                if Utc::now().timestamp() >= ctx.socket_expires_at {
+                if Timestamp::now().unix_timestamp() >= ctx.socket_expires_at {
                     ctx.traffic.fail("gateway", "websocket_session_expired");
                     return Err(PingoraError::new(ErrorType::ConnectionClosed));
                 }
@@ -1779,7 +1779,7 @@ where
             if let Some(policy) = &ctx.policy {
                 if let Err(error) = evaluate_policy_limits(
                     policy,
-                    Utc::now(),
+                    Timestamp::now(),
                     i64::try_from(ctx.body_bytes_seen).ok(),
                     None,
                     None,
@@ -2152,8 +2152,11 @@ where
                 Some(request_json),
                 None,
             )?;
-            let events =
-                execution_events_from_records(&execution.context, &execution.records, Utc::now());
+            let events = execution_events_from_records(
+                &execution.context,
+                &execution.records,
+                Timestamp::now(),
+            );
             let rewritten = crate::body_rewrite::serialize_with_admission(
                 &execution.request.unwrap_or(serde_json::Value::Null),
                 ctx.route_match
@@ -2237,7 +2240,7 @@ where
             return Ok(false);
         };
         if let Some(error) = ctx.guardrail_error.clone() {
-            self.record_terminal_usage(ctx, &key, route, &error, Utc::now())
+            self.record_terminal_usage(ctx, &key, route, &error, Timestamp::now())
                 .await;
             respond_error(session, error, ctx).await?;
             return Ok(false);
@@ -2258,7 +2261,7 @@ where
             matched = updated;
         }
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         let body_empty = session.as_mut().is_body_empty();
         if ctx
             .foundry
@@ -3068,7 +3071,7 @@ where
                 "handshake_rejected"
             }
             .into();
-            socket.observed_at = Some(Utc::now());
+            socket.observed_at = Some(Timestamp::now());
             if ctx.socket_upgraded {
                 socket.opened_at = socket.observed_at;
             }
@@ -3209,7 +3212,7 @@ where
                 return Ok(None);
             }
             if let Some(frames) = &mut ctx.socket_response_frames {
-                if Utc::now().timestamp() >= ctx.socket_expires_at {
+                if Timestamp::now().unix_timestamp() >= ctx.socket_expires_at {
                     ctx.traffic.fail("gateway", "websocket_session_expired");
                     return Err(PingoraError::new(ErrorType::ConnectionClosed));
                 }
@@ -3340,7 +3343,7 @@ where
             if let Some(policy) = &ctx.policy {
                 if let Err(error) = evaluate_policy_limits(
                     policy,
-                    Utc::now(),
+                    Timestamp::now(),
                     None,
                     i64::try_from(ctx.response_bytes_seen).ok(),
                     None,
@@ -3357,7 +3360,7 @@ where
                     let (_, output_tokens, _) = response_usage_tokens(ctx);
                     if let Err(error) = evaluate_policy_limits(
                         policy,
-                        Utc::now(),
+                        Timestamp::now(),
                         None,
                         None,
                         None,
@@ -3446,7 +3449,7 @@ where
                 ctx.body_prefix.model(),
                 status_code,
                 latency_ms,
-                ctx.budget_reserved_at.unwrap_or_else(Utc::now),
+                ctx.budget_reserved_at.unwrap_or_else(Timestamp::now),
             )
             .with_customer_id(ctx.customer_id.clone())
             .with_provider(provider)
@@ -3495,7 +3498,7 @@ where
                             key.key_id,
                             &ctx.reservation_id,
                             estimated_cost_usd,
-                            Utc::now(),
+                            Timestamp::now(),
                         )
                         .await;
                     if result.is_err() {
@@ -3504,7 +3507,7 @@ where
                 } else {
                     let result = self
                         .control_state
-                        .add_budget_spend(key.key_id, estimated_cost_usd, Utc::now())
+                        .add_budget_spend(key.key_id, estimated_cost_usd, Timestamp::now())
                         .await;
                     if result.is_err() {
                         ctx.traffic.recording_failed("budget");
@@ -4137,7 +4140,7 @@ where
         reservation_id: &str,
         amount: f64,
         policy: &KeyPolicy,
-        now: chrono::DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision> {
         let decision = self
             .control_state
@@ -4281,7 +4284,7 @@ where
             retain_request_metadata_workspace(ctx, &analyzed)?;
             match self
                 .control_state
-                .check_token_rate_limit(key_id, policy.tpm_limit, tokens, Utc::now())
+                .check_token_rate_limit(key_id, policy.tpm_limit, tokens, Timestamp::now())
                 .await?
             {
                 RateLimitDecision::Allowed { .. } => {}
@@ -4295,7 +4298,7 @@ where
                     });
                 }
             }
-            let reserved_at = Utc::now();
+            let reserved_at = Timestamp::now();
             match self
                 .admit_request_budget(
                     key_id,
@@ -4340,7 +4343,7 @@ where
         key: &AuthenticatedKey,
         route: Route,
         error: &GatewayError,
-        now: chrono::DateTime<Utc>,
+        now: Timestamp,
     ) {
         traffic_gateway_error(ctx, error);
         let status_code = error.status_code().as_u16();
@@ -4987,7 +4990,8 @@ fn apply_post_call_guardrails(
         None,
         Some(response_json),
     )?;
-    let events = execution_events_from_records(&execution.context, &execution.records, Utc::now());
+    let events =
+        execution_events_from_records(&execution.context, &execution.records, Timestamp::now());
     let rewritten = crate::body_rewrite::serialize_with_admission(
         &execution.response.unwrap_or(serde_json::Value::Null),
         ctx.route_match
@@ -5065,7 +5069,7 @@ fn apply_streaming_guardrails(
                 ctx.guardrail_events.extend(execution_events_from_records(
                     &execution.context,
                     &execution.records,
-                    Utc::now(),
+                    Timestamp::now(),
                 ));
                 ctx.guardrail_context = Some(execution.context);
                 *body = Some(match execution.response {
@@ -5242,7 +5246,7 @@ fn check_complete_request_policy(
 
     evaluate_policy_limits(
         policy,
-        Utc::now(),
+        Timestamp::now(),
         i64::try_from(body.len()).ok(),
         None,
         policy
@@ -5809,7 +5813,7 @@ fn debug_bundle_for_ctx(ctx: &PingoraContext, status_code: u16) -> gateway_core:
         request_hash: ctx.body_prefix.hash(),
         response_hash: hash_prefix(&ctx.response_body_prefix),
         redaction_version: 1,
-        created_at: Utc::now(),
+        created_at: Timestamp::now(),
     }
 }
 
@@ -6203,7 +6207,7 @@ fn websocket_activity(ctx: &mut PingoraContext, upstream: bool, bytes: usize) {
     let Some(socket) = &mut ctx.traffic.diagnostics.websocket else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     if upstream {
         socket.upstream_bytes = socket.upstream_bytes.saturating_add(bytes as u64);
         socket.last_upstream_activity_at = Some(now);
@@ -6222,7 +6226,7 @@ fn websocket_activity(ctx: &mut PingoraContext, upstream: bool, bytes: usize) {
     socket.observed_at = Some(now);
     socket.duration_ms = socket
         .opened_at
-        .map_or(0, |start| (now - start).num_milliseconds().max(0) as u64);
+        .map_or(0, |start| (now - start).whole_milliseconds().max(0) as u64);
     ctx.traffic.elapsed_ms = elapsed_ms(ctx);
     gateway_core::traffic::monitor().publish_socket_progress(&ctx.traffic);
 }
@@ -6399,12 +6403,12 @@ fn finish_traffic(
     }
     finish_attempt_timing(ctx);
     if let Some(socket) = &mut ctx.traffic.diagnostics.websocket {
-        let now = Utc::now();
+        let now = Timestamp::now();
         socket.observed_at = Some(now);
         socket.closed_at = Some(now);
         socket.duration_ms = socket
             .opened_at
-            .map_or(0, |start| (now - start).num_milliseconds().max(0) as u64);
+            .map_or(0, |start| (now - start).whole_milliseconds().max(0) as u64);
         socket.state = if socket.opened_at.is_some() {
             "closed"
         } else {
@@ -6423,7 +6427,7 @@ fn finish_traffic(
         ));
     }
     ctx.traffic.completed = true;
-    ctx.traffic.completed_at = Some(Utc::now());
+    ctx.traffic.completed_at = Some(Timestamp::now());
     ctx.traffic.diagnostics.outcome = Some(
         if ctx.traffic.diagnostics.failure_code.is_some() {
             if ctx.traffic.streaming && client_status.is_some_and(|code| code < 400) {
@@ -6461,12 +6465,12 @@ fn finish_traffic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
     use gateway_core::{
         AuthenticatedKey, BudgetDecision, BudgetState, EntraIdentitySource, GatewayResult,
         LiteLlmPassthroughSettings, OpenAiRouteMode, RateLimitDecision, ServiceRegistration,
         UsageEvent,
     };
+    use gateway_time::Timestamp;
     use std::sync::Mutex;
     use uuid::Uuid;
 
@@ -6518,7 +6522,7 @@ mod tests {
         assert!(ctx.traffic.diagnostics.websocket.is_none());
         ctx.traffic.diagnostics.websocket = Some(gateway_core::traffic::WebSocketDiagnostics {
             state: "open".into(),
-            opened_at: Some(Utc::now()),
+            opened_at: Some(Timestamp::now()),
             ..Default::default()
         });
         websocket_activity(&mut ctx, false, 12);
@@ -6741,7 +6745,7 @@ mod tests {
 
     #[test]
     fn service_endpoint_context_uses_template_with_concrete_fallback() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let registration = gateway_core::ServiceRegistration {
             provider_binding: None,
             foundry: None,
@@ -8080,7 +8084,7 @@ mod tests {
         ctx.socket = true;
         ctx.socket_request_frames = Some(FrameLimit::new(125, true));
         ctx.socket_response_frames = Some(FrameLimit::new(125, false));
-        ctx.socket_expires_at = Utc::now().timestamp() + 60;
+        ctx.socket_expires_at = Timestamp::now().unix_timestamp() + 60;
         ctx.access = serde_json::from_value(serde_json::json!({"accessa":{"app":"tara","channel":"web","idle_timeout_ms":1000,"max_connections":2,"max_connections_per_key":1,"max_frame_bytes":125}})).unwrap();
         assert!(!proxy.activate_provider_fallback(&mut ctx));
         let mut rejection = Some(Bytes::from_static(b"upstream handshake rejected"));
@@ -8099,7 +8103,7 @@ mod tests {
             .await
             .is_err());
         assert!(ctx.body_prefix.hash().is_none());
-        ctx.socket_expires_at = Utc::now().timestamp() - 1;
+        ctx.socket_expires_at = Timestamp::now().unix_timestamp() - 1;
         assert!(proxy
             .response_body_filter(&mut session, &mut None, false, &mut ctx)
             .is_err());
@@ -8248,7 +8252,7 @@ mod tests {
 
     #[test]
     fn litellm_passthrough_settings_allow_v1_and_block_sensitive_paths() {
-        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Utc::now());
+        let mut settings = LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now());
         settings.enabled = true;
 
         assert!(settings.allows(&http::Method::GET, "/v1/models"));
@@ -8614,7 +8618,7 @@ mod tests {
                 &key,
                 Route::ChatCompletions,
                 &GatewayError::UpstreamConnection,
-                Utc::now(),
+                Timestamp::now(),
             )
             .await;
 
@@ -8750,7 +8754,7 @@ mod tests {
                 openai_routes_enabled: Mutex::new(true),
                 openai_route_mode: Mutex::new(OpenAiRouteMode::ManagedByGateway),
                 litellm_passthrough_settings: Mutex::new(
-                    LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                    LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
                 ),
                 active_litellm_config: Mutex::new(None),
                 litellm_credential_mapping: Mutex::new(None),
@@ -9082,7 +9086,7 @@ mod tests {
             _key_id: Uuid,
             _daily_budget_usd: Option<f64>,
             _monthly_budget_usd: Option<f64>,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<BudgetDecision> {
             Ok(BudgetDecision::Allowed(BudgetState {
                 daily_spend_usd: 0.0,
@@ -9094,7 +9098,7 @@ mod tests {
             &self,
             _key_id: Uuid,
             _estimated_cost_usd: f64,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<()> {
             Ok(())
         }
@@ -9106,7 +9110,7 @@ mod tests {
             _estimated_cost_usd: f64,
             daily_budget_usd: Option<f64>,
             monthly_budget_usd: Option<f64>,
-            now: DateTime<Utc>,
+            now: Timestamp,
         ) -> GatewayResult<BudgetDecision> {
             self.check_budget(key_id, daily_budget_usd, monthly_budget_usd, now)
                 .await
@@ -9117,7 +9121,7 @@ mod tests {
             _key_id: Uuid,
             _request_id: &str,
             _estimated_cost_usd: f64,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<()> {
             Ok(())
         }
@@ -9127,7 +9131,7 @@ mod tests {
             _key_id: Uuid,
             _request_id: &str,
             _actual_cost_usd: f64,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<()> {
             Ok(())
         }
@@ -9151,7 +9155,7 @@ mod tests {
             &self,
             _key_id: Uuid,
             _rpm_limit: Option<i32>,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<RateLimitDecision> {
             Ok(RateLimitDecision::Allowed { count: 1 })
         }
@@ -9161,7 +9165,7 @@ mod tests {
             _key_id: Uuid,
             tpm_limit: Option<i32>,
             estimated_tokens: i64,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<RateLimitDecision> {
             self.token_calls
                 .lock()
@@ -9270,7 +9274,7 @@ mod tests {
 
         let control = MemoryControlState::default();
         let key_id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = Timestamp::now();
         control
             .check_budget(key_id, Some(1.0), Some(10.0), now)
             .await
@@ -9331,7 +9335,7 @@ mod tests {
                 &key,
                 Route::ChatCompletions,
                 &GatewayError::UpstreamConnection,
-                Utc::now(),
+                Timestamp::now(),
             )
             .await;
 
@@ -9385,7 +9389,7 @@ mod tests {
                 &key,
                 Route::DirectOpenAi,
                 &GatewayError::UpstreamConnection,
-                Utc::now(),
+                Timestamp::now(),
             )
             .await;
 

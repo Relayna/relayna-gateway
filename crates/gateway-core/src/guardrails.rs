@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult, Provider, Route};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fmt, thread, time::Duration, time::Instant};
@@ -294,7 +294,7 @@ pub struct GuardrailExecutionEvent {
     pub latency_ms: i64,
     pub reason: Option<String>,
     pub metadata: Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -314,8 +314,8 @@ pub struct GuardrailTestResponse {
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct GuardrailEventQuery {
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
     pub key_id: Option<Uuid>,
     pub project_id: Option<Uuid>,
     pub route: Option<String>,
@@ -832,7 +832,7 @@ pub fn extract_client_guardrails_value(guardrails: Option<&Value>) -> GatewayRes
 pub fn execution_events_from_records(
     context: &GuardrailContext,
     records: &[GuardrailExecutionRecord],
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 ) -> Vec<GuardrailExecutionEvent> {
     records
         .iter()

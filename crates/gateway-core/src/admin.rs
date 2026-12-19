@@ -7,7 +7,7 @@ use argon2::{
     Argon2,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -26,9 +26,9 @@ pub struct AdminKeyCreate {
     pub service_names: Vec<String>,
     #[serde(default)]
     pub preset: Option<KeyPreset>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     #[serde(default)]
-    pub rotation_due_at: Option<DateTime<Utc>>,
+    pub rotation_due_at: Option<Timestamp>,
     #[serde(default)]
     pub policy: KeyPolicyPatch,
     #[serde(default)]
@@ -42,8 +42,8 @@ pub struct AdminKeyPatch {
     pub owner_type: Option<AdminKeyOwnerType>,
     pub project_id: Option<Option<Uuid>>,
     pub service_names: Option<Vec<String>>,
-    pub expires_at: Option<Option<DateTime<Utc>>>,
-    pub rotation_due_at: Option<Option<DateTime<Utc>>>,
+    pub expires_at: Option<Option<Timestamp>>,
+    pub rotation_due_at: Option<Option<Timestamp>>,
     pub disabled: Option<bool>,
     #[serde(default)]
     pub policy: Option<KeyPolicyPatch>,
@@ -188,14 +188,14 @@ pub struct AdminKeyResponse {
     pub service_names: Vec<String>,
     pub key_prefix: String,
     pub disabled: bool,
-    pub revoked_at: Option<DateTime<Utc>>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub rotation_due_at: Option<DateTime<Utc>>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
+    pub expires_at: Option<Timestamp>,
+    pub rotation_due_at: Option<Timestamp>,
+    pub last_used_at: Option<Timestamp>,
     pub policy: AdminPolicyResponse,
     pub guardrail_policy: GuardrailPolicy,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -271,8 +271,8 @@ pub struct AdminPolicyLayerResponse {
     pub scope_id: Option<String>,
     pub policy: AdminPolicyResponse,
     pub guardrail_policy: GuardrailPolicy,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

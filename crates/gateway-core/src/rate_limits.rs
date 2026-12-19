@@ -1,6 +1,6 @@
 use crate::GatewayResult;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub trait RateLimitStore: Send + Sync {
         &self,
         key_id: Uuid,
         rpm_limit: Option<i32>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<RateLimitDecision>;
 
     async fn check_token_rate_limit(
@@ -28,7 +28,7 @@ pub trait RateLimitStore: Send + Sync {
         key_id: Uuid,
         tpm_limit: Option<i32>,
         estimated_tokens: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<RateLimitDecision>;
 }
 
@@ -41,7 +41,7 @@ where
         &self,
         key_id: Uuid,
         rpm_limit: Option<i32>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<RateLimitDecision> {
         (**self)
             .check_request_rate_limit(key_id, rpm_limit, now)
@@ -53,7 +53,7 @@ where
         key_id: Uuid,
         tpm_limit: Option<i32>,
         estimated_tokens: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<RateLimitDecision> {
         (**self)
             .check_token_rate_limit(key_id, tpm_limit, estimated_tokens, now)
@@ -61,12 +61,26 @@ where
     }
 }
 
-pub fn request_rate_limit_key(key_id: Uuid, now: DateTime<Utc>) -> String {
-    format!("rl:req:{key_id}:{}", now.format("%Y%m%d%H%M"))
+pub fn request_rate_limit_key(key_id: Uuid, now: Timestamp) -> String {
+    format!(
+        "rl:req:{key_id}:{}",
+        now.utc()
+            .format(time::macros::format_description!(
+                "[year][month][day][hour][minute]"
+            ))
+            .unwrap()
+    )
 }
 
-pub fn token_rate_limit_key(key_id: Uuid, now: DateTime<Utc>) -> String {
-    format!("rl:tpm:{key_id}:{}", now.format("%Y%m%d%H%M"))
+pub fn token_rate_limit_key(key_id: Uuid, now: Timestamp) -> String {
+    format!(
+        "rl:tpm:{key_id}:{}",
+        now.utc()
+            .format(time::macros::format_description!(
+                "[year][month][day][hour][minute]"
+            ))
+            .unwrap()
+    )
 }
 
 #[cfg(test)]
@@ -76,9 +90,7 @@ mod tests {
     #[test]
     fn builds_rpm_counter_key() {
         let key_id = Uuid::parse_str("018f8d31-86a7-7c48-8f36-4d1fa4d99101").expect("uuid");
-        let now = DateTime::parse_from_rfc3339("2026-05-09T14:03:02Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let now = "2026-05-09T14:03:02Z".parse::<Timestamp>().expect("time");
 
         assert_eq!(
             request_rate_limit_key(key_id, now),
@@ -89,9 +101,7 @@ mod tests {
     #[test]
     fn builds_tpm_counter_key() {
         let key_id = Uuid::parse_str("018f8d31-86a7-7c48-8f36-4d1fa4d99101").expect("uuid");
-        let now = DateTime::parse_from_rfc3339("2026-05-09T14:03:02Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let now = "2026-05-09T14:03:02Z".parse::<Timestamp>().expect("time");
 
         assert_eq!(
             token_rate_limit_key(key_id, now),

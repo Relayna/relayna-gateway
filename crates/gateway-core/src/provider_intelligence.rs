@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult, Provider, Route};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
@@ -48,7 +48,7 @@ pub struct ProviderCandidate {
     pub remaining_budget_usd: Option<f64>,
     pub regions: Vec<String>,
     pub capabilities: Vec<String>,
-    pub cooldown_until: Option<DateTime<Utc>>,
+    pub cooldown_until: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -59,7 +59,7 @@ pub struct RoutingDecisionRequest {
     pub required_capabilities: Vec<String>,
     pub estimated_cost_usd: Option<f64>,
     pub request_hash: Option<u64>,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -97,9 +97,9 @@ pub struct ProviderHealthState {
     pub consecutive_failures: i32,
     pub average_latency_ms: Option<i64>,
     pub last_error_code: Option<String>,
-    pub cooldown_until: Option<DateTime<Utc>>,
-    pub checked_at: Option<DateTime<Utc>>,
-    pub updated_at: DateTime<Utc>,
+    pub cooldown_until: Option<Timestamp>,
+    pub checked_at: Option<Timestamp>,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -129,7 +129,7 @@ pub struct DebugBundle {
     pub request_hash: Option<String>,
     pub response_hash: Option<String>,
     pub redaction_version: i32,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -162,9 +162,9 @@ pub struct ServiceRegistrySnapshot {
     pub source: String,
     pub diff: ServiceImportDiff,
     pub services_json: serde_json::Value,
-    pub activated_at: Option<DateTime<Utc>>,
+    pub activated_at: Option<Timestamp>,
     pub rolled_back_from_version: Option<i64>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[async_trait]
@@ -424,7 +424,6 @@ fn compare_cost_then_priority(left: &ProviderCandidate, right: &ProviderCandidat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     fn candidate(name: &str, priority: i32) -> ProviderCandidate {
         ProviderCandidate {
@@ -452,7 +451,7 @@ mod tests {
             required_capabilities: Vec::new(),
             estimated_cost_usd: None,
             request_hash: Some(0),
-            now: Utc.with_ymd_and_hms(2026, 5, 23, 0, 0, 0).unwrap(),
+            now: Timestamp::midnight(time::macros::date!(2026 - 05 - 23)),
         }
     }
 
@@ -607,7 +606,7 @@ mod tests {
         let now = constrained.now;
         let mut cooled = candidate("cooled", 1);
         cooled.circuit_state = CircuitBreakerState::Open;
-        cooled.cooldown_until = Some(now - chrono::Duration::seconds(1));
+        cooled.cooldown_until = Some(now - time::Duration::seconds(1));
         assert!(select_provider(&constrained, &[cooled]).is_ok());
 
         assert_eq!(

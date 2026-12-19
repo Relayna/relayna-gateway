@@ -28,9 +28,22 @@ Each exception must include:
 
 ## Active Exceptions
 
-| Finding | Owner | Reason | Tracking link | Expiration |
-| --- | --- | --- | --- | --- |
-| `cargo deny` `RUSTSEC-2026-0543` (`chrono`) | Relayna Gateway maintainers | RustSec reports that `chrono` is unmaintained and lists no patched version. Gateway and SQLx use it for timestamps, and Pingora 0.9 still requires it for HTTP dates. Remove this exception after replacing Gateway and SQLx usage and upgrading to a Pingora release that drops `chrono`, or reapprove it at expiry. | [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html), [Pingora replacement](https://github.com/cloudflare/pingora/issues/1131) | 2026-12-18 |
+There are no active dependency exceptions.
+
+## Retired chrono exception
+
+The exception for [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
+expired on December 18, 2026. Gateway and SQLx now use `time`. A local
+patch to Pingora 0.9.0 uses its existing `httpdate` formatter for the cached
+HTTP Date header. The patch is under `vendor/pingora-core`. Review it on
+each Pingora update and remove it when the
+[upstream replacement](https://github.com/cloudflare/pingora/issues/1131)
+is released. The workspace bans `chrono` to catch reintroduction through
+any dependency.
+
+No database migration or Redis reset is required. Existing UTC timestamps,
+usage cursors and rate-limit and budget keys remain valid. Verify the
+locked dependency graph with `cargo deny --workspace --all-features --locked check`.
 
 ## Scanner settings pending review
 

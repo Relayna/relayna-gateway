@@ -1,7 +1,7 @@
 use crate::route_takeover::{RouteChange, RouteOwner, RuntimeOwner};
 use crate::{GatewayError, GatewayResult, Provider};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use http::{header::HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -99,8 +99,8 @@ pub struct ProviderConfigResponse {
     pub credential_header_mode: CredentialHeaderMode,
     pub credential_header_name: Option<String>,
     pub credential_header_value_format: CredentialHeaderValueFormat,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,8 +138,8 @@ pub struct LiteLlmCredentialMappingResponse {
     pub target_label: Option<String>,
     pub enabled: bool,
     pub credential_configured: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -724,8 +724,8 @@ mod tests {
             credential_header_mode: request.credential_header_mode,
             credential_header_name: Some("x-custom".into()),
             credential_header_value_format: CredentialHeaderValueFormat::Raw,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         };
         assert!(response.validate_header_settings().is_err());
     }

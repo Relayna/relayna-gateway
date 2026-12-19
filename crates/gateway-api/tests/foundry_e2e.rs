@@ -13,6 +13,7 @@ use gateway_core::traffic::TrafficStore;
 use gateway_core::*;
 use gateway_proxy::{PingoraLiteLlmConfig, RelaynaPingoraProxy};
 use gateway_store::{PostgresStore, RedisControlState, RedisReadiness};
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -341,7 +342,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     // An older transaction committing last can move now() backwards, but not
     // the cache revision. Establish its timestamp before the newer edit.
     let mut older = store.pool().begin().await.unwrap();
-    let older_time: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+    let older_time: Timestamp = sqlx::query_scalar("SELECT now()")
         .fetch_one(&mut *older)
         .await
         .unwrap();
@@ -353,7 +354,7 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
     .fetch_one(store.pool())
     .await
     .unwrap();
-    let (final_revision, final_time): (i64, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
+    let (final_revision, final_time): (i64, Timestamp) = sqlx::query_as(
         "UPDATE provider_configs SET updated_at=now(), config_revision=1 WHERE id=$1 RETURNING config_revision, updated_at")
         .bind(id).fetch_one(&mut *older).await.unwrap();
     older.commit().await.unwrap();
@@ -967,13 +968,13 @@ async fn foundry_registered_agents_and_passthrough_are_governed_and_stream_witho
             )
             .await
             .unwrap();
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let windows: Vec<_> = [-1, 0, 1]
             .into_iter()
             .map(|m| {
                 gateway_core::rate_limits::token_rate_limit_key(
                     record.id,
-                    now + chrono::Duration::minutes(m),
+                    now + time::Duration::minutes(m),
                 )
             })
             .collect();

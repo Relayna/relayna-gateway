@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use http::Method;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -58,17 +58,17 @@ pub struct ServiceRegistration {
     pub pricing_rules: Vec<ServicePricingRule>,
     pub openapi_source_path: Option<String>,
     pub openapi_schema_hash: Option<String>,
-    pub openapi_synced_at: Option<DateTime<Utc>>,
+    pub openapi_synced_at: Option<Timestamp>,
     pub openapi_endpoints: Vec<ServiceOpenApiEndpoint>,
     pub endpoint_pricing_rules: Vec<ServiceEndpointPricingRule>,
     pub credential_secret: Option<String>,
     pub fallback_services: Vec<String>,
     pub source: ServiceSource,
     pub sync_status: ServiceSyncStatus,
-    pub last_synced_at: Option<DateTime<Utc>>,
-    pub disabled_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub last_synced_at: Option<Timestamp>,
+    pub disabled_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,7 +146,7 @@ pub struct ServicePatchRequest {
     pub pricing_rules: Option<Vec<ServicePricingRule>>,
     pub openapi_source_path: Option<Option<String>>,
     pub openapi_schema_hash: Option<Option<String>>,
-    pub openapi_synced_at: Option<Option<DateTime<Utc>>>,
+    pub openapi_synced_at: Option<Option<Timestamp>>,
     pub openapi_endpoints: Option<Vec<ServiceOpenApiEndpoint>>,
     pub endpoint_pricing_rules: Option<Vec<ServiceEndpointPricingRule>>,
     pub fallback_services: Option<Vec<String>>,
@@ -341,16 +341,16 @@ pub struct ServiceResponse {
     pub pricing_rules: Vec<ServicePricingRule>,
     pub openapi_source_path: Option<String>,
     pub openapi_schema_hash: Option<String>,
-    pub openapi_synced_at: Option<DateTime<Utc>>,
+    pub openapi_synced_at: Option<Timestamp>,
     pub openapi_endpoints: Vec<ServiceOpenApiEndpoint>,
     pub endpoint_pricing_rules: Vec<ServiceEndpointPricingRule>,
     pub fallback_services: Vec<String>,
     pub source: ServiceSource,
     pub sync_status: ServiceSyncStatus,
-    pub last_synced_at: Option<DateTime<Utc>>,
-    pub disabled_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub last_synced_at: Option<Timestamp>,
+    pub disabled_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     pub missing_runtime_fields: Vec<String>,
 }
 
@@ -365,7 +365,7 @@ pub struct ServiceSyncStatusResponse {
     pub name: String,
     pub source: ServiceSource,
     pub sync_status: ServiceSyncStatus,
-    pub last_synced_at: Option<DateTime<Utc>>,
+    pub last_synced_at: Option<Timestamp>,
     pub missing_runtime_fields: Vec<String>,
 }
 
@@ -1664,7 +1664,7 @@ mod tests {
 
     #[test]
     fn redacts_service_credentials_in_response() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let registration = ServiceRegistration {
             provider_binding: None,
             foundry: None,
@@ -2574,7 +2574,7 @@ mod tests {
         cost_mode: ServiceCostMode,
         estimated_cost_usd: Option<f64>,
     ) -> ServiceRegistration {
-        let now = Utc::now();
+        let now = Timestamp::now();
         ServiceRegistration {
             provider_binding: None,
             foundry: None,

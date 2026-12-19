@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use gateway_time::Timestamp;
 use hmac::{Hmac, Mac};
 use http::header::HeaderName;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
@@ -154,7 +154,7 @@ impl EntraJwtVerifier {
     pub async fn verify_authorization(
         &self,
         authorization: Option<&str>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<EntraIdentityContext> {
         self.verify_authorization_with_context(authorization, now, DEFAULT_ENTRA_DEBUG_CONTEXT)
             .await
@@ -163,7 +163,7 @@ impl EntraJwtVerifier {
     pub async fn verify_authorization_with_context(
         &self,
         authorization: Option<&str>,
-        now: DateTime<Utc>,
+        now: Timestamp,
         context: EntraAuthDebugContext<'_>,
     ) -> GatewayResult<EntraIdentityContext> {
         let Some(authorization) = authorization else {
@@ -195,7 +195,7 @@ impl EntraJwtVerifier {
     pub async fn verify_token(
         &self,
         token: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<EntraIdentityContext> {
         self.verify_token_with_context(token, now, DEFAULT_ENTRA_DEBUG_CONTEXT)
             .await
@@ -204,7 +204,7 @@ impl EntraJwtVerifier {
     pub async fn verify_token_with_context(
         &self,
         token: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
         context: EntraAuthDebugContext<'_>,
     ) -> GatewayResult<EntraIdentityContext> {
         self.verify_token_for_endpoint(token, now, context, None)
@@ -214,7 +214,7 @@ impl EntraJwtVerifier {
     pub async fn verify_token_for_endpoint(
         &self,
         token: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
         context: EntraAuthDebugContext<'_>,
         endpoint: Option<&crate::EndpointEntraPolicy>,
     ) -> GatewayResult<EntraIdentityContext> {
@@ -556,7 +556,7 @@ impl EntraJwtVerifier {
     fn validate_claims_for_endpoint(
         &self,
         claims: EntraClaims,
-        now: DateTime<Utc>,
+        now: Timestamp,
         endpoint: Option<&crate::EndpointEntraPolicy>,
     ) -> Result<EntraIdentityContext, ClaimValidationFailure> {
         if claims.iss != self.config.issuer {
@@ -584,8 +584,13 @@ impl EntraJwtVerifier {
             ));
         }
 
-        let skew = ChronoDuration::seconds(self.config.clock_skew_seconds);
-        if timestamp_to_datetime(claims.exp).is_none_or(|expires_at| expires_at + skew <= now) {
+        // JWT NumericDates are seconds. Apply skew to the local clock so
+        // a claim at the datetime limit cannot overflow during validation.
+        let seconds = now.unix_timestamp();
+        let skew = self.config.clock_skew_seconds;
+        if Timestamp::from_unix_timestamp(claims.exp).is_none()
+            || claims.exp <= seconds.saturating_sub(skew)
+        {
             return Err(ClaimValidationFailure::new(
                 GatewayError::ExpiredEntraToken,
                 "token_expired",
@@ -593,8 +598,7 @@ impl EntraJwtVerifier {
         }
         if claims
             .nbf
-            .and_then(timestamp_to_datetime)
-            .is_some_and(|not_before| not_before - skew > now)
+            .is_some_and(|not_before| not_before > seconds.saturating_add(skew))
         {
             return Err(ClaimValidationFailure::new(
                 GatewayError::InvalidEntraToken,
@@ -603,8 +607,7 @@ impl EntraJwtVerifier {
         }
         if claims
             .iat
-            .and_then(timestamp_to_datetime)
-            .is_some_and(|issued_at| issued_at - skew > now)
+            .is_some_and(|issued_at| issued_at > seconds.saturating_add(skew))
         {
             return Err(ClaimValidationFailure::new(
                 GatewayError::InvalidEntraToken,
@@ -669,7 +672,7 @@ impl EntraJwtVerifier {
             // JWT temporal validation above and endpoint expiry use the same tolerance.
             // Signed Apigee authorization retains its separate strict expiry check.
             let authorization_time = now
-                .timestamp()
+                .unix_timestamp()
                 .saturating_sub(self.config.clock_skew_seconds);
             endpoint
                 .authorize(&identity, authorization_time, Some(&self.config.audience))
@@ -1143,10 +1146,6 @@ fn algorithm_to_jsonwebtoken(algorithm: &str) -> Option<Algorithm> {
     }
 }
 
-fn timestamp_to_datetime(timestamp: i64) -> Option<DateTime<Utc>> {
-    DateTime::from_timestamp(timestamp, 0)
-}
-
 fn audience_contains(audience: &serde_json::Value, expected: &str) -> bool {
     match audience {
         serde_json::Value::String(value) => value == expected,
@@ -1321,7 +1320,7 @@ mod tests {
     }
 
     fn valid_claims() -> serde_json::Value {
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().unix_timestamp();
         json!({
             "iss": "https://login.microsoftonline.com/tenant-1/v2.0",
             "aud": "api://relayna-gateway",
@@ -1433,7 +1432,7 @@ mod tests {
             Some("Bearer invalid"),
         ] {
             assert!(verifier
-                .verify_authorization(header, Utc::now())
+                .verify_authorization(header, Timestamp::now())
                 .await
                 .is_err());
         }
@@ -1441,7 +1440,7 @@ mod tests {
         let no_kid = encode(&Header::new(Algorithm::RS256), &claims, &key.encoding_key).unwrap();
         assert_eq!(
             verifier
-                .verify_token(&no_kid, Utc::now())
+                .verify_token(&no_kid, Timestamp::now())
                 .await
                 .unwrap_err(),
             GatewayError::InvalidEntraToken
@@ -1451,7 +1450,7 @@ mod tests {
         let wrong_alg = encode(&header, &claims, &EncodingKey::from_secret(b"fixture")).unwrap();
         assert_eq!(
             verifier
-                .verify_token(&wrong_alg, Utc::now())
+                .verify_token(&wrong_alg, Timestamp::now())
                 .await
                 .unwrap_err(),
             GatewayError::InvalidEntraToken
@@ -1466,7 +1465,7 @@ mod tests {
             let verifier = EntraJwtVerifier::new_with_jwks_for_tests(config(), vec![jwk]);
             assert_eq!(
                 verifier
-                    .verify_token(&token(&key, claims.clone()), Utc::now())
+                    .verify_token(&token(&key, claims.clone()), Timestamp::now())
                     .await
                     .unwrap_err(),
                 GatewayError::InvalidEntraToken
@@ -1485,12 +1484,12 @@ mod tests {
             ),
             (
                 "nbf",
-                json!(Utc::now().timestamp() + 3600),
+                json!(Timestamp::now().unix_timestamp() + 3600),
                 GatewayError::InvalidEntraToken,
             ),
             (
                 "iat",
-                json!(Utc::now().timestamp() + 3600),
+                json!(Timestamp::now().unix_timestamp() + 3600),
                 GatewayError::InvalidEntraToken,
             ),
             ("ver", json!("3.0"), GatewayError::InvalidEntraToken),
@@ -1499,7 +1498,7 @@ mod tests {
             claims[field] = value;
             assert_eq!(
                 verifier
-                    .verify_token(&token(&key, claims), Utc::now())
+                    .verify_token(&token(&key, claims), Timestamp::now())
                     .await
                     .unwrap_err(),
                 error
@@ -1561,7 +1560,7 @@ mod tests {
             cfg.oidc_discovery_url = format!("http://{addr}/discovery");
             let verifier = EntraJwtVerifier::new(cfg).unwrap();
             let error = verifier
-                .verify_token(&token(&key, valid_claims()), Utc::now())
+                .verify_token(&token(&key, valid_claims()), Timestamp::now())
                 .await
                 .unwrap_err();
             assert_eq!(
@@ -1606,7 +1605,7 @@ mod tests {
             let verifier = EntraJwtVerifier::new(cfg).unwrap();
             assert_eq!(
                 verifier
-                    .verify_token(&token(&key, valid_claims()), Utc::now())
+                    .verify_token(&token(&key, valid_claims()), Timestamp::now())
                     .await
                     .unwrap_err(),
                 GatewayError::InvalidEntraToken
@@ -1621,7 +1620,7 @@ mod tests {
         let token = token(&key, valid_claims());
 
         let identity = verifier
-            .verify_authorization(Some(&format!("Bearer {token}")), Utc::now())
+            .verify_authorization(Some(&format!("Bearer {token}")), Timestamp::now())
             .await
             .expect("identity");
 
@@ -1647,7 +1646,7 @@ mod tests {
         let identity = verifier
             .verify_token_for_endpoint(
                 &token,
-                Utc::now(),
+                Timestamp::now(),
                 DEFAULT_ENTRA_DEBUG_CONTEXT,
                 Some(&policy),
             )
@@ -1659,7 +1658,7 @@ mod tests {
             verifier
                 .verify_token_for_endpoint(
                     &token,
-                    Utc::now(),
+                    Timestamp::now(),
                     DEFAULT_ENTRA_DEBUG_CONTEXT,
                     Some(&policy)
                 )
@@ -1668,7 +1667,10 @@ mod tests {
             GatewayError::InvalidEntraAudience
         );
         assert_eq!(
-            verifier.verify_token(&token, Utc::now()).await.unwrap_err(),
+            verifier
+                .verify_token(&token, Timestamp::now())
+                .await
+                .unwrap_err(),
             GatewayError::InvalidEntraAudience
         );
     }
@@ -1676,7 +1678,7 @@ mod tests {
     #[tokio::test]
     async fn endpoint_jwt_expiry_matches_gateway_clock_skew() {
         let key = signing_key("test-kid");
-        let now = DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap();
+        let now = Timestamp::from_unix_timestamp(Timestamp::now().unix_timestamp()).unwrap();
         for skew in [0, 60] {
             let mut config = config();
             config.clock_skew_seconds = skew;
@@ -1688,9 +1690,17 @@ mod tests {
                 allow_apigee: false,
             };
             let verifier = EntraJwtVerifier::new_with_jwks_for_tests(config, vec![key.jwk.clone()]);
+            for (field, value) in [("exp", i64::MAX), ("nbf", i64::MAX), ("iat", i64::MAX)] {
+                let mut claims = valid_claims();
+                claims[field] = json!(value);
+                assert!(verifier
+                    .verify_token(&token(&key, claims), now)
+                    .await
+                    .is_err());
+            }
             for delta in [-61, -60, -59, -1, 0, 1] {
                 let mut claims = valid_claims();
-                claims["exp"] = json!(now.timestamp() + delta);
+                claims["exp"] = json!(now.unix_timestamp() + delta);
                 let token = token(&key, claims);
                 let global = verifier.verify_token(&token, now).await;
                 let endpoint = verifier
@@ -1706,7 +1716,7 @@ mod tests {
             }
             // Clock tolerance must not weaken the endpoint's scope requirements.
             let mut claims = valid_claims();
-            claims["exp"] = json!(now.timestamp() + 1);
+            claims["exp"] = json!(now.unix_timestamp() + 1);
             claims["scp"] = json!("unrelated.scope");
             assert_eq!(
                 verifier
@@ -1731,7 +1741,10 @@ mod tests {
         claims["aud"] = json!("https://graph.microsoft.com");
         let token = token(&key, claims);
 
-        let error = verifier.verify_token(&token, Utc::now()).await.unwrap_err();
+        let error = verifier
+            .verify_token(&token, Timestamp::now())
+            .await
+            .unwrap_err();
 
         assert_eq!(error, GatewayError::InvalidEntraAudience);
     }
@@ -1743,7 +1756,10 @@ mod tests {
         let mut token = token(&key, valid_claims());
         token.push('x');
 
-        let error = verifier.verify_token(&token, Utc::now()).await.unwrap_err();
+        let error = verifier
+            .verify_token(&token, Timestamp::now())
+            .await
+            .unwrap_err();
 
         assert_eq!(error, GatewayError::InvalidEntraToken);
     }
@@ -1753,10 +1769,13 @@ mod tests {
         let key = signing_key("test-kid");
         let verifier = EntraJwtVerifier::new_with_jwks_for_tests(config(), vec![key.jwk.clone()]);
         let mut claims = valid_claims();
-        claims["exp"] = json!(Utc::now().timestamp() - 120);
+        claims["exp"] = json!(Timestamp::now().unix_timestamp() - 120);
         let token = token(&key, claims);
 
-        let error = verifier.verify_token(&token, Utc::now()).await.unwrap_err();
+        let error = verifier
+            .verify_token(&token, Timestamp::now())
+            .await
+            .unwrap_err();
 
         assert_eq!(error, GatewayError::ExpiredEntraToken);
     }
@@ -1769,7 +1788,10 @@ mod tests {
         claims["scp"] = json!("other.scope");
         let token = token(&key, claims);
 
-        let error = verifier.verify_token(&token, Utc::now()).await.unwrap_err();
+        let error = verifier
+            .verify_token(&token, Timestamp::now())
+            .await
+            .unwrap_err();
 
         assert_eq!(error, GatewayError::InsufficientEntraAuthorization);
     }
@@ -1782,7 +1804,10 @@ mod tests {
         claims["hasgroups"] = json!(true);
         let token = token(&key, claims);
 
-        let error = verifier.verify_token(&token, Utc::now()).await.unwrap_err();
+        let error = verifier
+            .verify_token(&token, Timestamp::now())
+            .await
+            .unwrap_err();
 
         assert_eq!(error, GatewayError::InsufficientEntraAuthorization);
     }
@@ -1797,7 +1822,7 @@ mod tests {
         let token = token(&key, valid_claims());
 
         let identity = verifier
-            .verify_token(&token, Utc::now())
+            .verify_token(&token, Timestamp::now())
             .await
             .expect("identity");
 
@@ -1815,7 +1840,10 @@ mod tests {
         let verifier = EntraJwtVerifier::new(config).expect("verifier");
         let token = token(&key, valid_claims());
 
-        let error = verifier.verify_token(&token, Utc::now()).await.unwrap_err();
+        let error = verifier
+            .verify_token(&token, Timestamp::now())
+            .await
+            .unwrap_err();
 
         assert_eq!(error, GatewayError::InvalidEntraToken);
     }
@@ -1863,7 +1891,7 @@ mod tests {
             attempts.spawn(async move {
                 assert_eq!(
                     verifier
-                        .verify_token(&format!("{header}.e30.invalid"), Utc::now())
+                        .verify_token(&format!("{header}.e30.invalid"), Timestamp::now())
                         .await
                         .unwrap_err(),
                     GatewayError::InvalidEntraToken
@@ -1879,7 +1907,7 @@ mod tests {
             "one discovery/JWKS fetch for distinct concurrent unknown IDs"
         );
         verifier
-            .verify_token(&token(&key, valid_claims()), Utc::now())
+            .verify_token(&token(&key, valid_claims()), Timestamp::now())
             .await
             .unwrap();
         assert_eq!(
@@ -1890,7 +1918,7 @@ mod tests {
         *document.lock().unwrap() = jwks_json(&rotated.jwk);
         *verifier.refresh_attempt.lock().await = Some(Instant::now() - JWKS_REFRESH_COOLDOWN);
         verifier
-            .verify_token(&token(&rotated, valid_claims()), Utc::now())
+            .verify_token(&token(&rotated, valid_claims()), Timestamp::now())
             .await
             .unwrap();
         assert_eq!(
@@ -1929,7 +1957,7 @@ mod tests {
             let header =
                 URL_SAFE_NO_PAD.encode(format!(r#"{{"alg":"RS256","kid":"missing-{i}"}}"#));
             assert!(verifier
-                .verify_token(&format!("{header}.e30.invalid"), Utc::now())
+                .verify_token(&format!("{header}.e30.invalid"), Timestamp::now())
                 .await
                 .is_err());
         }

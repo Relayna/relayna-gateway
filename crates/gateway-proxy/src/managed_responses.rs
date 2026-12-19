@@ -21,7 +21,7 @@ struct Turn {
     reserved: bool,
     response_bytes: usize,
     started: Instant,
-    admitted: chrono::DateTime<Utc>,
+    admitted: Timestamp,
 }
 
 impl Managed {
@@ -151,7 +151,7 @@ where
             features.stream = true;
             features.service_name = route.service_name.clone();
             let model = features.model.clone().ok_or_else(invalid)?;
-            let now = Utc::now();
+            let now = Timestamp::now();
             let id = Uuid::new_v4().to_string();
             socket.turn = Some(Turn {
                 id: id.clone(),
@@ -191,9 +191,9 @@ where
             if let Some(seconds) = policy.max_stream_duration_seconds {
                 ctx.socket_expires_at = ctx
                     .socket_expires_at
-                    .min(now.timestamp() + i64::from(seconds));
+                    .min(now.unix_timestamp() + i64::from(seconds));
             }
-            if Utc::now().timestamp() >= ctx.socket_expires_at {
+            if Timestamp::now().unix_timestamp() >= ctx.socket_expires_at {
                 return Err(GatewayError::PolicyDenied);
             }
             if let RateLimitDecision::Exceeded {
@@ -260,7 +260,7 @@ where
                 }
                 evaluate_policy_limits(
                     ctx.policy.as_ref().ok_or_else(invalid)?,
-                    Utc::now(),
+                    Timestamp::now(),
                     None,
                     i64::try_from(turn.response_bytes).ok(),
                     None,
@@ -349,7 +349,7 @@ where
                 Ok(())
             } else if let Some(amount) = cost {
                 state
-                    .reconcile_budget_reservation(event.key_id, &turn.id, amount, Utc::now())
+                    .reconcile_budget_reservation(event.key_id, &turn.id, amount, Timestamp::now())
                     .await
                     .map(|_| ())
             } else {
