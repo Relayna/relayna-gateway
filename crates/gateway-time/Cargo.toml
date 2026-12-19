@@ -1,0 +1,17 @@
+[package]
+name = "gateway-time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+postgres = ["dep:sqlx"]
+
+[dependencies]
+serde.workspace = true
+sqlx = { workspace = true, optional = true }
+time.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

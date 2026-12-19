@@ -1,11 +1,11 @@
 use super::*;
-use chrono::NaiveDate;
 use futures_util::{stream, StreamExt};
 use gateway_core::{
     observability::{CustomerUsageFilter, CustomerUsageRow},
     usage::valid_customer_id,
 };
 use std::fmt::Write as _;
+use time::Date;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -25,7 +25,7 @@ pub(super) struct CustomerQuery {
 }
 
 impl CustomerQuery {
-    fn dates(&self) -> GatewayResult<(NaiveDate, NaiveDate)> {
+    fn dates(&self) -> GatewayResult<(Date, Date)> {
         if self.project_id.is_none() && self.key_id.is_none()
             || [&self.customer_id, &self.after]
                 .into_iter()
@@ -40,8 +40,8 @@ impl CustomerQuery {
     async fn filter(
         &self,
         store: &dyn GatewayData,
-        start: NaiveDate,
-        end: NaiveDate,
+        start: Date,
+        end: Date,
     ) -> GatewayResult<CustomerUsageFilter> {
         let project_id = match (self.project_id, self.key_id) {
             (None, Some(key_id)) => {
@@ -56,13 +56,8 @@ impl CustomerQuery {
         Ok(CustomerUsageFilter {
             project_id,
             key_id: self.key_id,
-            from: start.and_hms_opt(0, 0, 0).unwrap().and_utc(),
-            to: end
-                .succ_opt()
-                .ok_or(GatewayError::InvalidUsageQuery)?
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc(),
+            from: Timestamp::midnight(start),
+            to: Timestamp::midnight(end.next_day().ok_or(GatewayError::InvalidUsageQuery)?),
             customer_id: self.customer_id.clone(),
         })
     }
@@ -220,8 +215,8 @@ fn export_cursor(rows: &[CustomerUsageRow]) -> Option<String> {
 fn csv_rows(
     rows: &[CustomerUsageRow],
     filter: &CustomerUsageFilter,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
 ) -> String {
     let project = filter
         .project_id

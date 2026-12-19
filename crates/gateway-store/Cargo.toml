@@ -7,7 +7,8 @@ repository.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-chrono.workspace = true
+gateway-time = { workspace = true, features = ["postgres"] }
+time.workspace = true
 gateway-core = { path = "../gateway-core" }
 http.workspace = true
 redis.workspace = true

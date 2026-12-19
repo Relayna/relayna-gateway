@@ -1,9 +1,10 @@
-use chrono::{Duration, Utc};
 use gateway_core::{
     observability::{UsageSection, UsageSectionKind},
     AdminServiceStore, UsageQuery, UsageQueryStore,
 };
 use gateway_store::PostgresStore;
+use gateway_time::Timestamp;
+use time::Duration;
 use uuid::Uuid;
 
 const INSERT_EVENT: &str = "INSERT INTO usage_events (id, key_id, project_id, request_id, created_at, total_tokens, route, provider, status, status_code, latency_ms, estimated_cost) VALUES ($1,$2,$3,$4,$5,$6,'/v1/messages','litellm','success',200,10,1.25)";
@@ -56,7 +57,7 @@ impl Fixture {
         }
     }
 
-    async fn insert(&self, request: &str, at: chrono::DateTime<Utc>, tokens: i64) {
+    async fn insert(&self, request: &str, at: Timestamp, tokens: i64) {
         sqlx::query(INSERT_EVENT)
             .bind(Uuid::new_v4())
             .bind(self.key)
@@ -272,7 +273,7 @@ async fn usage_cursor_keeps_duplicate_ids_and_excludes_late_and_uncommitted_inse
     let Some(f) = Fixture::new().await else {
         return;
     };
-    let at = Utc::now() - Duration::hours(1);
+    let at = Timestamp::now() - Duration::hours(1);
     for tokens in 1..=5 {
         f.insert("reused-request-id", at, tokens).await;
     }
@@ -340,7 +341,7 @@ async fn usage_export_cursor_matches_legacy_order_and_counts_only_scoped_guardra
     let Some(f) = Fixture::new().await else {
         return;
     };
-    let at = Utc::now() - Duration::days(40);
+    let at = Timestamp::now() - Duration::days(40);
     for tokens in 1..=5 {
         f.insert(&format!("request-{tokens}"), at, tokens).await;
     }
@@ -391,7 +392,7 @@ async fn usage_snapshot_keeps_full_epoch_and_legacy_visibility() {
     let Some(f) = Fixture::new().await else {
         return;
     };
-    let at = Utc::now() - Duration::hours(1);
+    let at = Timestamp::now() - Duration::hours(1);
     // Exercise epoch one without advancing the cluster's real transaction ID.
     // The in-progress and later markers have the same low 32 bits as old XIDs.
     for (request, marker) in [
@@ -459,7 +460,7 @@ async fn repricing_between_pages_preserves_every_insertion_and_export_summary() 
         )
         .await
         .unwrap();
-    let at = Utc::now() - Duration::hours(1);
+    let at = Timestamp::now() - Duration::hours(1);
     for number in 1..=5 {
         f.insert(
             &format!("request-{number}"),
@@ -562,7 +563,7 @@ async fn late_guardrail_commits_do_not_change_snapshot_rows_or_summary() {
     let Some(f) = Fixture::new().await else {
         return;
     };
-    let at = Utc::now() - Duration::hours(1);
+    let at = Timestamp::now() - Duration::hours(1);
     f.insert("request-a", at, 1).await;
     f.insert("request-b", at, 1).await;
     sqlx::query(INSERT_GUARDRAIL)

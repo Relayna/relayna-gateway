@@ -18,7 +18,6 @@ use axum::{
     Extension, Json, Router,
 };
 use bytes::Bytes;
-use chrono::{Duration as ChronoDuration, Utc};
 use gateway_core::traffic::{self, TrafficQuery, TrafficStore};
 use gateway_core::CircuitBreakerState;
 use gateway_core::{
@@ -60,10 +59,12 @@ use gateway_core::{
 };
 use gateway_core::{authorization_debug_identity, EntraAuthDebugContext, EntraJwtVerifier};
 use gateway_store::{PostgresStore, RedisReadiness};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use time::Duration as TimeDuration;
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     trace::TraceLayer,
@@ -937,7 +938,7 @@ async fn portal_auth_login(
         nonce: nonce.clone(),
         pkce_verifier: verifier.clone(),
         return_to: safe_return_to(query.return_to.as_deref()),
-        expires_at: Utc::now() + ChronoDuration::seconds(oidc.config.login_ttl_seconds),
+        expires_at: Timestamp::now() + TimeDuration::seconds(oidc.config.login_ttl_seconds),
     };
     if let Err(error) = state.store.create_oidc_login_transaction(transaction).await {
         authorization_debug(
@@ -1083,7 +1084,7 @@ async fn portal_auth_callback(
         .consume_oidc_login_transaction(
             &token_hash(raw_state),
             &token_hash(raw_binding),
-            Utc::now(),
+            Timestamp::now(),
         )
         .await
     {
@@ -1128,7 +1129,7 @@ async fn portal_auth_callback(
         .exchange_code_with_context(
             code,
             &transaction.pkce_verifier,
-            Utc::now(),
+            Timestamp::now(),
             EntraAuthDebugContext::new("portal_oidc", Some(&request_id)),
         )
         .await
@@ -1171,7 +1172,7 @@ async fn portal_auth_callback(
     let bootstrap_match = oidc.admin_bootstrap_policy.authorizes(&identity);
     let member = match state
         .store
-        .upsert_oidc_member(&identity, &oidc.admin_bootstrap_policy, Utc::now())
+        .upsert_oidc_member(&identity, &oidc.admin_bootstrap_policy, Timestamp::now())
         .await
     {
         Ok(member) => member,
@@ -1211,7 +1212,7 @@ async fn portal_auth_callback(
             session_hash: token_hash(&raw_session),
             member_id: member.id,
             csrf_hash: token_hash(&raw_csrf),
-            expires_at: Utc::now() + ChronoDuration::seconds(oidc.config.session_ttl_seconds),
+            expires_at: Timestamp::now() + TimeDuration::seconds(oidc.config.session_ttl_seconds),
         })
         .await
     {
@@ -1371,7 +1372,7 @@ async fn portal_auth_session(State(state): State<AppState>, headers: HeaderMap) 
     };
     let session = match state
         .store
-        .resolve_portal_session(&token_hash(raw_session), Utc::now())
+        .resolve_portal_session(&token_hash(raw_session), Timestamp::now())
         .await
     {
         Ok(Some(session)) if constant_time_eq(&session.csrf_hash, &token_hash(raw_csrf)) => {
@@ -3251,7 +3252,7 @@ async fn simulate_policy(
         .and_then(|_| {
             evaluate_policy_limits(
                 &policy,
-                Utc::now(),
+                Timestamp::now(),
                 request
                     .request_body_bytes
                     .or_else(|| i64::try_from(body_bytes.len()).ok()),
@@ -3877,7 +3878,7 @@ async fn rotate_operator_token(State(state): State<AppState>, headers: HeaderMap
     };
     match state
         .store
-        .rotate_operator_token(&current_raw_token, &material, Utc::now())
+        .rotate_operator_token(&current_raw_token, &material, Timestamp::now())
         .await
     {
         Ok(token) => {
@@ -3958,7 +3959,7 @@ async fn verify_foundry_provider(
     let check = gateway_proxy::verify_foundry_connection(&config).await;
     let result = serde_json::json!({
         "provider_id": provider_id, "configuration_revision": config.revision,
-        "checked_at": Utc::now(), "instance_id": traffic::monitor().instance_id,
+        "checked_at": Timestamp::now(), "instance_id": traffic::monitor().instance_id,
         "identity_method": config.identity.method, "identity": check.identity, "project": check.project,
     });
     if let Err(error) = record_admin_audit(
@@ -4777,7 +4778,7 @@ async fn sync_service_openapi(
     let patch = ServicePatchRequest {
         openapi_source_path: Some(Some(preview.source_path.clone())),
         openapi_schema_hash: Some(Some(preview.schema_hash.clone())),
-        openapi_synced_at: Some(Some(Utc::now())),
+        openapi_synced_at: Some(Some(Timestamp::now())),
         openapi_endpoints: Some(preview.endpoints),
         endpoint_pricing_rules: Some(endpoint_pricing_rules),
         ..ServicePatchRequest::default()
@@ -6519,7 +6520,7 @@ async fn require_portal_session(
     };
     let session = match state
         .store
-        .resolve_portal_session(&token_hash(raw_session), Utc::now())
+        .resolve_portal_session(&token_hash(raw_session), Timestamp::now())
         .await
     {
         Ok(Some(session)) => session,
@@ -6717,7 +6718,7 @@ async fn require_owner_service_access(
     let identity = match verifier
         .verify_authorization_with_context(
             authorization,
-            Utc::now(),
+            Timestamp::now(),
             EntraAuthDebugContext::new("owner_service", Some(&request_id)),
         )
         .await
@@ -6827,7 +6828,7 @@ async fn require_owner_project_identity(
     let identity = match verifier
         .verify_authorization_with_context(
             authorization,
-            Utc::now(),
+            Timestamp::now(),
             EntraAuthDebugContext::new("owner_project", Some(&request_id)),
         )
         .await
@@ -7134,7 +7135,11 @@ async fn require_admin_scopes(
 ) -> Result<OperatorAuthorization, Response> {
     if headers.contains_key(header::AUTHORIZATION) {
         let token = bearer_token(headers).map_err(|error| error_response(headers, error))?;
-        return match state.store.verify_operator_token(token, Utc::now()).await {
+        return match state
+            .store
+            .verify_operator_token(token, Timestamp::now())
+            .await
+        {
             Ok(authorization)
                 if required_scopes
                     .iter()
@@ -7211,7 +7216,11 @@ async fn verify_operator_scope(
     token: &str,
     required_scopes: &[&str],
 ) -> GatewayResult<()> {
-    match state.store.verify_operator_token(token, Utc::now()).await {
+    match state
+        .store
+        .verify_operator_token(token, Timestamp::now())
+        .await
+    {
         Ok(authorization)
             if required_scopes
                 .iter()
@@ -7254,7 +7263,7 @@ async fn require_virtual_key(
 ) -> GatewayResult<gateway_core::AuthenticatedKey> {
     let token = bearer_token(headers)?;
     Authenticator::new(state.store.clone())
-        .authenticate_authorization(Some(&format!("Bearer {token}")), Utc::now())
+        .authenticate_authorization(Some(&format!("Bearer {token}")), Timestamp::now())
         .await
 }
 
@@ -7375,7 +7384,7 @@ struct ActiveHealthCheck {
     ok: bool,
     latency_ms: Option<i64>,
     error_code: Option<String>,
-    checked_at: chrono::DateTime<Utc>,
+    checked_at: Timestamp,
 }
 
 async fn active_health_check(
@@ -7387,7 +7396,7 @@ async fn active_health_check(
     credential: Option<&str>,
     provider: Provider,
 ) -> ActiveHealthCheck {
-    let checked_at = Utc::now();
+    let checked_at = Timestamp::now();
     let Some(base_url) = base_url else {
         return ActiveHealthCheck {
             ok: false,
@@ -7481,7 +7490,7 @@ fn provider_health_state_from_check(
         last_error_code: checked.error_code,
         cooldown_until: None,
         checked_at: Some(checked.checked_at),
-        updated_at: Utc::now(),
+        updated_at: Timestamp::now(),
     }
 }
 
@@ -7958,7 +7967,6 @@ fn rewrite_litellm_ui_json_value(value: &mut serde_json::Value, upstream_base_ur
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use gateway_core::{
         admin::{AdminKeyUsageSummary, AdminPolicyResponse, ProjectUsageSummary},
         auth::StoredVirtualKey,
@@ -7972,6 +7980,7 @@ mod tests {
         StoredStudioConnection, StudioConnectionPatchRequest, UsageBreakdown, UsageExportRow,
         UsagePage, UsageServiceTimeseriesPoint, UsageStatus, UsageSummary, UsageTimeseriesPoint,
     };
+    use gateway_time::Timestamp;
     use std::{
         collections::BTreeMap,
         io::{Read, Write},
@@ -8079,7 +8088,7 @@ mod tests {
             &self,
             identity: &EntraIdentityContext,
             bootstrap_policy: &PortalAdminBootstrapPolicy,
-            now: chrono::DateTime<Utc>,
+            now: Timestamp,
         ) -> GatewayResult<PortalMember> {
             let login = PortalMemberLogin::from_identity(identity, bootstrap_policy)?;
             let mut members = self.portal_members.lock().expect("lock poisoned");
@@ -8160,7 +8169,7 @@ mod tests {
                         .push(gateway_core::PORTAL_ROLE_ADMIN.to_owned());
                 }
             }
-            member.updated_at = Utc::now();
+            member.updated_at = Timestamp::now();
             Ok(Some(member.clone()))
         }
 
@@ -8196,7 +8205,7 @@ mod tests {
             {
                 return Err(GatewayError::InvalidAccessPayload);
             }
-            let now = Utc::now();
+            let now = Timestamp::now();
             let mut memberships = self.service_memberships.lock().expect("lock poisoned");
             if let Some(membership) = memberships.iter_mut().find(|membership| {
                 membership.member_id == member_id && membership.service_name == request.service_name
@@ -8261,7 +8270,7 @@ mod tests {
             {
                 return Err(GatewayError::InvalidAccessPayload);
             }
-            let now = Utc::now();
+            let now = Timestamp::now();
             let mut memberships = self.project_memberships.lock().expect("lock poisoned");
             if let Some(membership) = memberships.iter_mut().find(|membership| {
                 membership.member_id == member_id && membership.project_id == request.project_id
@@ -8308,7 +8317,7 @@ mod tests {
             &self,
             request: ManagedIdentityCreateRequest,
         ) -> GatewayResult<gateway_core::ManagedIdentityBinding> {
-            let now = Utc::now();
+            let now = Timestamp::now();
             let identity = gateway_core::ManagedIdentityBinding {
                 id: Uuid::new_v4(),
                 tenant_id: request.tenant_id,
@@ -8355,7 +8364,7 @@ mod tests {
             if let Some(value) = patch.enabled {
                 identity.enabled = value;
             }
-            identity.updated_at = Utc::now();
+            identity.updated_at = Timestamp::now();
             Ok(Some(identity.clone()))
         }
 
@@ -8380,7 +8389,7 @@ mod tests {
             &self,
             request: ManagedIdentityProjectCreateRequest,
         ) -> GatewayResult<gateway_core::ManagedIdentityProjectBinding> {
-            let now = Utc::now();
+            let now = Timestamp::now();
             let identity = gateway_core::ManagedIdentityProjectBinding {
                 id: Uuid::new_v4(),
                 tenant_id: request.tenant_id,
@@ -8430,7 +8439,7 @@ mod tests {
             if let Some(value) = patch.enabled {
                 identity.enabled = value;
             }
-            identity.updated_at = Utc::now();
+            identity.updated_at = Timestamp::now();
             Ok(Some(identity.clone()))
         }
 
@@ -8449,7 +8458,7 @@ mod tests {
             transaction: OidcLoginTransaction,
         ) -> GatewayResult<()> {
             let mut transactions = self.oidc_transactions.lock().expect("lock poisoned");
-            transactions.retain(|stored| stored.expires_at > Utc::now());
+            transactions.retain(|stored| stored.expires_at > Timestamp::now());
             transactions.push(transaction);
             Ok(())
         }
@@ -8458,7 +8467,7 @@ mod tests {
             &self,
             state_hash: &str,
             binding_hash: &str,
-            now: chrono::DateTime<Utc>,
+            now: Timestamp,
         ) -> GatewayResult<Option<OidcLoginTransaction>> {
             let mut transactions = self.oidc_transactions.lock().expect("lock poisoned");
             let Some(position) = transactions.iter().position(|transaction| {
@@ -8482,7 +8491,7 @@ mod tests {
         async fn resolve_portal_session(
             &self,
             session_hash: &str,
-            now: chrono::DateTime<Utc>,
+            now: Timestamp,
         ) -> GatewayResult<Option<gateway_core::StoredPortalSession>> {
             if self.store_fault == Some("resolve_portal_session") {
                 return Err(GatewayError::StoreUnavailable);
@@ -8713,7 +8722,7 @@ mod tests {
                 request_id: event.request_id,
                 ip: event.ip,
                 user_agent: event.user_agent,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             };
             self.audit_events
                 .lock()
@@ -8794,7 +8803,7 @@ mod tests {
                 }
             }
 
-            connection.updated_at = Some(Utc::now());
+            connection.updated_at = Some(Timestamp::now());
             *stored = Some(connection.clone());
             Ok(connection)
         }
@@ -8816,7 +8825,7 @@ mod tests {
         ) -> GatewayResult<StoredGatewayAuthSettings> {
             let mut stored = self.gateway_auth_settings.lock().expect("lock poisoned");
             let mut settings = stored.clone().unwrap_or_default().apply_patch(patch)?;
-            settings.updated_at = Some(Utc::now());
+            settings.updated_at = Some(Timestamp::now());
             *stored = Some(settings.clone());
             Ok(settings)
         }
@@ -9114,8 +9123,8 @@ mod tests {
                     policy_version: policy.policy_version,
                 },
                 guardrail_policy: request.guardrail_policy,
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             };
             *self.admin_key.lock().expect("lock poisoned") = Some(key.clone());
             Ok(key)
@@ -9157,7 +9166,7 @@ mod tests {
                 if let Some(guardrail_patch) = patch.guardrail_policy {
                     key.guardrail_policy = guardrail_patch.apply(key.guardrail_policy.clone())?;
                 }
-                key.updated_at = Utc::now();
+                key.updated_at = Timestamp::now();
             }
             Ok(key.clone())
         }
@@ -9166,7 +9175,7 @@ mod tests {
             let mut key = self.admin_key.lock().expect("lock poisoned");
             if let Some(key) = key.as_mut() {
                 key.disabled = true;
-                key.revoked_at = Some(Utc::now());
+                key.revoked_at = Some(Timestamp::now());
             }
             Ok(key.clone())
         }
@@ -9239,7 +9248,7 @@ mod tests {
             &self,
             request: AdminPolicyLayerUpsert,
         ) -> GatewayResult<gateway_core::AdminPolicyLayerResponse> {
-            let now = Utc::now();
+            let now = Timestamp::now();
             Ok(gateway_core::AdminPolicyLayerResponse {
                 id: Uuid::new_v4(),
                 kind: request.kind,
@@ -9301,7 +9310,7 @@ mod tests {
             request: ProjectCreateRequest,
         ) -> GatewayResult<ProjectResponse> {
             request.validate()?;
-            let now = Utc::now();
+            let now = Timestamp::now();
             let project = ProjectResponse {
                 id: Uuid::new_v4(),
                 name: request.name,
@@ -9390,7 +9399,7 @@ mod tests {
             };
             route.enabled = enabled;
             route.inherits_wildcard = false;
-            route.updated_at = Utc::now();
+            route.updated_at = Timestamp::now();
             Ok(Some(route.clone()))
         }
 
@@ -9405,7 +9414,7 @@ mod tests {
             };
             gateway_core::route_settings::validate_openai_route_mode(route_id, Some(mode))?;
             route.mode = mode;
-            route.updated_at = Utc::now();
+            route.updated_at = Timestamp::now();
             Ok(Some(route.clone()))
         }
 
@@ -9428,7 +9437,7 @@ mod tests {
                 return Ok(None);
             };
             route.enabled = enabled;
-            route.updated_at = Utc::now();
+            route.updated_at = Timestamp::now();
             Ok(Some(route.clone()))
         }
 
@@ -9442,7 +9451,7 @@ mod tests {
                 return Ok(None);
             };
             route.mode = mode;
-            route.updated_at = Utc::now();
+            route.updated_at = Timestamp::now();
             Ok(Some(route.clone()))
         }
 
@@ -9506,7 +9515,7 @@ mod tests {
             if let Some(max_response_body_bytes) = patch.max_response_body_bytes {
                 settings.max_response_body_bytes = max_response_body_bytes;
             }
-            settings.updated_at = Utc::now();
+            settings.updated_at = Timestamp::now();
             Ok(settings.clone())
         }
     }
@@ -9533,7 +9542,7 @@ mod tests {
         if let Some(max_response_body_bytes) = patch.max_response_body_bytes {
             route.max_response_body_bytes = max_response_body_bytes;
         }
-        route.updated_at = Utc::now();
+        route.updated_at = Timestamp::now();
         Ok(Some(route.clone()))
     }
 
@@ -9544,7 +9553,7 @@ mod tests {
             request: ProviderConfigCreateRequest,
         ) -> GatewayResult<ProviderConfigResponse> {
             request.validate()?;
-            let now = Utc::now();
+            let now = Timestamp::now();
             Ok(ProviderConfigResponse {
                 service_name: None,
                 foundry: None,
@@ -9604,7 +9613,7 @@ mod tests {
             {
                 return Err(GatewayError::InvalidProviderConfigPayload);
             }
-            let now = Utc::now();
+            let now = Timestamp::now();
             Ok(LiteLlmCredentialMappingResponse {
                 id: Uuid::new_v4(),
                 scope: request.scope,
@@ -9665,7 +9674,7 @@ mod tests {
             if services.iter().any(|service| service.name == request.name) {
                 return Err(GatewayError::DuplicateService);
             }
-            let now = Utc::now();
+            let now = Timestamp::now();
             let response = ServiceResponse {
                 provider_config_id: None,
                 historical_usage_repricing: None,
@@ -9795,7 +9804,7 @@ mod tests {
             if let Some(credential) = patch.credential {
                 service.credential_configured = credential.is_some();
             }
-            service.updated_at = Utc::now();
+            service.updated_at = Timestamp::now();
             service.missing_runtime_fields = if service.credential_configured {
                 missing_runtime_fields(service.upstream_base_url.as_deref(), Some("configured"))
             } else {
@@ -9824,7 +9833,11 @@ mod tests {
                 return Ok(None);
             };
             service.enabled = enabled;
-            service.disabled_at = if enabled { None } else { Some(Utc::now()) };
+            service.disabled_at = if enabled {
+                None
+            } else {
+                Some(Timestamp::now())
+            };
             Ok(Some(service.clone()))
         }
 
@@ -9841,7 +9854,7 @@ mod tests {
         ) -> GatewayResult<ServiceResponse> {
             request.validate()?;
             let mut services = self.services.lock().expect("lock poisoned");
-            let now = Utc::now();
+            let now = Timestamp::now();
             if let Some(service) = services.iter_mut().find(|service| {
                 service.studio_service_id.as_deref() == Some(&request.studio_service_id)
             }) {
@@ -9952,7 +9965,7 @@ mod tests {
         async fn verify_operator_token(
             &self,
             raw_token: &str,
-            _now: chrono::DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<OperatorAuthorization> {
             if self
                 .operator_tokens
@@ -9982,7 +9995,7 @@ mod tests {
             &self,
             current_raw_token: &str,
             material: &OperatorTokenMaterial,
-            _now: chrono::DateTime<Utc>,
+            _now: Timestamp,
         ) -> GatewayResult<OperatorTokenResponse> {
             let mut tokens = self.operator_tokens.lock().expect("lock poisoned");
             let Some(position) = tokens.iter().position(|token| token == current_raw_token) else {
@@ -10363,9 +10376,9 @@ mod tests {
                     diff,
                     services_json: serde_json::to_value(services)
                         .map_err(|_| GatewayError::InvalidServicePayload)?,
-                    activated_at: Some(Utc::now()),
+                    activated_at: Some(Timestamp::now()),
                     rolled_back_from_version,
-                    created_at: Utc::now(),
+                    created_at: Timestamp::now(),
                 },
                 activated,
             ))
@@ -10586,12 +10599,11 @@ mod tests {
         } else {
             3_600
         };
-        let mut grouped = BTreeMap::<chrono::DateTime<Utc>, Vec<UsageExportRow>>::new();
+        let mut grouped = BTreeMap::<Timestamp, Vec<UsageExportRow>>::new();
         for row in rows {
-            let timestamp = row.created_at.timestamp();
+            let timestamp = row.created_at.unix_timestamp();
             let bucket_timestamp = timestamp.div_euclid(bucket_seconds) * bucket_seconds;
-            let bucket =
-                chrono::DateTime::from_timestamp(bucket_timestamp, 0).expect("valid bucket");
+            let bucket = Timestamp::from_unix_timestamp(bucket_timestamp).expect("valid bucket");
             grouped.entry(bucket).or_default().push(row.clone());
         }
         grouped
@@ -10612,12 +10624,11 @@ mod tests {
         } else {
             3_600
         };
-        let mut grouped = BTreeMap::<(chrono::DateTime<Utc>, String), Vec<UsageExportRow>>::new();
+        let mut grouped = BTreeMap::<(Timestamp, String), Vec<UsageExportRow>>::new();
         for row in rows {
-            let timestamp = row.created_at.timestamp();
+            let timestamp = row.created_at.unix_timestamp();
             let bucket_timestamp = timestamp.div_euclid(bucket_seconds) * bucket_seconds;
-            let bucket =
-                chrono::DateTime::from_timestamp(bucket_timestamp, 0).expect("valid bucket");
+            let bucket = Timestamp::from_unix_timestamp(bucket_timestamp).expect("valid bucket");
             grouped
                 .entry((
                     bucket,
@@ -10741,7 +10752,7 @@ mod tests {
             run_id: None,
             trace_id: None,
             fallback_count: 0,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         }
     }
 
@@ -10749,7 +10760,7 @@ mod tests {
         stored: &StoredVirtualKey,
         guardrail_policy: gateway_core::GuardrailPolicy,
     ) -> AdminKeyResponse {
-        let now = Utc::now();
+        let now = Timestamp::now();
         AdminKeyResponse {
             name: None,
             id: stored.id,
@@ -10810,7 +10821,7 @@ mod tests {
     }
 
     fn operator_response(token_prefix: &str) -> OperatorTokenResponse {
-        let now = Utc::now();
+        let now = Timestamp::now();
         OperatorTokenResponse {
             id: Uuid::new_v4(),
             token_prefix: token_prefix.to_owned(),
@@ -10995,7 +11006,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
             portal_members: Arc::new(Mutex::new(Vec::new())),
             service_memberships: Arc::new(Mutex::new(Vec::new())),
@@ -11011,7 +11022,7 @@ mod tests {
     }
 
     fn default_openai_routes() -> Vec<OpenAiRouteSetting> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         vec![
             OpenAiRouteSetting {
                 enabled: false,
@@ -11027,7 +11038,7 @@ mod tests {
     }
 
     fn default_anthropic_routes() -> Vec<OpenAiRouteSetting> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         vec![
             test_route_setting("messages", "/v1/messages", now),
             test_route_setting("messages-count-tokens", "/v1/messages/count_tokens", now),
@@ -11113,7 +11124,7 @@ mod tests {
     fn test_route_setting(
         route_id: &str,
         route: &str,
-        updated_at: chrono::DateTime<Utc>,
+        updated_at: Timestamp,
     ) -> OpenAiRouteSetting {
         OpenAiRouteSetting {
             route_id: route_id.to_owned(),
@@ -11240,7 +11251,7 @@ mod tests {
     }
 
     fn active_portal_member(admin: bool) -> PortalMember {
-        let now = Utc::now();
+        let now = Timestamp::now();
         PortalMember {
             id: Uuid::new_v4(),
             tenant_id: "tenant-test".to_owned(),
@@ -11300,7 +11311,7 @@ mod tests {
                 session_hash: token_hash(&raw_session),
                 member_id: member.id,
                 csrf_hash: token_hash(&raw_csrf),
-                expires_at: Utc::now() + ChronoDuration::hours(1),
+                expires_at: Timestamp::now() + TimeDuration::hours(1),
             });
         (raw_session, raw_csrf)
     }
@@ -11502,8 +11513,8 @@ mod tests {
             id: project_id,
             name: "test project".into(),
             service_names: vec![],
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         });
         let (session, csrf) = seed_portal_session(&store, member);
         let app = router_with_state(test_state(store.clone()));
@@ -12238,7 +12249,7 @@ mod tests {
     }
 
     fn openapi_test_service(upstream_base_url: String) -> ServiceResponse {
-        let now = Utc::now();
+        let now = Timestamp::now();
         ServiceResponse {
             provider_config_id: None,
             historical_usage_repricing: None,
@@ -12392,7 +12403,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
 
@@ -12463,7 +12474,7 @@ mod tests {
             &store,
             &pending_identity,
             &bootstrap_policy,
-            Utc::now(),
+            Timestamp::now(),
         )
         .await
         .expect("pending member");
@@ -12523,8 +12534,8 @@ mod tests {
                 member_id: owner_id,
                 service_name: "orders".to_owned(),
                 role: ServiceMemberRole::Owner,
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             });
         let app = router_with_state(test_state(store));
 
@@ -12566,7 +12577,7 @@ mod tests {
         let (raw_session, raw_csrf) = seed_portal_session(&store, owner);
         let allowed_project_id = Uuid::new_v4();
         let denied_project_id = Uuid::new_v4();
-        let now = Utc::now();
+        let now = Timestamp::now();
         store.projects.lock().expect("lock poisoned").extend([
             ProjectResponse {
                 id: allowed_project_id,
@@ -12759,8 +12770,8 @@ mod tests {
                 member_id: owner_id,
                 service_name: "store-error".to_owned(),
                 role: ServiceMemberRole::Viewer,
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             });
         let response = portal_request(
             router_with_state(test_state(store)),
@@ -12826,7 +12837,7 @@ mod tests {
                 run_id: None,
                 trace_id: None,
                 fallback_count: 0,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             },
             UsageEvent {
                 diagnostics: Default::default(),
@@ -12857,7 +12868,7 @@ mod tests {
                 run_id: None,
                 trace_id: None,
                 fallback_count: 0,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             },
             UsageEvent {
                 diagnostics: Default::default(),
@@ -12888,7 +12899,7 @@ mod tests {
                 run_id: None,
                 trace_id: None,
                 fallback_count: 0,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             },
         ]);
         let app = router_with_state(test_state(store.clone()));
@@ -13344,8 +13355,8 @@ mod tests {
             id: Uuid::new_v4(),
             name: name.into(),
             service_names: vec![],
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         };
         store.projects.lock().unwrap().push(project.clone());
         project
@@ -13361,8 +13372,8 @@ mod tests {
             project_id,
             required_role: gateway_core::OWNER_WORKLOAD_ROLE.into(),
             enabled: true,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 
@@ -13373,8 +13384,8 @@ mod tests {
             name: Some("Unused monitor key".into()),
             key_prefix: "rk_live_metadata".into(),
             disabled: true,
-            revoked_at: Some(Utc::now() - ChronoDuration::hours(1)),
-            expires_at: Some(Utc::now() - ChronoDuration::days(1)),
+            revoked_at: Some(Timestamp::now() - TimeDuration::hours(1)),
+            expires_at: Some(Timestamp::now() - TimeDuration::days(1)),
         }
     }
 
@@ -13407,8 +13418,8 @@ mod tests {
             "iss": issuer, "aud": "discovery-api", "tid": "discovery-tenant", "ver": "2.0",
             "azp": "discovery-client", "oid": "discovery-object",
             "roles": [gateway_core::OWNER_WORKLOAD_ROLE],
-            "exp": (Utc::now() + ChronoDuration::hours(1)).timestamp(),
-            "nbf": (Utc::now() - ChronoDuration::hours(2)).timestamp(),
+            "exp": (Timestamp::now() + TimeDuration::hours(1)).unix_timestamp(),
+            "nbf": (Timestamp::now() - TimeDuration::hours(2)).unix_timestamp(),
         });
         let store = default_store();
         let allowed = discovery_project(&store, "Allowed");
@@ -13502,7 +13513,7 @@ mod tests {
             ),
             (
                 "exp",
-                serde_json::json!((Utc::now() - ChronoDuration::hours(1)).timestamp()),
+                serde_json::json!((Timestamp::now() - TimeDuration::hours(1)).unix_timestamp()),
                 StatusCode::UNAUTHORIZED,
             ),
             (
@@ -13637,8 +13648,8 @@ mod tests {
                 member_id: member.id,
                 project_id: allowed.id,
                 role: ServiceMemberRole::Owner,
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             });
         let (session, csrf) = seed_portal_session(&store, member);
         let app = router_with_state(test_state(store.clone()));
@@ -13769,8 +13780,8 @@ mod tests {
                 id: project_id,
                 name: "Development project".into(),
                 service_names: vec!["orders".into()],
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             });
         store
             .managed_identities
@@ -13785,8 +13796,8 @@ mod tests {
                 service_name: "orders".into(),
                 required_role: gateway_core::OWNER_WORKLOAD_ROLE.into(),
                 enabled: true,
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             });
         store
             .managed_identity_projects
@@ -13801,8 +13812,8 @@ mod tests {
                 project_id,
                 required_role: gateway_core::OWNER_WORKLOAD_ROLE.into(),
                 enabled: true,
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
             });
         let portal_config = crate::portal::PortalOidcConfig {
             tenant_id: "00000000-0000-0000-0000-000000000001".into(),
@@ -14437,7 +14448,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
 
@@ -14653,7 +14664,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
 
@@ -14691,7 +14702,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -14735,7 +14746,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15085,7 +15096,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15137,7 +15148,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15309,7 +15320,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15353,7 +15364,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15438,7 +15449,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15488,7 +15499,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15544,7 +15555,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15698,7 +15709,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15803,7 +15814,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -15853,8 +15864,8 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let from = (base.created_at - ChronoDuration::hours(1)).to_rfc3339();
-        let to = (base.created_at + ChronoDuration::hours(1)).to_rfc3339();
+        let from = (base.created_at - TimeDuration::hours(1)).to_rfc3339();
+        let to = (base.created_at + TimeDuration::hours(1)).to_rfc3339();
         let mut params = url::form_urlencoded::Serializer::new(String::new());
         params
             .append_pair("stream", "true")
@@ -15990,7 +16001,7 @@ mod tests {
                 run_id: Some("run-1".to_owned()),
                 trace_id: Some("4bf92f3577b34da6a3ce929d0e0e4736".to_owned()),
                 fallback_count: 1,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             },
             UsageEvent {
                 diagnostics: Default::default(),
@@ -16021,7 +16032,7 @@ mod tests {
                 run_id: Some("run-2".to_owned()),
                 trace_id: None,
                 fallback_count: 0,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             },
         ]);
         let app = router_with_state(test_state(store));
@@ -16120,9 +16131,7 @@ mod tests {
         let store = default_store();
         let key_id = Uuid::new_v4();
         let project_id = Uuid::new_v4();
-        let bucket = chrono::DateTime::parse_from_rfc3339("2026-07-04T15:22:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let bucket = "2026-07-04T15:22:00Z".parse::<Timestamp>().expect("time");
         store.events.lock().expect("events lock").extend([
             UsageEvent {
                 diagnostics: Default::default(),
@@ -16232,9 +16241,7 @@ mod tests {
         let key_a = Uuid::new_v4();
         let key_b = Uuid::new_v4();
         let key_c = Uuid::new_v4();
-        let created_at = chrono::DateTime::parse_from_rfc3339("2026-08-18T10:00:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let created_at = "2026-08-18T10:00:00Z".parse::<Timestamp>().expect("time");
         let base = UsageEvent {
             diagnostics: Default::default(),
             request_id: "project-a-key-a-summarizer-1".to_owned(),
@@ -16375,12 +16382,8 @@ mod tests {
         let store = default_store();
         let key_id = Uuid::new_v4();
         let project_id = Uuid::new_v4();
-        let first_bucket = chrono::DateTime::parse_from_rfc3339("2026-07-04T15:22:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
-        let second_bucket = chrono::DateTime::parse_from_rfc3339("2026-07-04T16:05:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let first_bucket = "2026-07-04T15:22:00Z".parse::<Timestamp>().expect("time");
+        let second_bucket = "2026-07-04T16:05:00Z".parse::<Timestamp>().expect("time");
         store.events.lock().expect("events lock").extend([
             UsageEvent {
                 diagnostics: Default::default(),
@@ -16650,7 +16653,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -17117,7 +17120,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -17472,7 +17475,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -17572,7 +17575,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -17633,7 +17636,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -17730,7 +17733,7 @@ mod tests {
             studio_connection: Arc::new(Mutex::new(None)),
             gateway_auth_settings: Arc::new(Mutex::new(None)),
             litellm_passthrough_settings: Arc::new(Mutex::new(
-                LiteLlmPassthroughSettings::default_with_updated_at(Utc::now()),
+                LiteLlmPassthroughSettings::default_with_updated_at(Timestamp::now()),
             )),
         };
         let app = router_with_state(test_state(store));
@@ -17941,7 +17944,7 @@ mod tests {
                 ok: true,
                 latency_ms: Some(1),
                 error_code: None,
-                checked_at: Utc::now(),
+                checked_at: Timestamp::now(),
             },
         );
         assert_eq!(healthy_state.status, ProviderHealthStatus::Healthy);
@@ -18028,7 +18031,7 @@ mod tests {
         request_id: &str,
         status: &str,
         service_name: Option<&str>,
-        created_at: chrono::DateTime<Utc>,
+        created_at: Timestamp,
     ) -> UsageExportRow {
         UsageExportRow {
             diagnostics: Default::default(),
@@ -18064,9 +18067,9 @@ mod tests {
 
     #[test]
     fn in_memory_usage_helpers_cover_filters_pagination_and_buckets() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-07-22T12:00:00Z")
-            .expect("coverage timestamp")
-            .with_timezone(&Utc);
+        let now = "2026-07-22T12:00:00Z"
+            .parse::<Timestamp>()
+            .expect("coverage timestamp");
         let key = AuthenticatedKey {
             key_id: Uuid::new_v4(),
             project_id: Some(Uuid::new_v4()),
@@ -18086,7 +18089,7 @@ mod tests {
         assert!(usage_event_matches_query(&event, &UsageQuery::default()));
         for query in [
             UsageQuery {
-                from: Some(now + chrono::Duration::seconds(1)),
+                from: Some(now + time::Duration::seconds(1)),
                 ..UsageQuery::default()
             },
             UsageQuery {
@@ -18135,7 +18138,7 @@ mod tests {
 
         let rows = vec![
             coverage_usage_row("one", "success", Some("ocr"), now),
-            coverage_usage_row("two", "failure", None, now + chrono::Duration::hours(2)),
+            coverage_usage_row("two", "failure", None, now + time::Duration::hours(2)),
         ];
         let empty = usage_summary_from_rows(&[]);
         assert_eq!(empty.average_latency_ms, None);
@@ -18153,7 +18156,7 @@ mod tests {
                     &format!("p95-{index}"),
                     "success",
                     Some("ocr"),
-                    now + chrono::Duration::minutes(index),
+                    now + time::Duration::minutes(index),
                 );
                 row.latency_ms = (index + 1) * 10;
                 row
@@ -18182,7 +18185,7 @@ mod tests {
                         &format!("version-{index}"),
                         "success",
                         Some("ocr"),
-                        now + chrono::Duration::seconds(index),
+                        now + time::Duration::seconds(index),
                     );
                     row.service_version = Some(format!("v{index}"));
                     row

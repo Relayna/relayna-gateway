@@ -90,8 +90,8 @@ where
             .as_ref()
             .ok_or(GatewayError::UnsupportedRoute)?
             .clone();
-        let now = Utc::now();
-        let mut expires_at = now.timestamp() + settings.max_session_duration_seconds as i64;
+        let now = Timestamp::now();
+        let mut expires_at = now.unix_timestamp() + settings.max_session_duration_seconds as i64;
         let (scope, identity) = if ctx.direct_litellm_passthrough {
             self.ensure_litellm_canonical_route_enabled(route.route)
                 .await?;
@@ -152,7 +152,7 @@ where
             evaluate_policy_limits(&policy, now, None, None, None, None, Some(0.0))?;
             check_socket_guardrails(&ctx.guardrail_definitions, &effective.guardrail_policy)?;
             if let Some(seconds) = policy.max_stream_duration_seconds {
-                expires_at = expires_at.min(now.timestamp() + i64::from(seconds));
+                expires_at = expires_at.min(now.unix_timestamp() + i64::from(seconds));
             }
             if let Some(expiry) = ctx
                 .entra_identity
@@ -167,7 +167,7 @@ where
                 .await?
                 .and_then(|stored| stored.expires_at)
             {
-                expires_at = expires_at.min(expiry.timestamp());
+                expires_at = expires_at.min(expiry.unix_timestamp());
             }
             if ctx.managed.is_some() {
                 if let Some((binding, config)) = &ctx.foundry {
@@ -212,7 +212,7 @@ where
             ctx.policy = Some(policy);
             (scope, key.key_id)
         };
-        if expires_at <= now.timestamp() {
+        if expires_at <= now.unix_timestamp() {
             return Err(GatewayError::PolicyDenied);
         }
         ctx.socket_lease = Some(self.connection_limits.acquire(
@@ -226,7 +226,7 @@ where
         ctx.socket_expires_at = expires_at;
         ctx.is_streaming = true;
         if let Some(socket) = &mut ctx.traffic.diagnostics.websocket {
-            socket.session_expires_at = chrono::DateTime::from_timestamp(expires_at, 0);
+            socket.session_expires_at = Timestamp::from_unix_timestamp(expires_at);
         }
         let idle = Some(Duration::from_millis(settings.idle_timeout_ms));
         session.as_downstream_mut().set_read_timeout(idle);
