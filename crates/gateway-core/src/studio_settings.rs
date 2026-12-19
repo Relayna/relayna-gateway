@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -21,7 +21,7 @@ pub struct StudioConnectionEnv {
 pub struct StoredStudioConnection {
     pub base_url: Option<String>,
     pub bearer_token_secret: Option<String>,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub struct EffectiveStudioConnection {
     pub base_url: Option<String>,
     pub token: Option<String>,
     pub source: StudioConnectionSource,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub struct StudioConnectionResponse {
     pub base_url: Option<String>,
     pub token_configured: bool,
     pub source: StudioConnectionSource,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

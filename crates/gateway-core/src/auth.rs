@@ -5,8 +5,8 @@ use argon2::{
     Argon2,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use gateway_telemetry::{record_auth_admission_event, AuthAdmissionEvent};
+use gateway_time::Timestamp;
 use std::{
     sync::Arc,
     time::{Duration as StdDuration, Instant},
@@ -110,8 +110,8 @@ pub struct StoredVirtualKey {
     pub key_prefix: String,
     pub key_hash: String,
     pub disabled: bool,
-    pub revoked_at: Option<DateTime<Utc>>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
+    pub expires_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,7 +125,7 @@ pub struct AuthenticatedKey {
 pub trait VirtualKeyLookup: Send + Sync {
     async fn find_by_prefix(&self, prefix: &str) -> GatewayResult<Option<StoredVirtualKey>>;
 
-    async fn mark_key_used(&self, _key_id: Uuid, _used_at: DateTime<Utc>) -> GatewayResult<()> {
+    async fn mark_key_used(&self, _key_id: Uuid, _used_at: Timestamp) -> GatewayResult<()> {
         Ok(())
     }
 }
@@ -139,7 +139,7 @@ where
         (**self).find_by_prefix(prefix).await
     }
 
-    async fn mark_key_used(&self, key_id: Uuid, used_at: DateTime<Utc>) -> GatewayResult<()> {
+    async fn mark_key_used(&self, key_id: Uuid, used_at: Timestamp) -> GatewayResult<()> {
         (**self).mark_key_used(key_id, used_at).await
     }
 }
@@ -164,7 +164,7 @@ where
     pub async fn authenticate_authorization(
         &self,
         authorization: Option<&str>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<AuthenticatedKey> {
         let authorization = authorization.ok_or(GatewayError::MissingAuthorization)?;
         if authorization.len() > crate::auth_admission::MAX_KEY_BYTES + 16 {
@@ -177,7 +177,7 @@ where
     pub async fn authenticate_raw_key(
         &self,
         raw_key: Option<&str>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<AuthenticatedKey> {
         let raw_key = raw_key.ok_or(GatewayError::MissingAuthorization)?;
         if raw_key.len() > crate::auth_admission::MAX_KEY_BYTES + 16 {
@@ -190,15 +190,14 @@ where
     async fn authenticate_virtual_key(
         &self,
         key: VirtualKey,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<AuthenticatedKey> {
         let _lookup = self
             .lookup_slots
             .try_acquire()
             .map_err(|_| overload(AuthAdmissionEvent::LookupFull))?;
         let started = Instant::now();
-        let current_time =
-            || now + chrono::Duration::from_std(started.elapsed()).unwrap_or_default();
+        let current_time = || now + time::Duration::try_from(started.elapsed()).unwrap_or_default();
         let mut stored = self
             .store
             .find_by_prefix(key.prefix())
@@ -246,7 +245,7 @@ where
     }
 }
 
-fn validate_key_state(stored: &StoredVirtualKey, now: DateTime<Utc>) -> GatewayResult<()> {
+fn validate_key_state(stored: &StoredVirtualKey, now: Timestamp) -> GatewayResult<()> {
     if stored.revoked_at.is_some() {
         return Err(GatewayError::RevokedVirtualKey);
     }
@@ -305,8 +304,8 @@ mod tests {
         password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
         Argon2,
     };
-    use chrono::Duration;
     use std::sync::{Arc, Mutex};
+    use time::Duration;
 
     static AUTH_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -325,7 +324,8 @@ mod tests {
                 let raw = raw.clone();
                 let auth = Authenticator::new(lookup.clone());
                 requests.push(tokio::spawn(async move {
-                    auth.authenticate_raw_key(Some(&raw), Utc::now()).await
+                    auth.authenticate_raw_key(Some(&raw), Timestamp::now())
+                        .await
                 }));
             }
             tokio::time::timeout(StdDuration::from_millis(200), async {
@@ -345,11 +345,11 @@ mod tests {
                     Some(GatewayError::DisabledVirtualKey)
                 }
                 1 => {
-                    refreshed.revoked_at = Some(Utc::now());
+                    refreshed.revoked_at = Some(Timestamp::now());
                     Some(GatewayError::RevokedVirtualKey)
                 }
                 2 => {
-                    refreshed.expires_at = Some(Utc::now());
+                    refreshed.expires_at = Some(Timestamp::now());
                     Some(GatewayError::ExpiredVirtualKey)
                 }
                 3 => {
@@ -390,7 +390,10 @@ mod tests {
         let held = KEY_VERIFICATION_SLOTS.acquire_many(2).await.unwrap();
         let spawn = |secret: String| {
             let auth = Authenticator::new(lookup.clone());
-            tokio::spawn(async move { auth.authenticate_raw_key(Some(&secret), Utc::now()).await })
+            tokio::spawn(async move {
+                auth.authenticate_raw_key(Some(&secret), Timestamp::now())
+                    .await
+            })
         };
         let first = spawn(raw.clone());
         while KEY_VERIFICATION_WAITERS.available_permits() != 7 {
@@ -535,7 +538,7 @@ mod tests {
             lookup_slots: &SLOTS,
         };
         assert_eq!(
-            auth.authenticate_raw_key(Some("rk_live_1234567890"), Utc::now())
+            auth.authenticate_raw_key(Some("rk_live_1234567890"), Timestamp::now())
                 .await,
             Err(GatewayError::AuthenticationOverloaded)
         );
@@ -546,7 +549,8 @@ mod tests {
             format!("rk_live_{}", "x".repeat(1024)),
         ] {
             assert_eq!(
-                auth.authenticate_raw_key(Some(&raw), Utc::now()).await,
+                auth.authenticate_raw_key(Some(&raw), Timestamp::now())
+                    .await,
                 Err(GatewayError::MalformedAuthorization)
             );
         }
@@ -609,7 +613,7 @@ mod tests {
             let raw = format!("rk_live_{}", Uuid::new_v4().simple());
             let initial = stored(&raw);
             let mut refreshed = initial.clone();
-            let now = Utc::now();
+            let now = Timestamp::now();
             let expected = match change {
                 0 => {
                     refreshed.disabled = true;
@@ -707,7 +711,7 @@ mod tests {
         };
 
         let authenticated = Authenticator::new(lookup)
-            .authenticate_authorization(Some(&format!("Bearer {raw}")), Utc::now())
+            .authenticate_authorization(Some(&format!("Bearer {raw}")), Timestamp::now())
             .await
             .expect("authenticated");
 
@@ -723,7 +727,7 @@ mod tests {
         };
 
         let authenticated = Authenticator::new(lookup)
-            .authenticate_raw_key(Some(raw), Utc::now())
+            .authenticate_raw_key(Some(raw), Timestamp::now())
             .await
             .expect("authenticated");
 
@@ -741,7 +745,7 @@ mod tests {
         let requests = async {
             for _ in 0..4 {
                 authenticator
-                    .authenticate_raw_key(Some(&raw), Utc::now())
+                    .authenticate_raw_key(Some(&raw), Timestamp::now())
                     .await
                     .expect("authenticated");
             }
@@ -773,7 +777,7 @@ mod tests {
         };
         assert_eq!(
             Authenticator::new(lookup)
-                .authenticate_raw_key(Some(&wrong_secret), Utc::now())
+                .authenticate_raw_key(Some(&wrong_secret), Timestamp::now())
                 .await
                 .unwrap_err(),
             GatewayError::InvalidVirtualKey
@@ -790,7 +794,7 @@ mod tests {
         };
         let authenticator = Authenticator::new(lookup.clone());
         authenticator
-            .authenticate_raw_key(Some(&raw), Utc::now())
+            .authenticate_raw_key(Some(&raw), Timestamp::now())
             .await
             .unwrap();
         let held = KEY_VERIFICATION_SLOTS.acquire_many(2).await.unwrap();
@@ -798,7 +802,7 @@ mod tests {
         lookup.value.lock().unwrap().as_mut().unwrap().project_id = changed_project;
         let hit = tokio::time::timeout(
             std::time::Duration::from_secs(2),
-            authenticator.authenticate_raw_key(Some(&raw), Utc::now()),
+            authenticator.authenticate_raw_key(Some(&raw), Timestamp::now()),
         )
         .await;
         drop(held);
@@ -811,12 +815,12 @@ mod tests {
         ] {
             let mut changed = value.clone();
             changed.disabled = disabled;
-            changed.revoked_at = revoked.then(Utc::now);
-            changed.expires_at = expired.then(|| Utc::now() - Duration::seconds(1));
+            changed.revoked_at = revoked.then(Timestamp::now);
+            changed.expires_at = expired.then(|| Timestamp::now() - Duration::seconds(1));
             *lookup.value.lock().unwrap() = Some(changed);
             assert_eq!(
                 authenticator
-                    .authenticate_raw_key(Some(&raw), Utc::now())
+                    .authenticate_raw_key(Some(&raw), Timestamp::now())
                     .await,
                 Err(expected)
             );
@@ -824,7 +828,7 @@ mod tests {
         *lookup.value.lock().unwrap() = None;
         assert_eq!(
             authenticator
-                .authenticate_raw_key(Some(&raw), Utc::now())
+                .authenticate_raw_key(Some(&raw), Timestamp::now())
                 .await,
             Err(GatewayError::InvalidVirtualKey)
         );
@@ -835,17 +839,17 @@ mod tests {
         *lookup.value.lock().unwrap() = Some(rotated);
         assert_eq!(
             authenticator
-                .authenticate_raw_key(Some(&raw), Utc::now())
+                .authenticate_raw_key(Some(&raw), Timestamp::now())
                 .await,
             Err(GatewayError::InvalidVirtualKey)
         );
         authenticator
-            .authenticate_raw_key(Some(&new_raw), Utc::now())
+            .authenticate_raw_key(Some(&new_raw), Timestamp::now())
             .await
             .unwrap();
         assert_eq!(
             authenticator
-                .authenticate_raw_key(Some(&format!("{new_raw}_wrong")), Utc::now())
+                .authenticate_raw_key(Some(&format!("{new_raw}_wrong")), Timestamp::now())
                 .await,
             Err(GatewayError::InvalidVirtualKey)
         );
@@ -869,7 +873,7 @@ mod tests {
                     Ok(Some(self.key.clone()))
                 }
             }
-            async fn mark_key_used(&self, _: Uuid, _: DateTime<Utc>) -> GatewayResult<()> {
+            async fn mark_key_used(&self, _: Uuid, _: Timestamp) -> GatewayResult<()> {
                 self.used.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
@@ -883,7 +887,7 @@ mod tests {
         let authenticator = Authenticator::new(lookup.clone());
         for _ in 0..2 {
             authenticator
-                .authenticate_raw_key(Some(&raw), Utc::now())
+                .authenticate_raw_key(Some(&raw), Timestamp::now())
                 .await
                 .unwrap();
         }
@@ -891,7 +895,7 @@ mod tests {
         lookup.unavailable.store(true, Ordering::SeqCst);
         assert_eq!(
             authenticator
-                .authenticate_raw_key(Some(&raw), Utc::now())
+                .authenticate_raw_key(Some(&raw), Timestamp::now())
                 .await,
             Err(GatewayError::StoreUnavailable)
         );
@@ -1012,7 +1016,7 @@ mod tests {
         };
 
         let err = Authenticator::new(lookup)
-            .authenticate_authorization(Some(&format!("Bearer {raw}")), Utc::now())
+            .authenticate_authorization(Some(&format!("Bearer {raw}")), Timestamp::now())
             .await
             .unwrap_err();
 
@@ -1024,13 +1028,13 @@ mod tests {
         let _auth_test = AUTH_TEST_LOCK.lock().await;
         let raw = "rk_live_1234567890abcdef";
         let mut key = stored(raw);
-        key.expires_at = Some(Utc::now() - Duration::minutes(1));
+        key.expires_at = Some(Timestamp::now() - Duration::minutes(1));
         let lookup = MemoryLookup {
             value: Arc::new(Mutex::new(Some(key))),
         };
 
         let err = Authenticator::new(lookup)
-            .authenticate_authorization(Some(&format!("Bearer {raw}")), Utc::now())
+            .authenticate_authorization(Some(&format!("Bearer {raw}")), Timestamp::now())
             .await
             .unwrap_err();
 
@@ -1043,13 +1047,13 @@ mod tests {
         let raw = "rk_live_1234567890abcdef";
         let mut key = stored(raw);
         key.disabled = false;
-        key.revoked_at = Some(Utc::now());
+        key.revoked_at = Some(Timestamp::now());
         let lookup = MemoryLookup {
             value: Arc::new(Mutex::new(Some(key))),
         };
 
         let err = Authenticator::new(lookup)
-            .authenticate_authorization(Some(&format!("Bearer {raw}")), Utc::now())
+            .authenticate_authorization(Some(&format!("Bearer {raw}")), Timestamp::now())
             .await
             .unwrap_err();
 

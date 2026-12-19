@@ -142,6 +142,82 @@ Follow the [interaction receipt](#send-an-interaction) to a worker decision.
 The review example has no finish command. For conversational services,
 see [conversation commands and snapshots](#enable-conversation-commands).
 
+## Register a Relayna Bridge
+
+For SDK 1.19.0, use a **new isolated origin and registration**. Bridge
+mode requires a verified delegated Entra user with a tenant, object ID,
+expiry and the configured scope, plus the usual virtual key and explicit
+service grant. Configure [endpoint identity](websocket-transport.md)
+on every replica first. A shared key or an application role alone cannot
+identify the owner. Keep the SDK private and authenticate Gateway there.
+Do not point a second, less restrictive route at the same task state.
+
+The example assumes an authenticated SDK origin on loopback, a configured
+Entra verifier and an operator with service write permission. Set
+`CONTROL`, `ADMIN`, `PROJECT_ID` and `BRIDGE_ACCESS_TOKEN` in the operator shell.
+Use TLS outside loopback. Choose only the transports installed on this origin.
+
+```bash
+jq -n --arg project "$PROJECT_ID" '{
+  name:"reports", project_id:$project, route_pattern:"/services/reports/*",
+  upstream_base_url:"http://127.0.0.1:8090", allowed_methods:["GET","POST"],
+  credential:env.BRIDGE_ACCESS_TOKEN, cost_mode:"none",
+  access:{relayna_tasks:true, entra:{required_scopes:["invoke"]},
+          relayna_bridge:{websocket:{},mcp_tasks:true}}
+}' | curl -fsS -H "Authorization: Bearer $ADMIN" --json @- "$CONTROL/admin-ui/admin/services"
+```
+
+An empty `relayna_bridge` object enables ownership on portable HTTP and
+SSE alone. The nested `websocket` object accepts the [normal socket limits](websocket-transport.md#registered-services).
+Never set the generic sibling `access.websocket` on a task registration.
+Conversation mode is separate. Grant streaming for SSE and WebSocket
+and allow tools for MCP tools/call.
+The SDK service must mount its portable router, and optionally
+`status_websocket_router` and the stateless JSON `task_server` app at the
+same origin. See the [runnable two-backend test](https://github.com/Relayna/relayna-gateway/tree/main/tests/bridge).
+SDK 1.19.0 portable discovery does not attest to either optional mount.
+
+With the caller's `PROXY`, `USER_JWT` and `RELAYNA_KEY`, discover the
+user's task prefix. Keep the full ID for every retry, read and action.
+
+```bash
+auth=(-H "Authorization: Bearer $USER_JWT" -H "X-Relayna-Key: $RELAYNA_KEY")
+prefix=$(curl -fsS "${auth[@]}" -o /dev/null -w '%header{x-relayna-task-prefix}' \
+  "$PROXY/services/reports/relayna/capabilities")
+test -n "$prefix" && task="$prefix.$(uuidgen)" &&
+curl -fsS "${auth[@]}" --json "{\"task_id\":\"$task\",\"payload\":{\"month\":\"2026-11\"}}" \
+  "$PROXY/v1/tasks?service=reports"
+```
+
+Append a dot and a fresh local ID, starting with an alphanumeric character.
+Keep the complete ID within 256 characters. Gateway recomputes the prefix
+from the registration name, tenant and user on every request. Knowing it
+does not authorize access. Both aliases, including status, history, events,
+result, usage, cancellation and approval, require that owner. The optional
+socket is a receive-only SDK subscription at `/services/reports/ws/{task_id}`
+with an optional URL-encoded `after` cursor. Reconnect with credentials
+and the last processed event ID. The SDK sends ready, status or gap events.
+Check Origin in the SDK callback. Never put credentials in a URL.
+
+Gateway constructs `X-Relayna-Bridge-Principal` for proxied requests from
+the verified identity and supplies the separate service credential.
+Authenticate the service credential before reading this header in
+`task_server(principal=...)`. Internal output reads use only the service
+credential after Gateway checks ownership. Keep durable SDK owner records.
+Do not use a constant principal. Use `POST /services/reports/mcp` with the
+SDK 2026-07-28 protocol and matching MCP-Method and JSON-RPC method.
+Only server/discover, tools/list, tools/call, tasks/get and tasks/cancel
+are routed. MCP IDs stay in this owner-checked namespace. This requires
+a standard cancellable read-only text service. An MCPBridge worker calling
+a remote tool is independent of this agent interface.
+
+Existing task-only and generic registrations retain their access model.
+No SQL changes are needed. Drain old work before switching. Existing
+unprefixed IDs cannot be imported. For rollback, disable the registration,
+drain sockets, then replace access without `relayna_bridge` while disabled
+before rolling binaries back. Keep old state isolated. An enabled Bridge
+rejects an access replacement that drops its ownership setting.
+
 ## Register the SDK service
 
 Register the private HTTP origin. Keep broker addresses and credentials

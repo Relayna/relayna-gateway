@@ -3,7 +3,7 @@ use crate::{
     GatewayError, GatewayResult, ENTRA_DEFAULT_RELAYNA_KEY_HEADER,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use std::sync::{Arc, RwLock};
 
@@ -51,7 +51,7 @@ pub struct StoredGatewayAuthSettings {
     pub clock_skew_seconds: Option<i64>,
     pub apigee_trusted_header_enabled: bool,
     pub apigee_trusted_header_secret: Option<String>,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,14 +61,14 @@ pub struct EffectiveGatewayAuthSettings {
     pub relayna_key_header: String,
     pub entra_auth: Option<EntraAuthConfig>,
     pub apigee_trusted_header: Option<ApigeeTrustedHeaderConfig>,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct GatewayAuthSettingsResponse {
     pub unverified_bearer_enabled: bool,
     pub source: GatewayAuthSettingsSource,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
     pub relayna_key_header: String,
     pub entra: EntraAuthSettingsResponse,
     pub apigee: ApigeeAuthSettingsResponse,

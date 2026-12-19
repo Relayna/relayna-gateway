@@ -10,6 +10,7 @@ use axum::{
 use gateway_core::*;
 use gateway_proxy::{PingoraLiteLlmConfig, RelaynaPingoraProxy};
 use gateway_store::{PostgresStore, RedisControlState};
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -600,7 +601,7 @@ async fn security_controls_deny_before_forwarding_and_account_large_streamed_res
     assert_eq!(received.load(Ordering::SeqCst), before);
     assert!(matches!(
         state
-            .check_budget(service_id, Some(0.7), None, chrono::Utc::now())
+            .check_budget(service_id, Some(0.7), None, Timestamp::now())
             .await
             .unwrap(),
         BudgetDecision::Exceeded(_)

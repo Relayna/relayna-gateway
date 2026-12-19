@@ -1,6 +1,5 @@
 mod route_takeover;
 use async_trait::async_trait;
-use chrono::Datelike;
 use gateway_core::observability::{CustomerUsageFilter, CustomerUsageRow};
 use gateway_core::route_takeover::{RouteChange, RouteOwner, RuntimeOwner};
 use gateway_core::{
@@ -65,6 +64,7 @@ use gateway_core::{
     UsageSummary, UsageTimeseriesPoint, UsageVersionTransition, VirtualKeyMaterial,
     MAX_USAGE_VERSION_TRANSITIONS,
 };
+use gateway_time::Timestamp;
 use sqlx::{
     postgres::PgPoolOptions, types::Json, PgPool, Postgres, QueryBuilder, Row, Transaction,
 };
@@ -157,7 +157,7 @@ impl PostgresStore {
 
     pub async fn budget_counter_seeds(
         &self,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Vec<BudgetCounterSeed>> {
         let (day_start, month_start) = budget_counter_windows(now)?;
 
@@ -1144,18 +1144,13 @@ async fn reprice_service_usage_in_tx(
     Ok(summary)
 }
 
-fn budget_counter_windows(
-    now: chrono::DateTime<chrono::Utc>,
-) -> GatewayResult<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)> {
-    let day_start = now
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .map(|value| chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(value, chrono::Utc))
-        .ok_or(GatewayError::StoreUnavailable)?;
-    let month_start = chrono::NaiveDate::from_ymd_opt(now.year(), now.month(), 1)
-        .and_then(|date| date.and_hms_opt(0, 0, 0))
-        .map(|value| chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(value, chrono::Utc))
-        .ok_or(GatewayError::StoreUnavailable)?;
+fn budget_counter_windows(now: Timestamp) -> GatewayResult<(Timestamp, Timestamp)> {
+    let date = now.utc().date();
+    let day_start = Timestamp::midnight(date);
+    let month_start = Timestamp::midnight(
+        date.replace_day(1)
+            .map_err(|_| GatewayError::StoreUnavailable)?,
+    );
     Ok((day_start, month_start))
 }
 
@@ -1213,7 +1208,7 @@ impl UsageRecorder for PostgresStore {
     async fn committed_budget_spend(
         &self,
         key_id: Uuid,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<gateway_core::BudgetState> {
         let (day_start, month_start) = budget_counter_windows(now)?;
         let row = sqlx::query(r#"
@@ -1268,8 +1263,8 @@ impl VirtualKeyLookup for PostgresStore {
                 String,
                 String,
                 bool,
-                Option<chrono::DateTime<chrono::Utc>>,
-                Option<chrono::DateTime<chrono::Utc>>,
+                Option<Timestamp>,
+                Option<Timestamp>,
             ),
         >(
             r#"
@@ -1299,11 +1294,7 @@ impl VirtualKeyLookup for PostgresStore {
         .map_err(|_| GatewayError::StoreUnavailable)
     }
 
-    async fn mark_key_used(
-        &self,
-        key_id: Uuid,
-        used_at: chrono::DateTime<chrono::Utc>,
-    ) -> GatewayResult<()> {
+    async fn mark_key_used(&self, key_id: Uuid, used_at: Timestamp) -> GatewayResult<()> {
         sqlx::query(
             r#"
             UPDATE api_keys
@@ -2725,7 +2716,7 @@ impl OperatorTokenStore for PostgresStore {
     async fn verify_operator_token(
         &self,
         raw_token: &str,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<OperatorAuthorization> {
         let prefix = operator_token_prefix(raw_token)?;
         let _admission = gateway_core::auth::try_auth_lookup()?;
@@ -2762,7 +2753,7 @@ impl OperatorTokenStore for PostgresStore {
         &self,
         current_raw_token: &str,
         material: &OperatorTokenMaterial,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<OperatorTokenResponse> {
         let prefix = operator_token_prefix(current_raw_token)?;
         let _admission = gateway_core::auth::try_auth_lookup()?;
@@ -3502,7 +3493,7 @@ impl OpenAiRouteSettingsLookup for PostgresStore {
         match row {
             Some(row) => litellm_passthrough_settings_from_row(&row),
             None => Ok(LiteLlmPassthroughSettings::default_with_updated_at(
-                chrono::Utc::now(),
+                Timestamp::now(),
             )),
         }
     }
@@ -4622,6 +4613,13 @@ impl AdminServiceStore for PostgresStore {
         if let Some(mut access) = patch.access {
             // Preserve opt-ins omitted by older clients editing identity. Disabling
             // task mode also clears its conversation contract.
+            // An old client must not silently remove task ownership on a live origin.
+            if registration.enabled
+                && registration.access.relayna_bridge.is_some()
+                && access.relayna_bridge.is_none()
+            {
+                return Err(GatewayError::InvalidServicePayload);
+            }
             access.relayna_tasks = access.relayna_tasks.or(registration.access.relayna_tasks);
             if access.is_task_service() {
                 access.relayna_conversation = access
@@ -5331,7 +5329,7 @@ impl UsageQueryStore for PostgresStore {
             "#,
         );
         builder
-            .build_query_as::<(String, chrono::DateTime<chrono::Utc>)>()
+            .build_query_as::<(String, Timestamp)>()
             .fetch_all(&self.usage_pool)
             .await
             .map(|rows| {
@@ -7167,7 +7165,7 @@ fn append_usage_export_order(builder: &mut QueryBuilder<Postgres>) {
 struct UsageCursor {
     snapshot: String,
     descending: bool,
-    after: Option<(chrono::DateTime<chrono::Utc>, String, Uuid)>,
+    after: Option<(Timestamp, String, Uuid)>,
 }
 
 impl UsageCursor {
@@ -7497,7 +7495,7 @@ async fn usage_timeseries_page(
 
     let mut rows: Vec<UsageTimeseriesPoint> = builder
         .build_query_as::<(
-            chrono::DateTime<chrono::Utc>,
+            Timestamp,
             i64,
             i64,
             i64,
@@ -7600,7 +7598,7 @@ async fn usage_service_timeseries(
 
     let mut rows: Vec<UsageServiceTimeseriesPoint> = builder
         .build_query_as::<(
-            chrono::DateTime<chrono::Utc>,
+            Timestamp,
             String,
             i64,
             i64,
@@ -8098,7 +8096,7 @@ impl PortalAccessStore for PostgresStore {
         &self,
         identity: &EntraIdentityContext,
         bootstrap_policy: &PortalAdminBootstrapPolicy,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<PortalMember> {
         let login = PortalMemberLogin::from_identity(identity, bootstrap_policy)?;
         sqlx::query(
@@ -8616,7 +8614,7 @@ impl PortalAccessStore for PostgresStore {
         &self,
         state_hash: &str,
         binding_hash: &str,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Option<OidcLoginTransaction>> {
         sqlx::query(
             r#"
@@ -8677,7 +8675,7 @@ impl PortalAccessStore for PostgresStore {
     async fn resolve_portal_session(
         &self,
         session_hash: &str,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> GatewayResult<Option<StoredPortalSession>> {
         let row = sqlx::query(
             r#"
@@ -9127,11 +9125,11 @@ impl gateway_core::traffic::TrafficStore for PostgresStore {
                 .push(time_column)
                 .push(" >= ")
                 .push_bind(query.from.unwrap_or_else(|| {
-                    chrono::Utc::now()
+                    Timestamp::now()
                         - if completed_time {
-                            chrono::Duration::minutes(30)
+                            time::Duration::minutes(30)
                         } else {
-                            chrono::Duration::days(1)
+                            time::Duration::days(1)
                         }
                 }));
         }
@@ -9180,9 +9178,9 @@ fn profile_write_error(error: sqlx::Error) -> GatewayError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
     use gateway_core::PolicyLookup;
     use http::Method;
+    use time::Duration;
 
     #[test]
     fn profile_write_transport_errors_remain_unavailable() {
@@ -9201,9 +9199,7 @@ mod tests {
 
     #[test]
     fn budget_counter_windows_use_current_utc_day_and_month() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-05-22T16:45:11Z")
-            .expect("time")
-            .with_timezone(&chrono::Utc);
+        let now = "2026-05-22T16:45:11Z".parse::<Timestamp>().expect("time");
 
         let (day_start, month_start) = budget_counter_windows(now).expect("windows");
 
@@ -9506,7 +9502,7 @@ mod tests {
             ServiceSyncStatus::Incomplete
         );
 
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let query = UsageQuery {
             from: Some(now - Duration::hours(1)),
             to: Some(now),
@@ -9785,7 +9781,7 @@ mod tests {
                 discovered.iter().any(|p| p.id == project.id)
             );
         }
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let mut key_ids = Vec::new();
         for (index, project_id) in [projects[0].id, projects[0].id, projects[7].id]
             .into_iter()
@@ -9880,8 +9876,8 @@ mod tests {
             .expect("serialize shared control-plane integration state");
         let suffix = Uuid::new_v4().simple().to_string();
         // Exercise sub-microsecond precision even on clocks that only return microseconds.
-        let now = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 123_456_789)
-            .expect("valid test timestamp");
+        let now = Timestamp::from_unix_timestamp(Timestamp::now().unix_timestamp()).unwrap()
+            + time::Duration::nanoseconds(123_456_789);
 
         store.ready().await.expect("store ready");
         let has_active_operator = store
@@ -10544,8 +10540,7 @@ mod tests {
         let _: i64 = guardrail_row.try_get("latency_ms").expect("latency");
         let _: Option<String> = guardrail_row.try_get("reason").expect("reason");
         let _: Json<serde_json::Value> = guardrail_row.try_get("metadata").expect("metadata");
-        let _: chrono::DateTime<chrono::Utc> =
-            guardrail_row.try_get("created_at").expect("created at");
+        let _: Timestamp = guardrail_row.try_get("created_at").expect("created at");
         guardrail_execution_event_from_row(&guardrail_row).expect("map guardrail event row");
         store
             .guardrail_execution_events(guardrail_query.clone())
@@ -10729,8 +10724,8 @@ mod tests {
             [UsageVersionTransition {
                 service_version: "2026.08.09".to_owned(),
                 // PostgreSQL timestamps retain microseconds, not nanoseconds.
-                first_observed_at: chrono::DateTime::from_timestamp_micros(now.timestamp_micros())
-                    .expect("valid persisted timestamp"),
+                first_observed_at: now
+                    - time::Duration::nanoseconds(i64::from(now.utc().nanosecond() % 1_000)),
             }]
         );
         store

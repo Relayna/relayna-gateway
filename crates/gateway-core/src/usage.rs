@@ -1,6 +1,6 @@
 use crate::{AuthenticatedKey, Provider, Route, ServiceCostMode};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -56,7 +56,7 @@ pub struct UsageEvent {
     pub run_id: Option<String>,
     pub trace_id: Option<String>,
     pub fallback_count: i32,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[async_trait]
@@ -82,7 +82,7 @@ pub trait UsageRecorder: Send + Sync {
     async fn committed_budget_spend(
         &self,
         _key_id: Uuid,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> GatewayResult<crate::BudgetState> {
         Err(crate::GatewayError::StoreUnavailable)
     }
@@ -105,7 +105,7 @@ pub struct TaskUsage {
 pub struct TaskUsageObservation {
     pub request_id: String,
     pub trace_id: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub route: String,
     pub provider: String,
     pub model: Option<String>,
@@ -135,7 +135,7 @@ impl UsageEvent {
         model: Option<String>,
         status_code: u16,
         latency_ms: i64,
-        created_at: DateTime<Utc>,
+        created_at: Timestamp,
     ) -> Self {
         let status = if status_code < 400 {
             UsageStatus::Success
