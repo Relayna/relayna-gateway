@@ -4,6 +4,33 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.12.0 - 2026-12-20
+
+### Relayna Bridge
+
+- [Register one private SDK service](https://relayna.github.io/relayna-gateway/relayna-task-services/#register-a-relayna-bridge)
+  for portable HTTP tasks, SSE replay, optional WebSocket updates and
+  agent-facing MCP Tasks. Existing task and general WebSocket registrations
+  keep their current behavior.
+- Gateway binds Bridge tasks to the verified user and tenant. Reconnects,
+  cancellation and approvals require the owner. Configure a delegated Entra
+  scope and keep the SDK credential separate from caller identity.
+- Check saved capabilities in **Services**. Verify the optional SDK mounts
+  before enabling them. Inspect upstream timing, retries, polling, streaming
+  and approval outcomes in Traffic when the SDK supplies evidence.
+- [Roll out Bridge on a fresh origin](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-1120).
+  Existing task IDs stay with the original registration.
+
+### Dependency maintenance
+
+- Removed `chrono` ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html))
+  from Gateway, SQLx and Pingora. Gateway uses `time` and the patched Pingora
+  library uses `httpdate`. No database migration or Redis reset is needed.
+
+### Release validation
+
+- [v1.12.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.12.0/)
+
 ## 1.11.1 - 2026-12-18
 
 ### Microsoft Decision
