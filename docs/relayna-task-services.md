@@ -211,6 +211,17 @@ are routed. MCP IDs stay in this owner-checked namespace. This requires
 a standard cancellable read-only text service. An MCPBridge worker calling
 a remote tool is independent of this agent interface.
 
+For SDK 1.19 EffectBridge use only `approve` on the current question,
+with `expected_revision: 0` and a Boolean `input.approved`. Gateway rejects
+a missing or stale revision and checks that request filters preserve the
+decision. Keep the original interaction ID on retries. The SDK authorizes
+the action, checks question freshness and expiry, and seals the decision.
+A 202 is a journal receipt. Confirm the applied or rejected decision in
+history. A sealed journal can reject a retry even after a successful write.
+Keep cancellation requests empty. Only history and socket subscriptions
+accept an `after` query. Send one Last-Event-ID for SSE. Reconnect with a
+fresh verified identity after expiry.
+
 Existing task-only and generic registrations retain their access model.
 No SQL changes are needed. Drain old work before switching. Existing
 unprefixed IDs cannot be imported. For rollback, disable the registration,

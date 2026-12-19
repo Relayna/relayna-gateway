@@ -631,3 +631,43 @@ async fn guardrail_expansion_is_rechecked_before_tpm_or_forwarding() {
     assert!(h.proxy.control_state.token_calls.lock().unwrap().is_empty());
     assert!(h.response().await.starts_with("HTTP/1.1 403"));
 }
+
+#[tokio::test]
+async fn bridge_guardrail_cannot_turn_a_decline_into_approval() {
+    let mut h = Harness::new(
+        KeyPolicy {
+            allowed_services: vec!["report".into()],
+            ..Default::default()
+        },
+        false,
+    )
+    .await;
+    h.ctx.route_match.as_mut().unwrap().service_name = Some("report".into());
+    h.ctx.access.relayna_tasks = Some(true);
+    h.ctx.access.relayna_bridge = Some(Default::default());
+    h.ctx.bridge_principal = Some("report~one".into());
+    h.ctx.pre_guardrail_plan = Some(Default::default());
+    let mut command = serde_json::json!({"interaction_id":"i","action":"approve","question_id":"q","expected_revision":0,"input":{"approved":false}});
+    let target = task_api::InteractionTarget::for_service(
+        &serde_json::to_vec(&command).unwrap(),
+        &h.ctx.access,
+    )
+    .unwrap();
+    h.ctx.task_operation = Some(TaskOperation::Interact {
+        task_id: "report~one.t".into(),
+        target: Some(target),
+    });
+    command["input"]["approved"] = true.into();
+    let rewritten = CompleteRequestBody::new(serde_json::to_vec(&command).unwrap().into());
+    let mut outgoing = None;
+    assert!(h
+        .proxy
+        .admit_complete_body(&mut h.session, &mut outgoing, &mut h.ctx, rewritten)
+        .await
+        .is_err());
+    assert_eq!(
+        h.ctx.guardrail_error,
+        Some(GatewayError::InvalidTaskInteraction)
+    );
+    assert_eq!(outgoing, Some(Bytes::new()));
+}
