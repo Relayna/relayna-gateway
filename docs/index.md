@@ -11,11 +11,11 @@ Relayna Gateway is the Rust control plane and proxy for Relayna AI traffic. It g
 
 The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-compatible traffic to LiteLLM or direct providers, records usage events, and exposes an operator admin portal from the same binary.
 
-[What's new in 1.11.1](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1111) · [Release evidence](benchmarks/v1.11.1.md)
+[What's new in 1.12.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1120) · [Release evidence](benchmarks/v1.12.0.md)
 
 ## Start with a task
 
-These guides follow [Gateway v1.11.1](releases.md).
+These guides follow [Gateway v1.12.0](releases.md).
 The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 
 | Goal | Guide | Checkpoint |
@@ -27,6 +27,7 @@ The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 | Change providers for one API | [Assign a route owner](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route) | Verify the owner in Usage with a permitted key and check that a denied key stays blocked. |
 | Classify an image | [Send inline assets to Decision 1.1](azure-foundry.md#send-an-image-to-microsoft-decision-11) | The registered service returns the named answer. |
 | Run a task | [Register an SDK service](relayna-task-services.md) | Follow an accepted ID to terminal status, result and Gateway usage. |
+| Enable Relayna Bridge | [Check the SDK profile and select transports](relayna-task-services.md#configure-bridge-in-the-admin-ui) | The owner can resume a task. Another user with the same key cannot read it. |
 
 Gateway handles access and metering. The [SDK](https://github.com/Relayna/relayna-sdk)
 runs the worker and [Studio](https://github.com/Relayna/relayna-studio) helps

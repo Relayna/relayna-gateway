@@ -39,6 +39,19 @@ The route's saved WebSocket limits apply, with the defaults below when absent.
 Changes to ownership affect new handshakes. Existing connections stay pinned
 until disconnect or expiry.
 
+## Bridge task updates
+
+For SDK 1.19.0, enable **WebSocket task updates** on a
+[Bridge registration](relayna-task-services.md#register-a-relayna-bridge).
+Use `access.relayna_bridge.websocket` with the [socket limits](#registered-services)
+below. The generic `access.websocket` option is incompatible with task routes.
+
+After submission, connect to `/services/{name}/ws/{task_id}`. The socket
+delivers updates only. Send cancellations and approvals over HTTP. To resume,
+supply the last processed event ID as a URL-encoded `after` parameter and
+authenticate again as the owner. Keep the Entra token and virtual key in
+headers. Browser clients need a backend that can supply both headers.
+
 ## Registered services
 
 In **Discover → Services**, create or edit a service, include `GET` in allowed
@@ -64,7 +77,7 @@ The same configuration is accepted by service create/patch APIs:
 }
 ```
 
-Omitting `websocket`, or setting it to `null`, keeps a service HTTP-only. An empty
+For a generic service, omitting `websocket` or setting it to `null` keeps it HTTP-only. An empty
 object enables the displayed defaults. Service patches replace `access`, so
 include existing identity settings when updating transport through the API.
 Generic transport cannot be combined with Accessa or Azure Foundry bindings.

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{sync::OnceLock, time::Duration};
 
+mod bridge;
+pub use bridge::bridge_capabilities;
 mod revision_usage;
 pub use revision_usage::read_revision_usage;
 

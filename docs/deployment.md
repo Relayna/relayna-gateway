@@ -10,6 +10,35 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.12.0
+
+From v1.11.1, keep the existing database, Redis state and service settings.
+Roll out v1.12.0 to **every replica** and check `/admin-ui/readyz` on each
+before creating a Bridge. Existing portable and generic WebSocket services
+keep their access rules. No migration is required.
+
+To opt in to [Bridge](relayna-task-services.md#register-a-relayna-bridge),
+start a new private SDK 1.19.0 origin with isolated task state. Keep the
+old registration serving its own IDs while those tasks drain.
+
+1. Configure the Entra verifier on every replica. Grant a test key access
+   to the new service and enable streaming. Start with HTTP and SSE.
+2. [Check the saved capabilities](relayna-task-services.md#configure-bridge-in-the-admin-ui).
+   Verify the SDK mounts before adding WebSocket or MCP Tasks. For MCP,
+   authenticate Gateway at the SDK and persist the principal for each task.
+3. Use the prefix from discovery to submit a task. Replay from its last
+   event ID as the same user. Verify a second user sharing the key cannot
+   read or cancel that task. Check [Traffic](relayna-task-services.md#inspect-bridge-activity)
+   for the outcome and reconcile usage before moving more callers.
+
+For rollback, stop new submissions and drain Bridge work on v1.12.0.
+Disable the new registration, drain open sockets and remove
+`access.relayna_bridge` while the registration stays disabled. Keep that
+origin isolated. Then restore the previous binaries and route callers to
+the original service. Legacy registrations cannot resume Bridge task IDs.
+
+[Release benchmark results](benchmarks/v1.12.0.md).
+
 ## Upgrade to 1.11.1
 
 From v1.11.0, keep the existing database, Redis state, service bindings

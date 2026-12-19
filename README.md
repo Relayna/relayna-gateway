@@ -15,7 +15,7 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [Gateway v1.11.1](docs/releases.md).
+These workflows target [Gateway v1.12.0](docs/releases.md).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
@@ -25,6 +25,7 @@ Run repository commands from the root of this checkout.
 | Investigate a failed call | [Follow one 403 in the console and with curl](docs/operations/investigate-request.md) |
 | Connect an application | [Choose providers](docs/getting-started.md#configure-upstream-access) and [scope a virtual key](docs/admin-portal.md#first-time-admin-setup-manual) |
 | Submit a task through Gateway | [Register an SDK service](docs/relayna-task-services.md) and [read the terminal result](docs/relayna-task-services.md#global-task-api) |
+| Restrict task updates to their owner | [Set up Relayna Bridge](docs/relayna-task-services.md#register-a-relayna-bridge) and [test both backends](tests/bridge/README.md) |
 
 ## Understand the gateway
 
@@ -148,6 +149,11 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.12.0** adds [Relayna Bridge](docs/relayna-task-services.md#register-a-relayna-bridge).
+One service can expose portable HTTP tasks, SSE replay, WebSocket updates and
+MCP Tasks. Gateway checks the verified user and tenant on every task request.
+See the [upgrade steps](docs/deployment.md#upgrade-to-1120) and [benchmark results](docs/benchmarks/v1.12.0.md).
 
 Version **1.11.1** fixes Azure's `no_content_length_header` error on
 [Microsoft Decision requests](docs/azure-foundry.md#send-an-image-to-microsoft-decision-11).

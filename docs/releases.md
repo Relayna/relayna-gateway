@@ -1,5 +1,32 @@
 # Releases
 
+## 1.12.0 Relayna Bridge
+
+You can now [register one private SDK service](relayna-task-services.md#register-a-relayna-bridge)
+for portable HTTP tasks, SSE replay, WebSocket updates and agent-facing
+MCP Tasks. Bridge requires a delegated Entra identity and a virtual key
+with access to the service. Each user can resume, approve and cancel only
+their own work, even when several users share an application key.
+
+[Check saved capabilities](relayna-task-services.md#configure-bridge-in-the-admin-ui)
+in Services. SDK 1.19.0 reports the portable profile. Confirm the WebSocket
+router and MCP task server separately before enabling either one. An
+`MCPBridge` worker calls a tool upstream. Agents connect to `task_server`.
+
+[Traffic diagnostics](relayna-task-services.md#inspect-bridge-activity) show
+Gateway attempts and timing, plus polling, stream progress and approval
+evidence when available. These observations create no extra usage charges.
+
+Gateway removed the unmaintained `chrono` dependency
+([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)).
+The HTTP API retains its timestamp formats. Rust consumers of the workspace
+crates should use `gateway_time::Timestamp` for fields that previously took
+`chrono::DateTime<Utc>`.
+
+[Upgrade and rollback](deployment.md#upgrade-to-1120) ·
+[Release benchmark results](benchmarks/v1.12.0.md) ·
+[Reproduce the SDK checks](https://github.com/Relayna/relayna-gateway/tree/v1.12.0/tests/bridge)
+
 ## 1.11.1 Microsoft Decision request length
 
 Azure could reject `POST /services/{name}/systemone` with HTTP 400

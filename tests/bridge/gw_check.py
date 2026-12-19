@@ -184,12 +184,23 @@ def submit(kind, month="2026-11"):
     return task
 
 
+assert ctl.post("services/no-such-service/bridge/preview").status_code == 404
 for k in kinds:
     name = names[k]
     prefix = "/services/" + name
     assert httpx.get(
         os.environ["PROXY"] + prefix + "/relayna/capabilities", trust_env=False
     ).status_code in (401, 403)
+    url = "services/" + name + "/bridge/preview"
+    assert httpx.post(str(ctl.base_url) + url, trust_env=False).status_code in (
+        401,
+        403,
+    )
+    checked = ctl.post(url)
+    assert "no-store" in checked.headers["cache-control"]
+    preview = required(checked)
+    assert preview["backend"] == backend and preview["history"]
+    assert preview["mcp_eligible"] == (k == "http")
     discovery = client.get(prefix + "/relayna/capabilities")
     profile = required(discovery)["service_profile"]
     principals[k] = discovery.headers["x-relayna-task-prefix"]
@@ -269,6 +280,8 @@ for k in kinds:
             # The worker can seal its feedback journal before the retry.
             assert retry.status_code in (409, 410), retry.status_code
     done = poll(task, "completed")
+    if k == "http":
+        assert ctl.get(f"services/{name}/tasks/{task}").status_code == 200
     assert done["result"]["text"] == "Report for 2026-11"
     hist = required(client.get(g + "/history"))["events"]
     assert hist[-1] == done and len(hist) >= 2

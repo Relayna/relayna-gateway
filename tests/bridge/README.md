@@ -26,9 +26,15 @@ docker run -d --rm --name bridge-test-spool --platform linux/amd64 \
   -e SPOOLTAIL_LISTEN=0.0.0.0:7474 -p 127.0.0.1:27543:7443 -p 127.0.0.1:27574:7474 \
   ghcr.io/relayna/relayna-spooltail:0.1.0
 trap 'docker stop bridge-test-{pg,control,state,amqp,spool}' EXIT
-until docker exec bridge-test-amqp rabbitmqctl await_startup; do sleep 2; done
+# Let RabbitMQ initialize its own cookie before invoking its CLI.
+for attempt in {1..60}; do
+  docker inspect -f '{{.State.Running}}' bridge-test-amqp | grep -qx true || exit 1
+  if docker logs bridge-test-amqp 2>&1 | grep -q 'Server startup complete'; then break; fi
+  sleep 2
+done
+docker exec bridge-test-amqp rabbitmqctl await_startup --timeout 30
 
-export DATABASE_URL=postgres://postgres@127.0.0.1:27432/postgres REDIS_URL=redis://127.0.0.1:27379/0
+export DATABASE_URL=postgres://postgres@127.0.0.1:27432/postgres REDIS_URL=redis://127.0.0.1:27379
 export RELAYNA_REDIS_URL=redis://127.0.0.1:27380/0 RELAYNA_AMQP_URL=amqp://127.0.0.1:27672/
 export SPOOLTAIL_TARGET=127.0.0.1:27543 SPOOLTAIL_WS_URL=ws://127.0.0.1:27574/ws
 export CTL=http://127.0.0.1:28081 PROXY=http://127.0.0.1:28080

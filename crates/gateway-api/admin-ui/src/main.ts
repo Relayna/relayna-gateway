@@ -6,6 +6,7 @@ import { mountFoundryEditor } from "./react/foundry-editor";
 import { mountRouteConfiguration } from "./react/route-configuration";
 import { mountKeyRouteBindings } from "./react/key-route-bindings";
 import { mountIdentityEditor } from "./react/mount-identity-editor";
+import { mountBridgeEditor, taskAccess } from "./react/bridge";
 import { mountUserTokenForwarding } from "./react/user-token-forwarding";
 import { mountCustomerUsage } from "./react/customer-usage";
 import { profileFields, profilesFromForm, showProfileError, profileKeyOptions } from "./auth-profiles";
@@ -206,7 +207,7 @@ function setPending(root, pending, controls = null) {
   return targets;
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, preserveDraft = false) {
   const headers = {
     "content-type": "application/json",
     ...(token() ? { authorization: `Bearer ${token()}` } : {}),
@@ -228,7 +229,7 @@ async function api(path, options = {}) {
     } catch (_) {}
     throw new Error(message);
   }
-  if (writing) clearDirtyForms({ keepProviderDraft: true });
+  if (writing && !preserveDraft) clearDirtyForms({ keepProviderDraft: true });
   if (response.status === 204) return null;
   return response.json();
 }
@@ -3467,6 +3468,8 @@ async function serviceAction(event) {
 }
 
 function serviceProtocolSummary(service) {
+  const bridge = service.access?.relayna_bridge;
+  if (bridge) return `<span class="badge">Bridge</span><div class="subtle">HTTP + SSE${bridge.websocket ? " + WS" : ""}${bridge.mcp_tasks ? " + MCP Tasks" : ""}</div>`;
   if (service.access?.websocket && !service.access?.accessa && !service.foundry && (service.allowed_methods || []).includes("GET")) {
     return `<span class="badge">HTTP + WS</span><div class="subtle"><span class="badge">WS</span> GET <code>${esc(service.route_pattern)}</code></div>`;
   }
@@ -5142,8 +5145,11 @@ function editRouteIdentity(event) {
 
 function endpointAccessFields(access, projectId = "") {
   const binding = access.accessa || {};
-  return formSection("Endpoint identity and transport", "Apply identity requirements and choose WebSocket or Accessa transport for this service.", `
+  return formSection("Endpoint identity and transport", "Set caller identity and configure Relayna Bridge, WebSocket or Accessa.", `
     ${endpointIdentityFields(access, projectId)}
+    <details class="wide-field" ${access.relayna_tasks ? "open" : ""}><summary>Relayna Bridge and portable tasks</summary>
+      <div data-bridge="${attr(JSON.stringify({ relayna_tasks: access.relayna_tasks, relayna_bridge: access.relayna_bridge, relayna_conversation: access.relayna_conversation }))}"></div>
+    </details>
     <label class="check"><input name="accessa_enabled" type="checkbox" ${access.accessa ? "checked" : ""}> Accessa channel binding</label>
     <label>Accessa app<input name="accessa_app" value="${attr(binding.app || "")}" placeholder="tara"></label>
     <label>Accessa channel<input name="accessa_channel" value="${attr(binding.channel || "")}" placeholder="tara-frontend"></label>
@@ -5208,7 +5214,7 @@ function endpointAccessFromForm(form) {
 function serviceBody(form, patch) {
   const body = {
     ...(patch ? { reprice_existing_usage: form.get("pricing_update_scope") === "historical" } : {}),
-    access: endpointAccessFromForm(form),
+    access: { ...endpointAccessFromForm(form), ...(form.has("task_mode") ? taskAccess(form) : {}) },
     project_id: form.has("project_id") ? nullableString(form.get("project_id")) : undefined,
     studio_service_id: patch ? nullableString(form.get("studio_service_id")) : blankToUndefined(form.get("studio_service_id")),
     route_pattern: form.get("route_pattern") || undefined,
@@ -6710,6 +6716,7 @@ async function profileKeyCatalog() {
   return {keys,projects};
 }
 function prepareProfileKeys(root) {
+  root.querySelectorAll("[data-bridge]").forEach(host => mountBridgeEditor(host, path => api(path, { method: "POST" }, true)));
   root.querySelectorAll('[data-user-token-forwarding]').forEach(host => mountUserTokenForwarding(host));
   root.querySelectorAll('[data-endpoint-identity]').forEach(host => {
     const project = host.dataset.keyProject || '';

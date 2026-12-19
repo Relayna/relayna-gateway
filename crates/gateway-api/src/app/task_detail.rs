@@ -78,19 +78,7 @@ async fn task_status(
     if !valid_task_id(task_id) || validate_service_name(service).is_err() {
         return Err(GatewayError::UnsupportedRoute);
     }
-    let registration = state
-        .store
-        .service_registration(service)
-        .await?
-        .filter(|registration| {
-            registration.access.is_task_service()
-                && registration
-                    .allowed_methods
-                    .iter()
-                    .any(|method| method == "GET")
-        })
-        .ok_or(GatewayError::MissingService)?;
-    registration.ensure_routable()?;
+    let registration = task_registration(state, service).await?;
     let upstream = registration
         .upstream_base_url
         .as_deref()
@@ -106,4 +94,65 @@ async fn task_status(
         &request_id,
     )
     .await
+}
+
+pub(super) async fn bridge_preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(service): Path<String>,
+) -> Response {
+    if let Err(response) =
+        require_admin_scope(&state, &headers, gateway_core::SCOPE_SERVICES_UPDATE).await
+    {
+        return response;
+    }
+    let Ok(_permit) = TASK_READS.try_acquire() else {
+        return error_response(&headers, GatewayError::GatewayOverloaded);
+    };
+    let result = async {
+        let registration = task_registration(&state, &service).await?;
+        gateway_core::task_outputs::bridge_capabilities(
+            registration
+                .upstream_base_url
+                .as_deref()
+                .ok_or(GatewayError::IncompleteService)?,
+            registration
+                .credential_secret
+                .as_deref()
+                .ok_or(GatewayError::IncompleteService)?,
+            Duration::from_millis(registration.timeout_ms.clamp(1, 7000) as u64),
+            &request_id_from_headers(&headers),
+        )
+        .await
+    }
+    .await;
+    match result {
+        Ok(summary) => (
+            [(header::CACHE_CONTROL, "private, no-store")],
+            Json(summary),
+        )
+            .into_response(),
+        Err(error) => error_response(&headers, error),
+    }
+}
+
+async fn task_registration(
+    state: &AppState,
+    service: &str,
+) -> GatewayResult<gateway_core::ServiceRegistration> {
+    validate_service_name(service)?;
+    let registration = state
+        .store
+        .service_registration(service)
+        .await?
+        .filter(|registration| {
+            registration.access.is_task_service()
+                && registration
+                    .allowed_methods
+                    .iter()
+                    .any(|method| method == "GET")
+        })
+        .ok_or(GatewayError::MissingService)?;
+    registration.ensure_routable()?;
+    Ok(registration)
 }

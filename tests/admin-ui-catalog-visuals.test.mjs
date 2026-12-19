@@ -232,3 +232,12 @@ console.log("ok - catalog configuration coverage, scoped relationships, protocol
     confirmed_path:"/v1/responses",fallback_when_disabled:false,disable_native_id:null});
 
 }
+
+{
+  const service = { allowed_methods: ["GET", "POST"], access: { relayna_tasks: true, relayna_bridge: {} } };
+  assert.match(protocolSummary(service), /Bridge.*HTTP \+ SSE/);
+  assert.equal(catalogServiceTransport(service), "http");
+  service.access.relayna_bridge = { websocket: {}, mcp_tasks: true };
+  assert.match(protocolSummary(service), /HTTP \+ SSE \+ WS \+ MCP Tasks/);
+  assert.equal(catalogServiceTransport(service), "websocket");
+}

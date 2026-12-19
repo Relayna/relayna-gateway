@@ -436,6 +436,11 @@ local service by entering:
   request field such as `"model"`, use `"/model"`. For nested fields, separate
   object levels with `/`, such as `"/payload/page_count"`.
 
+For an SDK service with user-owned tasks, follow
+[Configure Bridge in the Admin UI](relayna-task-services.md#configure-bridge-in-the-admin-ui).
+**Check saved capabilities** uses the saved URL and credential. It requires
+service update permission and leaves transport selection to the operator.
+
 Service monetary inputs accept nonnegative prices below USD 0.001, such as
 `0.0002`. Fixed mode requires an estimate; zero is a valid no-charge estimate.
 
