@@ -1,7 +1,7 @@
 //! Bounded metadata-only diagnostics, independent of billing identity and storage.
 use crate::{GatewayError, GatewayResult};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Borrow,
@@ -69,9 +69,9 @@ pub struct WebSocketDiagnostics {
     pub state: String,
     pub app: Option<String>,
     pub channel: String,
-    pub opened_at: Option<DateTime<Utc>>,
-    pub observed_at: Option<DateTime<Utc>>,
-    pub closed_at: Option<DateTime<Utc>>,
+    pub opened_at: Option<Timestamp>,
+    pub observed_at: Option<Timestamp>,
+    pub closed_at: Option<Timestamp>,
     pub duration_ms: u64,
     pub client_bytes: u64,
     pub upstream_bytes: u64,
@@ -79,10 +79,10 @@ pub struct WebSocketDiagnostics {
     pub upstream_frames: u64,
     pub client_close_frame: bool,
     pub upstream_close_frame: bool,
-    pub last_client_activity_at: Option<DateTime<Utc>>,
-    pub last_upstream_activity_at: Option<DateTime<Utc>>,
+    pub last_client_activity_at: Option<Timestamp>,
+    pub last_upstream_activity_at: Option<Timestamp>,
     pub idle_timeout_ms: u64,
-    pub session_expires_at: Option<DateTime<Utc>>,
+    pub session_expires_at: Option<Timestamp>,
     pub max_frame_bytes: u64,
     pub close_cause: Option<String>,
 }
@@ -249,7 +249,7 @@ pub struct TrafficRequest {
     #[serde(skip)]
     pub monitor_sampled_at: Arc<Mutex<Option<Instant>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub completed_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<Timestamp>,
     /// Active registry projections deliberately omit investigation details.
     #[serde(default)]
     pub summary_only: bool,
@@ -265,7 +265,7 @@ pub struct TrafficRequest {
     pub id: Uuid,
     pub request_id: String,
     pub instance_id: String,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub elapsed_ms: i64,
     pub method: String,
     /// Route template only. Raw paths may contain credentials or personal data.
@@ -299,7 +299,7 @@ impl Default for TrafficRequest {
             id: Uuid::new_v4(),
             request_id: String::new(),
             instance_id: monitor().instance_id.clone(),
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             elapsed_ms: 0,
             method: String::new(),
             endpoint: None,
@@ -384,9 +384,9 @@ pub struct TrafficQuery {
     pub status: Option<u16>,
     pub failures_only: Option<bool>,
     pub failure_code: Option<String>,
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
-    pub before: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
+    pub before: Option<Timestamp>,
     pub before_id: Option<Uuid>,
     pub limit: Option<i64>,
     /// Omitted preserves the released start-time history window and cursor.
@@ -489,7 +489,7 @@ pub struct TrafficCoverage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrafficSummarySnapshot {
     pub instance_id: String,
-    pub sampled_at: DateTime<Utc>,
+    pub sampled_at: Timestamp,
     pub counts: TrafficActiveCounts,
     pub http: TrafficCoverage,
     pub websocket: TrafficCoverage,
@@ -830,7 +830,7 @@ impl TrafficMonitor {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         TrafficSummarySnapshot {
             instance_id: self.instance_id.clone(),
-            sampled_at: Utc::now(),
+            sampled_at: Timestamp::now(),
             counts: TrafficActiveCounts {
                 http: state.http.total,
                 websocket: state.websocket.total,
@@ -892,7 +892,7 @@ impl TrafficMonitor {
             truncated: http.saturated || websocket.saturated,
             summary: TrafficSummarySnapshot {
                 instance_id: self.instance_id.clone(),
-                sampled_at: Utc::now(),
+                sampled_at: Timestamp::now(),
                 counts: TrafficActiveCounts {
                     http: state.http.total,
                     websocket: state.websocket.total,
@@ -1047,7 +1047,7 @@ mod tests {
         let monitor = TrafficMonitor::with_active_limits(2, 2, 16 * 1024);
         let mut http = TrafficRequest::default();
         http.diagnostics.protocol = Some("http".into());
-        http.started_at = Utc::now() - chrono::Duration::days(2);
+        http.started_at = Timestamp::now() - time::Duration::days(2);
         let mut socket = TrafficRequest::default();
         socket.diagnostics.protocol = Some("websocket".into());
         socket.started_at = http.started_at;
@@ -1234,7 +1234,7 @@ mod tests {
         socket.client_frames = u64::MAX;
         socket.upstream_frames = u64::MAX;
         socket.duration_ms = u64::MAX;
-        socket.observed_at = Some(Utc::now());
+        socket.observed_at = Some(Timestamp::now());
         socket.last_client_activity_at = socket.observed_at;
         socket.last_upstream_activity_at = socket.observed_at;
         monitor.publish_socket_progress(&row);

@@ -1,6 +1,6 @@
 use crate::GatewayResult;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -22,21 +22,21 @@ pub trait BudgetStore: Send + Sync {
         key_id: Uuid,
         daily_budget_usd: Option<f64>,
         monthly_budget_usd: Option<f64>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision>;
 
     async fn add_budget_spend(
         &self,
         key_id: Uuid,
         estimated_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()>;
 
     async fn seed_committed_budget(
         &self,
         _key_id: Uuid,
         _state: BudgetState,
-        _now: DateTime<Utc>,
+        _now: Timestamp,
     ) -> GatewayResult<()> {
         Err(crate::GatewayError::ControlStateUnavailable)
     }
@@ -50,7 +50,7 @@ pub trait BudgetStore: Send + Sync {
         estimated_cost_usd: f64,
         daily_budget_usd: Option<f64>,
         monthly_budget_usd: Option<f64>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision>;
 
     async fn reserve_budget(
@@ -58,7 +58,7 @@ pub trait BudgetStore: Send + Sync {
         key_id: Uuid,
         request_id: &str,
         estimated_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()>;
 
     async fn reconcile_budget_reservation(
@@ -66,7 +66,7 @@ pub trait BudgetStore: Send + Sync {
         key_id: Uuid,
         request_id: &str,
         actual_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()>;
 
     async fn release_budget_reservation(&self, key_id: Uuid, request_id: &str)
@@ -83,7 +83,7 @@ where
         key_id: Uuid,
         daily_budget_usd: Option<f64>,
         monthly_budget_usd: Option<f64>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision> {
         (**self)
             .check_budget(key_id, daily_budget_usd, monthly_budget_usd, now)
@@ -94,7 +94,7 @@ where
         &self,
         key_id: Uuid,
         estimated_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         (**self)
             .add_budget_spend(key_id, estimated_cost_usd, now)
@@ -105,7 +105,7 @@ where
         &self,
         key_id: Uuid,
         state: BudgetState,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         (**self).seed_committed_budget(key_id, state, now).await
     }
@@ -117,7 +117,7 @@ where
         estimated_cost_usd: f64,
         daily_budget_usd: Option<f64>,
         monthly_budget_usd: Option<f64>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision> {
         (**self)
             .admit_budget(
@@ -136,7 +136,7 @@ where
         key_id: Uuid,
         request_id: &str,
         estimated_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         (**self)
             .reserve_budget(key_id, request_id, estimated_cost_usd, now)
@@ -148,7 +148,7 @@ where
         key_id: Uuid,
         request_id: &str,
         actual_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         (**self)
             .reconcile_budget_reservation(key_id, request_id, actual_cost_usd, now)
@@ -166,12 +166,22 @@ where
     }
 }
 
-pub fn daily_budget_key(key_id: Uuid, now: DateTime<Utc>) -> String {
-    format!("budget:daily:{key_id}:{}", now.format("%Y%m%d"))
+pub fn daily_budget_key(key_id: Uuid, now: Timestamp) -> String {
+    format!(
+        "budget:daily:{key_id}:{}",
+        now.utc()
+            .format(time::macros::format_description!("[year][month][day]"))
+            .unwrap()
+    )
 }
 
-pub fn monthly_budget_key(key_id: Uuid, now: DateTime<Utc>) -> String {
-    format!("budget:monthly:{key_id}:{}", now.format("%Y%m"))
+pub fn monthly_budget_key(key_id: Uuid, now: Timestamp) -> String {
+    format!(
+        "budget:monthly:{key_id}:{}",
+        now.utc()
+            .format(time::macros::format_description!("[year][month]"))
+            .unwrap()
+    )
 }
 
 pub fn budget_reservation_key(key_id: Uuid, request_id: &str) -> String {
@@ -201,9 +211,7 @@ mod tests {
     #[test]
     fn builds_budget_counter_keys() {
         let key_id = Uuid::parse_str("018f8d31-86a7-7c48-8f36-4d1fa4d99101").expect("uuid");
-        let now = DateTime::parse_from_rfc3339("2026-05-09T14:03:02Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let now = "2026-05-09T14:03:02Z".parse::<Timestamp>().expect("time");
 
         assert_eq!(
             daily_budget_key(key_id, now),

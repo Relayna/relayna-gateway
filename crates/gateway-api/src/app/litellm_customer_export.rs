@@ -19,8 +19,8 @@ pub(super) struct CustomerExportQuery {
 #[derive(Clone, Copy)]
 struct ExportMetadata {
     key_id: uuid::Uuid,
-    start_date: chrono::NaiveDate,
-    end_date: chrono::NaiveDate,
+    start_date: time::Date,
+    end_date: time::Date,
 }
 
 pub(super) async fn customer_spend_export(
@@ -265,8 +265,8 @@ mod tests {
     fn metadata() -> ExportMetadata {
         ExportMetadata {
             key_id: uuid::Uuid::nil(),
-            start_date: chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
-            end_date: chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap(),
+            start_date: time::macros::date!(2026 - 11 - 01),
+            end_date: time::macros::date!(2026 - 11 - 13),
         }
     }
 

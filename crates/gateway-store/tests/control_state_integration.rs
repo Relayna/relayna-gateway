@@ -1,4 +1,3 @@
-use chrono::{DateTime, Duration, Utc};
 use gateway_core::{
     AdminProjectStore, BudgetDecision, BudgetStore, EntraIdentityContext, EntraIdentitySource,
     GatewayError, GuardrailPolicy, KeyPolicy, ManagedIdentityCreateRequest,
@@ -10,7 +9,9 @@ use gateway_core::{
     UsageQueryStore, OWNER_WORKLOAD_ROLE,
 };
 use gateway_store::{PostgresStore, RedisControlState};
+use gateway_time::Timestamp;
 use redis::AsyncCommands;
+use time::Duration;
 use uuid::Uuid;
 
 struct IntegrationEnv {
@@ -171,7 +172,7 @@ async fn insert_usage(
     project_id: Uuid,
     request_id: &str,
     estimated_cost: Option<f64>,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 ) {
     sqlx::query(
         r#"
@@ -204,7 +205,7 @@ async fn seed_from_postgres(
     store: &PostgresStore,
     redis: &RedisControlState,
     key_id: Uuid,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) {
     // Other tests rehydrate concurrently; never overwrite their Redis counters.
     for seed in store
@@ -231,7 +232,7 @@ async fn usage_guardrail_counts_are_scoped_by_key_and_project() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let request_id = format!("shared-request-{}", Uuid::new_v4().simple());
     let (first_project, first_key) = insert_budgeted_key(&env.store, None, None).await;
     let (second_project, second_key) = insert_budgeted_key(&env.store, None, None).await;
@@ -322,8 +323,8 @@ async fn portal_access_state_is_durable_scoped_and_revocable() {
         return;
     };
     // Exercise database timestamp precision independently of the host clock.
-    let now = DateTime::from_timestamp(Utc::now().timestamp(), 987_654_321)
-        .expect("valid test timestamp");
+    let now = Timestamp::from_unix_timestamp(Timestamp::now().unix_timestamp()).unwrap()
+        + time::Duration::nanoseconds(987_654_321);
     let suffix = Uuid::new_v4().simple().to_string();
     let service_name = format!("owner-{suffix}");
     sqlx::query(
@@ -714,8 +715,7 @@ async fn portal_access_state_is_durable_scoped_and_revocable() {
             .await
             .unwrap(),
         Some(OidcLoginTransaction {
-            expires_at: DateTime::from_timestamp_micros(transaction.expires_at.timestamp_micros())
-                .expect("valid persisted expiration"),
+            expires_at: transaction.expires_at - time::Duration::nanoseconds(i64::from(transaction.expires_at.utc().nanosecond() % 1_000)),
             ..transaction.clone()
         })
     );
@@ -842,7 +842,7 @@ async fn empty_redis_rehydrates_budget_spend_and_denies_over_budget_key() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (project_id, key_id) = insert_budgeted_key(&env.store, Some(1.0), Some(5.0)).await;
     insert_usage(
         &env.store,
@@ -869,7 +869,7 @@ async fn rehydration_ignores_bad_costs_and_includes_inherited_budget_keys() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (project_id, budgeted_key_id) = insert_budgeted_key(&env.store, Some(10.0), None).await;
     insert_usage(
         &env.store,
@@ -922,7 +922,7 @@ async fn rehydration_preserves_existing_budget_reservations() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (project_id, key_id) = insert_budgeted_key(&env.store, Some(10.0), Some(20.0)).await;
     insert_usage(
         &env.store,
@@ -961,7 +961,7 @@ async fn tpm_counter_is_shared_and_returns_retry_hint() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now() + Duration::seconds(1);
+    let now = Timestamp::now() + Duration::seconds(1);
     let key_id = Uuid::new_v4();
     let mut connection = env
         .redis_client
@@ -996,7 +996,7 @@ async fn redis_control_state_covers_request_limits_and_budget_lifecycle() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let key_id = Uuid::new_v4();
     assert!(matches!(
         env.redis
@@ -1073,7 +1073,7 @@ async fn atomic_budget_admission_and_idempotent_finalization() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let key = Uuid::new_v4();
     env.redis
         .seed_budget_counters(key, 0.0, 0.0, now)
@@ -1168,9 +1168,7 @@ async fn rehydration_and_release_keep_reservations_and_original_periods() {
     let Some(env) = integration_env().await else {
         return;
     };
-    let now = DateTime::parse_from_rfc3339("2026-09-30T23:59:59Z")
-        .unwrap()
-        .with_timezone(&Utc);
+    let now = "2026-09-30T23:59:59Z".parse::<Timestamp>().unwrap();
     let later = now + Duration::seconds(2);
     let key = Uuid::new_v4();
     env.redis
@@ -1266,7 +1264,7 @@ async fn budget_recovery_and_invalid_state_fail_closed() {
     let client = redis::Client::open(url).unwrap();
     let mut connection = client.get_multiplexed_async_connection().await.unwrap();
     let key = Uuid::new_v4();
-    let now = Utc::now();
+    let now = Timestamp::now();
     assert!(state
         .admit_budget(key, "missing", 0.1, Some(1.0), None, now)
         .await

@@ -6,10 +6,10 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::Utc;
 use gateway_core::*;
 use gateway_proxy::{PingoraLiteLlmConfig, RelaynaPingoraProxy};
 use gateway_store::{PostgresStore, RedisControlState, RedisReadiness};
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
@@ -176,7 +176,7 @@ async fn explicit_profiles_enforce_bindings_across_aliases_and_forwarding_modes(
     setting["access"]["authentication_profiles"]["revision"] = json!(1);
     let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
     header.kid = Some("profiles".into());
-    let claims = |aud: &str, scope: &str, role: &str| json!({"iss":"https://issuer.test","tid":"tenant","aud":aud,"exp":Utc::now().timestamp()+3600,"iat":Utc::now().timestamp(),"ver":"2.0","oid":"employee-1","scp":scope,"roles":[role],"groups":["staff"]});
+    let claims = |aud: &str, scope: &str, role: &str| json!({"iss":"https://issuer.test","tid":"tenant","aud":aud,"exp":Timestamp::now().unix_timestamp()+3600,"iat":Timestamp::now().unix_timestamp(),"ver":"2.0","oid":"employee-1","scp":scope,"roles":[role],"groups":["staff"]});
     let sign = |claims: &Value| jsonwebtoken::encode(&header, claims, &signing).unwrap();
     let employee = sign(&claims("api://employees", "responses.invoke", "invoke"));
     let backend = sign(&claims("api://backend", "", "Backend.Invoke"));
@@ -343,8 +343,8 @@ async fn explicit_profiles_enforce_bindings_across_aliases_and_forwarding_modes(
         ("groups", json!([]), 403),
         ("tid", json!("other"), 401),
         ("iss", json!("https://wrong.test"), 401),
-        ("exp", json!(Utc::now().timestamp() - 120), 401),
-        ("nbf", json!(Utc::now().timestamp() + 120), 401),
+        ("exp", json!(Timestamp::now().unix_timestamp() - 120), 401),
+        ("nbf", json!(Timestamp::now().unix_timestamp() + 120), 401),
     ] {
         let mut bad = claims("api://employees", "responses.invoke", "invoke");
         bad[field] = value;
@@ -359,7 +359,7 @@ async fn explicit_profiles_enforce_bindings_across_aliases_and_forwarding_modes(
         );
     }
     let mut skew = claims("api://employees", "responses.invoke", "invoke");
-    skew["exp"] = json!(Utc::now().timestamp() - 20);
+    skew["exp"] = json!(Timestamp::now().unix_timestamp() - 20);
     assert_eq!(
         request("/responses", 0, Some(&sign(&skew)))
             .send()
@@ -375,7 +375,7 @@ async fn explicit_profiles_enforce_bindings_across_aliases_and_forwarding_modes(
         allowed_groups: vec![],
     };
     for (offset, expected) in [(3600, 200), (-1, 401)] {
-        let payload=json!({"audiences":["api://employees"],"expires_at":Utc::now().timestamp()+offset,"tenant_id":"tenant","object_id":"user","scopes":["responses.invoke"],"roles":["invoke"],"groups":["staff"],"token_version":"2.0","source":"apigee_trusted_header"}).to_string();
+        let payload=json!({"audiences":["api://employees"],"expires_at":Timestamp::now().unix_timestamp()+offset,"tenant_id":"tenant","object_id":"user","scopes":["responses.invoke"],"roles":["invoke"],"groups":["staff"],"token_version":"2.0","source":"apigee_trusted_header"}).to_string();
         let payload = URL_SAFE_NO_PAD.encode(payload.as_bytes());
         let signature = sign_apigee_trusted_identity(&payload, &apigee).unwrap();
         assert_eq!(

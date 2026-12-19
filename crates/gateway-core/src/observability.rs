@@ -1,13 +1,13 @@
 use crate::GatewayResult;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use gateway_time::Timestamp;
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize, Default, PartialEq)]
 pub struct UsageQuery {
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
     pub project_id: Option<Uuid>,
     pub key_id: Option<Uuid>,
     pub route: Option<String>,
@@ -45,8 +45,8 @@ pub struct UsageQuery {
 pub struct CustomerUsageFilter {
     pub project_id: Option<Uuid>,
     pub key_id: Option<Uuid>,
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: Timestamp,
+    pub to: Timestamp,
     pub customer_id: Option<String>,
 }
 
@@ -100,13 +100,13 @@ pub struct UsageSummary {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct UsageTimeseriesPoint {
-    pub bucket: DateTime<Utc>,
+    pub bucket: Timestamp,
     pub summary: UsageSummary,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct UsageServiceTimeseriesPoint {
-    pub bucket: DateTime<Utc>,
+    pub bucket: Timestamp,
     pub service_name: String,
     pub summary: UsageSummary,
 }
@@ -154,7 +154,7 @@ pub struct UsageExportRow {
     pub trace_id: Option<String>,
     pub fallback_count: i32,
     pub guardrail_action_count: i64,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -240,7 +240,7 @@ pub enum UsageSection {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct UsageVersionTransition {
     pub service_version: String,
-    pub first_observed_at: DateTime<Utc>,
+    pub first_observed_at: Timestamp,
 }
 
 pub const MAX_USAGE_VERSION_TRANSITIONS: i64 = 256;
@@ -271,8 +271,8 @@ pub struct UnusedKey {
     pub key_id: Uuid,
     pub key_prefix: String,
     pub project_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub last_used_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

@@ -1,6 +1,6 @@
 use crate::{GatewayError, GatewayResult, GuardrailPolicy, Provider, Route};
 use async_trait::async_trait;
-use chrono::{DateTime, Timelike, Utc};
+use gateway_time::Timestamp;
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -250,7 +250,7 @@ pub fn evaluate_policy(
 
 pub fn evaluate_policy_limits(
     policy: &KeyPolicy,
-    now: DateTime<Utc>,
+    now: Timestamp,
     request_body_bytes: Option<i64>,
     response_body_bytes: Option<i64>,
     input_tokens: Option<i32>,
@@ -261,7 +261,7 @@ pub fn evaluate_policy_limits(
         && !policy
             .allowed_hours_utc
             .iter()
-            .any(|hour| *hour == i32::try_from(now.hour()).unwrap_or_default())
+            .any(|hour| *hour == i32::from(now.utc().hour()))
     {
         return Err(GatewayError::PolicyDenied);
     }
@@ -1335,18 +1335,14 @@ mod tests {
             allowed_hours_utc: vec![0],
             ..KeyPolicy::default()
         };
-        let now = DateTime::parse_from_rfc3339("2026-05-23T01:00:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let now = "2026-05-23T01:00:00Z".parse::<Timestamp>().expect("time");
 
         assert_eq!(
             evaluate_policy_limits(&policy, now, Some(11), None, None, None, None).unwrap_err(),
             GatewayError::PolicyDenied
         );
 
-        let now = DateTime::parse_from_rfc3339("2026-05-23T00:00:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let now = "2026-05-23T00:00:00Z".parse::<Timestamp>().expect("time");
         assert_eq!(
             evaluate_policy_limits(&policy, now, Some(11), None, None, None, None).unwrap_err(),
             GatewayError::RequestBodyTooLarge
@@ -1374,9 +1370,7 @@ mod tests {
             assert_eq!(kind.as_str(), name);
         }
 
-        let now = DateTime::parse_from_rfc3339("2026-05-23T12:00:00Z")
-            .expect("time")
-            .with_timezone(&Utc);
+        let now = "2026-05-23T12:00:00Z".parse::<Timestamp>().expect("time");
         let policy = KeyPolicy {
             max_input_tokens_per_request: Some(10),
             max_output_tokens_per_request: Some(20),

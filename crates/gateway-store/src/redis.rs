@@ -1,10 +1,10 @@
-use chrono::{DateTime, Utc};
 use gateway_core::{
     budgets::{budget_reservation_key, daily_budget_key, evaluate_budget, monthly_budget_key},
     rate_limits::{request_rate_limit_key, token_rate_limit_key},
     BudgetDecision, BudgetState, BudgetStore, GatewayError, GatewayResult, RateLimitDecision,
     RateLimitStore,
 };
+use gateway_time::Timestamp;
 use redis::{
     aio::{ConnectionManager, ConnectionManagerConfig, MultiplexedConnection},
     AsyncCommands,
@@ -184,7 +184,7 @@ impl RedisControlState {
         key_id: Uuid,
         daily_spend_usd: f64,
         monthly_spend_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         if !daily_spend_usd.is_finite() || !monthly_spend_usd.is_finite() {
             return Err(GatewayError::ControlStateUnavailable);
@@ -216,7 +216,7 @@ impl RedisControlState {
         key_id: Uuid,
         reservation_id: &str,
         actual: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         if !actual.is_finite() || actual < 0.0 {
             return Err(GatewayError::ControlStateUnavailable);
@@ -260,7 +260,7 @@ impl RateLimitStore for RedisControlState {
         &self,
         key_id: Uuid,
         rpm_limit: Option<i32>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<RateLimitDecision> {
         let Some(rpm_limit) = rpm_limit else {
             return Ok(RateLimitDecision::Allowed { count: 0 });
@@ -299,7 +299,7 @@ impl RateLimitStore for RedisControlState {
         key_id: Uuid,
         tpm_limit: Option<i32>,
         estimated_tokens: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<RateLimitDecision> {
         let Some(tpm_limit) = tpm_limit else {
             return Ok(RateLimitDecision::Allowed { count: 0 });
@@ -346,7 +346,7 @@ impl BudgetStore for RedisControlState {
         key_id: Uuid,
         daily_budget_usd: Option<f64>,
         monthly_budget_usd: Option<f64>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision> {
         if daily_budget_usd.is_none() && monthly_budget_usd.is_none() {
             return Ok(BudgetDecision::Allowed(BudgetState {
@@ -381,7 +381,7 @@ impl BudgetStore for RedisControlState {
         &self,
         key_id: Uuid,
         estimated_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         if estimated_cost_usd <= 0.0 {
             return Ok(());
@@ -413,7 +413,7 @@ impl BudgetStore for RedisControlState {
         &self,
         key_id: Uuid,
         state: BudgetState,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         self.seed_budget_counters(key_id, state.daily_spend_usd, state.monthly_spend_usd, now)
             .await
@@ -426,7 +426,7 @@ impl BudgetStore for RedisControlState {
         estimated_cost_usd: f64,
         daily_budget_usd: Option<f64>,
         monthly_budget_usd: Option<f64>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<BudgetDecision> {
         if !estimated_cost_usd.is_finite()
             || estimated_cost_usd < 0.0
@@ -488,7 +488,7 @@ impl BudgetStore for RedisControlState {
         key_id: Uuid,
         request_id: &str,
         estimated_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         self.admit_budget(key_id, request_id, estimated_cost_usd, None, None, now)
             .await?;
@@ -500,7 +500,7 @@ impl BudgetStore for RedisControlState {
         key_id: Uuid,
         request_id: &str,
         actual_cost_usd: f64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<()> {
         self.finalize_reservation(key_id, request_id, actual_cost_usd, now)
             .await
@@ -511,7 +511,7 @@ impl BudgetStore for RedisControlState {
         key_id: Uuid,
         request_id: &str,
     ) -> GatewayResult<()> {
-        self.finalize_reservation(key_id, request_id, 0.0, Utc::now())
+        self.finalize_reservation(key_id, request_id, 0.0, Timestamp::now())
             .await
     }
 }

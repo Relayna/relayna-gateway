@@ -1,9 +1,9 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use chrono::{DateTime, Utc};
 use gateway_core::{
     EntraAuthConfig, EntraAuthDebugContext, EntraIdentityContext, EntraJwtVerifier, GatewayError,
     GatewayResult, PortalAdminBootstrapPolicy, ENTRA_DEFAULT_RELAYNA_KEY_HEADER,
 };
+use gateway_time::Timestamp;
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use openssl::{pkey::PKey, x509::X509};
 use serde::{Deserialize, Serialize};
@@ -215,7 +215,7 @@ impl PortalOidcRuntime {
         &self,
         code: &str,
         pkce_verifier: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> GatewayResult<EntraIdentityContext> {
         self.exchange_code_with_context(
             code,
@@ -230,7 +230,7 @@ impl PortalOidcRuntime {
         &self,
         code: &str,
         pkce_verifier: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
         context: EntraAuthDebugContext<'_>,
     ) -> GatewayResult<EntraIdentityContext> {
         let metadata = self.metadata(context).await?;
@@ -259,9 +259,9 @@ impl PortalOidcRuntime {
                     "iss": self.config.client_id,
                     "sub": self.config.client_id,
                     "aud": metadata.token_endpoint,
-                    "iat": now.timestamp(),
-                    "nbf": now.timestamp() - CLIENT_ASSERTION_CLOCK_SKEW_SECONDS,
-                    "exp": now.timestamp() + CLIENT_ASSERTION_LIFETIME_SECONDS,
+                    "iat": now.unix_timestamp(),
+                    "nbf": now.unix_timestamp() - CLIENT_ASSERTION_CLOCK_SKEW_SECONDS,
+                    "exp": now.unix_timestamp() + CLIENT_ASSERTION_LIFETIME_SECONDS,
                 },
                 "compact_assertion_logged": false,
                 "authorization_code_logged": false,
@@ -342,10 +342,10 @@ impl PortalOidcRuntime {
             .await
     }
 
-    fn client_assertion(&self, token_endpoint: &str, now: DateTime<Utc>) -> GatewayResult<String> {
+    fn client_assertion(&self, token_endpoint: &str, now: Timestamp) -> GatewayResult<String> {
         let mut header = Header::new(Algorithm::PS256);
         header.x5t_s256 = Some(self.certificate_thumbprint.clone());
-        let issued_at = now.timestamp();
+        let issued_at = now.unix_timestamp();
         encode(
             &header,
             &ClientAssertionClaims {
@@ -756,7 +756,7 @@ mod tests {
             let runtime = PortalOidcRuntime::new(test_config(&base, &credentials)).unwrap();
             assert!(!format!("{runtime:?}").contains("PRIVATE KEY"));
             assert!(runtime
-                .exchange_code("test-code", "test-pkce", Utc::now())
+                .exchange_code("test-code", "test-pkce", Timestamp::now())
                 .await
                 .is_err());
         }
@@ -764,7 +764,7 @@ mod tests {
             PortalOidcRuntime::new(test_config("http://127.0.0.1:9", &credentials)).unwrap();
         assert_eq!(
             runtime
-                .exchange_code("code", "pkce", Utc::now())
+                .exchange_code("code", "pkce", Timestamp::now())
                 .await
                 .unwrap_err(),
             GatewayError::OidcUnavailable
@@ -900,7 +900,7 @@ mod tests {
         let (exchange_base, request_rx) = mock_exchange_failure_server();
         let exchange_runtime =
             PortalOidcRuntime::new(test_config(&exchange_base, &credentials)).unwrap();
-        let assertion_time = Utc::now();
+        let assertion_time = Timestamp::now();
         assert_eq!(
             exchange_runtime
                 .exchange_code("invalid-code", "verifier", assertion_time)
@@ -945,11 +945,11 @@ mod tests {
         assert_eq!(verified.claims["aud"], format!("{exchange_base}/token"));
         assert_eq!(
             verified.claims["exp"].as_i64(),
-            Some(assertion_time.timestamp() + 300)
+            Some(assertion_time.unix_timestamp() + 300)
         );
         assert_eq!(
             verified.claims["nbf"].as_i64(),
-            Some(assertion_time.timestamp() - 5)
+            Some(assertion_time.unix_timestamp() - 5)
         );
         assert!(verified.claims["jti"]
             .as_str()

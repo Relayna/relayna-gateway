@@ -11,11 +11,11 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use gateway_core::*;
 use gateway_proxy::{PingoraLiteLlmConfig, RelaynaPingoraProxy};
 use gateway_store::{PostgresStore, RedisControlState};
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -370,9 +370,9 @@ async fn accessa_mock_chain_and_endpoint_regressions() {
     let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
     header.kid = Some("accessa-test".into());
     let sign = |aud: &str, scope: &str, exp: i64| {
-        jsonwebtoken::encode(&header,&json!({"iss":"https://issuer.test","tid":"tenant","aud":aud,"exp":exp,"iat":Utc::now().timestamp(),"ver":"2.0","oid":"employee-1","scp":scope,"roles":["invoke"],"groups":["staff"]}),&signing).unwrap()
+        jsonwebtoken::encode(&header,&json!({"iss":"https://issuer.test","tid":"tenant","aud":aud,"exp":exp,"iat":Timestamp::now().unix_timestamp(),"ver":"2.0","oid":"employee-1","scp":scope,"roles":["invoke"],"groups":["staff"]}),&signing).unwrap()
     };
-    let expiry = Utc::now().timestamp() + 3600;
+    let expiry = Timestamp::now().unix_timestamp() + 3600;
     let token = sign("api://accessa", "run", expiry);
     let exchanges = Arc::new(AtomicUsize::new(0));
     let broker = serve(
@@ -557,7 +557,11 @@ async fn accessa_mock_chain_and_endpoint_regressions() {
             run_path.clone(),
         ),
         (
-            sign("api://accessa", "run", Utc::now().timestamp() - 1),
+            sign(
+                "api://accessa",
+                "run",
+                Timestamp::now().unix_timestamp() - 1,
+            ),
             keys[0].clone(),
             run_path.clone(),
         ),
@@ -703,7 +707,7 @@ async fn accessa_mock_chain_and_endpoint_regressions() {
         .unwrap();
     let control = RedisControlState::new(&redis).unwrap();
     control
-        .seed_budget_counters(key_ids[0], 0.0, 6.0, Utc::now())
+        .seed_budget_counters(key_ids[0], 0.0, 6.0, Timestamp::now())
         .await
         .unwrap();
     socket
@@ -1109,7 +1113,11 @@ async fn accessa_mock_chain_and_endpoint_regressions() {
         for jwt in [
             "invalid".to_owned(),
             String::new(),
-            sign("api://accessa", "run", Utc::now().timestamp() - 1),
+            sign(
+                "api://accessa",
+                "run",
+                Timestamp::now().unix_timestamp() - 1,
+            ),
         ] {
             let rejected = client
                 .put(&url)

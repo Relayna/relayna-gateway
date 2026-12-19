@@ -7,6 +7,7 @@ use gateway_core::{
     OperatorTokenStore, PolicyLayerKind,
 };
 use gateway_store::PostgresStore;
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use std::{
     process::{Child, Command, Stdio},
@@ -308,7 +309,7 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
         assert_eq!(stored_id, Some(row.id));
         // Exact lookup remains available outside the normal 24h history window.
         let mut older = row.clone();
-        older.started_at -= chrono::Duration::days(2);
+        older.started_at = row.started_at - time::Duration::days(2);
         store.insert_traffic(&older).await.unwrap();
         sqlx::query("UPDATE request_traffic SET started_at=$1 WHERE id=$2")
             .bind(older.started_at)
@@ -381,8 +382,8 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
         .unwrap();
     // Authentication can cross a minute boundary before the rate check. Cover
     // both buckets so this failure injection does not depend on wall-clock timing.
-    let now = chrono::Utc::now();
-    let rate_keys = [now, now + chrono::Duration::minutes(1)]
+    let now = Timestamp::now();
+    let rate_keys = [now, now + time::Duration::minutes(1)]
         .map(|time| gateway_core::rate_limits::request_rate_limit_key(key_record.id, time));
     for rate_key in &rate_keys {
         redis::cmd("SET")
@@ -433,9 +434,7 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
     );
     // Exercise every saved-history filter through the real admin API and PostgreSQL.
     // A bounded historical window isolates these fixtures from the live requests above.
-    let start = chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let start = "2020-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
     let project_id = Uuid::new_v4();
     let fixture_key = Uuid::new_v4();
     let mut fixtures = Vec::new();
@@ -473,7 +472,7 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
             Some("control_state_unavailable".into())
         };
         record.started_at = start
-            + chrono::Duration::seconds(match variant {
+            + time::Duration::seconds(match variant {
                 7 => -1,
                 8 => 1,
                 _ => 0,
@@ -534,7 +533,7 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
         .await
         .unwrap()
         .is_empty());
-    let boundary = (start + chrono::Duration::seconds(1)).to_rfc3339();
+    let boundary = (start + time::Duration::seconds(1)).to_rfc3339();
     let records: Vec<gateway_core::traffic::TrafficRequest> = query_history(vec![
         ("from".into(), boundary.clone()),
         ("to".into(), boundary),
@@ -586,7 +585,7 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
     }
     // Completion-time windows include quiet sockets that began days ago, and
     // apply protocol predicates before the limit and completion cursor.
-    let completed_at = chrono::Utc::now();
+    let completed_at = Timestamp::now();
     let mut completed_ids = std::collections::HashSet::new();
     let mut long_socket = None;
     for variant in 0..6 {
@@ -594,11 +593,11 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
         record.id = Uuid::new_v4();
         record.request_id = format!("completion-matrix-{variant}");
         record.service = Some("completion-matrix".into());
-        record.started_at = completed_at - chrono::Duration::days(2);
+        record.started_at = completed_at - time::Duration::days(2);
         record.completed_at = if variant == 4 {
             None
         } else {
-            Some(completed_at - chrono::Duration::minutes(if variant == 5 { 31 } else { 0 }))
+            Some(completed_at - time::Duration::minutes(if variant == 5 { 31 } else { 0 }))
         };
         record.diagnostics.protocol = Some(if variant == 3 { "http" } else { "websocket" }.into());
         if variant == 4 {
@@ -633,7 +632,7 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
     let legacy_bounds = vec![
         (
             "from".into(),
-            (completed_at - chrono::Duration::days(3)).to_rfc3339(),
+            (completed_at - time::Duration::days(3)).to_rfc3339(),
         ),
         ("to".into(), completed_at.to_rfc3339()),
         ("service".into(), "completion-matrix".into()),

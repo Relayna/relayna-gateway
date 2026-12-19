@@ -6,6 +6,7 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use gateway_core::*;
 use gateway_store::PostgresStore;
+use gateway_time::Timestamp;
 use serde_json::{json, Value};
 use std::{
     process::{Child, Command, Stdio},
@@ -218,7 +219,7 @@ async fn admin_changes_reach_other_gateway_processes_without_rollout() {
     let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
     header.kid = Some("sync".into());
     let token = |aud: &str| {
-        jsonwebtoken::encode(&header,&json!({"iss":"https://issuer.test","tid":"tenant","aud":aud,"exp":chrono::Utc::now().timestamp()+3600,"iat":chrono::Utc::now().timestamp(),"ver":"2.0","oid":"sync-user"}),&signing).unwrap()
+        jsonwebtoken::encode(&header,&json!({"iss":"https://issuer.test","tid":"tenant","aud":aud,"exp":Timestamp::now().unix_timestamp()+3600,"iat":Timestamp::now().unix_timestamp(),"ver":"2.0","oid":"sync-user"}),&signing).unwrap()
     };
     let first = token("api://first");
     let second = token("api://second");

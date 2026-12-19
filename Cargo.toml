@@ -5,11 +5,14 @@ members = [
     "crates/gateway-proxy",
     "crates/gateway-store",
     "crates/gateway-telemetry",
+    "crates/gateway-time",
 ]
 resolver = "2"
-exclude = ["vendor/pingora-header-serde"]
+exclude = ["vendor/pingora-header-serde", "vendor/pingora-core"]
 
 [patch.crates-io]
+# Pingora still uses chrono solely for HTTP dates. See vendor/pingora-core/PATCH.md.
+pingora-core = { path = "vendor/pingora-core" }
 # Pingora 0.9's header codec still pins vulnerable pre-0.14 zstd bindings.
 # Keep upstream codec code unchanged; update only its compression dependencies.
 pingora-header-serde = { path = "vendor/pingora-header-serde" }
@@ -26,7 +29,8 @@ argon2 = "0.5.3"
 async-trait = "0.1.89"
 axum = "0.8.9"
 base64 = "0.22.1"
-chrono = { version = "0.4.42", features = ["serde"] }
+gateway-time = { path = "crates/gateway-time" }
+time = { version = "0.3.49", features = ["serde-human-readable", "macros"] }
 http = "1.4.0"
 bytes = "1.11.1"
 hmac = "0.12.1"
@@ -46,7 +50,7 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "raw_value"] }
 sha2 = "0.10.9"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "time", "migrate", "macros"] }
 thiserror = "2.0.17"
 tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread", "signal", "net"] }
 tower = "0.5.2"

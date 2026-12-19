@@ -17,6 +17,7 @@ use gateway_proxy::{
     BodyWaitPolicy, PingoraLiteLlmConfig, PingoraUpstreamConfig, RelaynaPingoraProxy,
 };
 use gateway_store::{PostgresStore, RedisControlState, RedisReadiness};
+use gateway_time::Timestamp;
 use pingora_core::server::Server;
 use serde_json::{json, Value};
 use std::{
@@ -1034,7 +1035,7 @@ async fn unverified_bearer_regressions(
             .unwrap();
     runtime.update(effective.runtime_config()).unwrap();
     assert!(runtime.snapshot().unwrap().entra_verifier.is_none());
-    let now = chrono::Utc::now().timestamp();
+    let now = Timestamp::now().unix_timestamp();
     let claims = json!({"iss":issuer,"aud":"api://gateway","tid":"tenant","oid":"user",
         "sub":"user","ver":"2.0","exp":now+3600,"nbf":now-10,"iat":now-10,
         "roles":["gateway.invoke"],"scp":"gateway.invoke","groups":["operators"]});
@@ -1803,7 +1804,7 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
             service_key.id,
             Some(1.0),
             None,
-            chrono::Utc::now(),
+            Timestamp::now(),
         )
         .await
         .unwrap();
