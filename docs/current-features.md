@@ -1,5 +1,14 @@
 # Current Feature Highlights
 
+## Service token limits (1.12.1)
+
+Uploading a document to an ordinary registered HTTP service no longer
+uses the virtual key's token allowance by default. You can
+[enable token checks by service name](operations.md#budgets-and-rate-limits).
+For a [429 response](operations/traffic-monitor.md#investigate-a-429),
+use the request ID to check which limit applied and whether the upstream
+returned the error.
+
 ## Relayna Bridge (1.12.0)
 
 [Register a Bridge](relayna-task-services.md#register-a-relayna-bridge) to

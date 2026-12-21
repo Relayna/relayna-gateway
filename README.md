@@ -15,7 +15,7 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [Gateway v1.12.0](docs/releases.md).
+These workflows target [Gateway v1.12.1](docs/releases.md).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
@@ -149,6 +149,10 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.12.1** stops ordinary service uploads from consuming the token
+allowance shared with model requests. [Investigate a 429](docs/operations/traffic-monitor.md#investigate-a-429)
+or [choose which services to meter](docs/deployment.md#upgrade-to-1121).
 
 Version **1.12.0** adds [Relayna Bridge](docs/relayna-task-services.md#register-a-relayna-bridge).
 One service can expose portable HTTP tasks, SSE replay, WebSocket updates and

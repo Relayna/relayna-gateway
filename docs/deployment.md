@@ -10,6 +10,31 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Upgrade to 1.12.1
+
+Before rolling out, identify any ordinary HTTP services that rely on the
+key's token limits. Choose the same setting for **every replica**.
+
+- Leave `GATEWAY_TOKEN_METERED_SERVICES` unset to exempt ordinary services.
+- Set it to registration names such as `summary,translation` to keep token
+  checks for those services, including calls through custom paths.
+- Set it to `*` to keep the v1.12.0 behavior for all services.
+
+During a rolling upgrade, v1.12.0 replicas still count service calls. To
+avoid inconsistent enforcement, roll out v1.12.1 with `*` first, then apply
+the chosen setting and restart all replicas together. No database migration
+or Redis reset is required. Existing token counts still apply to metered
+requests until the next UTC minute.
+
+Check `/admin-ui/readyz` on each replica. Send a test upload with an
+authorized key and check its request ID in [Traffic](operations/traffic-monitor.md#investigate-a-429).
+If the key also serves a model route, verify that the route still enforces
+its [token policy](operations.md#budgets-and-rate-limits).
+
+To restore the previous token checks, set `GATEWAY_TOKEN_METERED_SERVICES`
+to `*` and restart. If rolling the binary back to v1.12.0, remove the new
+setting. The older version meters all services automatically.
+
 ## Upgrade to 1.12.0
 
 From v1.11.1, keep the existing database, Redis state and service settings.

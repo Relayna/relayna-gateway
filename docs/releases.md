@@ -1,5 +1,21 @@
 # Releases
 
+## 1.12.1 Service token limits and 429 diagnostics
+
+Gateway previously estimated tokens from ordinary service requests, so a
+large upload could exhaust the same key's minute allowance for model calls.
+Ordinary registered HTTP services now skip token rate and per-request token
+limits by default. Provider routes and provider-bound services such as Azure
+Foundry keep their token checks. Request rates, spend budgets, guardrails
+and body-size limits still apply.
+
+For a Gateway token rate rejection, **Traffic** and **Usage** show how many
+tokens the request would use, which limit applied and the minute total
+including the attempt. Clients keep the same HTTP error response.
+
+[Upgrade and rollback](deployment.md#upgrade-to-1121) ·
+[Investigate a 429](operations/traffic-monitor.md#investigate-a-429)
+
 ## 1.12.0 Relayna Bridge
 
 You can now [register one private SDK service](relayna-task-services.md#register-a-relayna-bridge)
