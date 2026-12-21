@@ -177,7 +177,7 @@ where
             self.ensure_litellm_canonical_route_enabled(route.route)
                 .await?;
             let effective = self
-                .effective_complete_policy(key, route, &analyzed)
+                .effective_complete_policy(key, route, true, &analyzed)
                 .await?;
             let policy = &effective.policy;
             if ctx.provider_managed_service {
@@ -209,18 +209,15 @@ where
                 });
             }
             let tokens = policy.tpm_limit.map_or(0, |_| analyzed.estimated_tokens());
-            if let RateLimitDecision::Exceeded {
-                retry_after_seconds,
-                ..
-            } = self
-                .control_state
-                .check_token_rate_limit(key.key_id, policy.tpm_limit, tokens, now)
-                .await?
-            {
-                return Err(GatewayError::TokenRateLimitExceeded {
-                    retry_after_seconds,
-                });
-            }
+            self.check_tpm(
+                &mut ctx.traffic,
+                key.key_id,
+                route.route,
+                policy.tpm_limit,
+                tokens,
+                now,
+            )
+            .await?;
             if matches!(
                 self.admit_request_budget(
                     key.key_id,

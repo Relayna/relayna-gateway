@@ -4,6 +4,14 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Exclude ordinary registered services from token limits by default. Set
+  `GATEWAY_TOKEN_METERED_SERVICES` to a list of names or `*` to retain token
+  checks. Foundry and provider routes keep their existing checks.
+- Show the request estimate, effective TPM limit and minute total for Gateway
+  token rate rejections in Traffic and Usage diagnostics.
+
 ## 1.12.0 - 2026-12-20
 
 ### Relayna Bridge

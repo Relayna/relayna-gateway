@@ -58,7 +58,7 @@ use pingora_core::{
 use pingora_http::{RequestHeader, ResponseHeader};
 use pingora_proxy::{FailToProxy, ProxyHttp, Session};
 use std::{
-    collections::hash_map::DefaultHasher,
+    collections::{hash_map::DefaultHasher, HashSet},
     hash::{Hash, Hasher},
     sync::Arc,
     time::{Duration, Instant, SystemTime},
@@ -92,6 +92,7 @@ pub struct PingoraLiteLlmConfig {
     pub entra_auth: Option<EntraAuthConfig>,
     pub apigee_trusted_header: Option<ApigeeTrustedHeaderConfig>,
     pub relayna_key_header: String,
+    token_metered_services: HashSet<String>,
     body_admission: BodyAdmissionController,
     upstream_slots: Option<Arc<tokio::sync::Semaphore>>,
     request_admission: Arc<gateway_core::auth_admission::RequestAdmission>,
@@ -191,6 +192,7 @@ impl PingoraLiteLlmConfig {
             entra_auth: None,
             apigee_trusted_header: None,
             relayna_key_header: ENTRA_DEFAULT_RELAYNA_KEY_HEADER.to_owned(),
+            token_metered_services: HashSet::new(),
             body_admission: BodyAdmissionController::new(
                 DEFAULT_MAX_BUFFERED_REQUESTS,
                 DEFAULT_MAX_INFLIGHT_BUFFER_BYTES,
@@ -213,6 +215,17 @@ impl PingoraLiteLlmConfig {
 
     pub fn with_direct_anthropic(mut self, url: &str, key: &str) -> GatewayResult<Self> {
         self.direct_anthropic = Some(PingoraUpstreamConfig::for_anthropic(url, key)?);
+        Ok(self)
+    }
+
+    pub fn with_token_metered_services(mut self, names: Vec<String>) -> GatewayResult<Self> {
+        for name in &names {
+            if name != "*" {
+                gateway_core::validate_service_name(name)
+                    .map_err(|_| GatewayError::InvalidConfiguration)?;
+            }
+        }
+        self.token_metered_services = names.into_iter().collect();
         Ok(self)
     }
 
@@ -1989,7 +2002,12 @@ where
                 matched.provider = Provider::LiteLlm;
             }
             match self
-                .effective_complete_policy(key, &matched, &analyzed)
+                .effective_complete_policy(
+                    key,
+                    &matched,
+                    ctx.foundry.is_some() || ctx.provider_managed_service,
+                    &analyzed,
+                )
                 .await
             {
                 Ok(effective) => {
@@ -2339,12 +2357,10 @@ where
         ctx.is_streaming = features.stream;
         traffic_step(ctx, "policy");
         let effective_policy = match self
-            .store
-            .effective_policy_for_context(
-                key.key_id,
-                key.project_id,
-                None,
-                Some(route),
+            .request_policy(
+                &key,
+                &matched,
+                ctx.foundry.is_some() || ctx.provider_managed_service,
                 features.model.clone(),
             )
             .await
@@ -2493,31 +2509,21 @@ where
         // Buffered requests reserve TPM once from their complete rewritten
         // body. Only non-JSON services admitted for streaming use this stage.
         if body_empty || managed_service_request_can_stream(ctx) {
-            match self
-                .control_state
-                .check_token_rate_limit(key.key_id, policy.tpm_limit, estimated_tokens, now)
+            if let Err(error) = self
+                .check_tpm(
+                    &mut ctx.traffic,
+                    key.key_id,
+                    route,
+                    policy.tpm_limit,
+                    estimated_tokens,
+                    now,
+                )
                 .await
             {
-                Ok(RateLimitDecision::Allowed { .. }) => {}
-                Ok(RateLimitDecision::Exceeded {
-                    retry_after_seconds,
-                    ..
-                }) => {
-                    gateway_telemetry::record_rate_limit_rejection(route.as_str(), "token");
-                    let error = GatewayError::TokenRateLimitExceeded {
-                        retry_after_seconds,
-                    };
-                    self.record_terminal_usage(ctx, &key, route, &error, now)
-                        .await;
-                    respond_error(session, error, ctx).await?;
-                    return Ok(false);
-                }
-                Err(error) => {
-                    self.record_terminal_usage(ctx, &key, route, &error, now)
-                        .await;
-                    respond_error(session, error, ctx).await?;
-                    return Ok(false);
-                }
+                self.record_terminal_usage(ctx, &key, route, &error, now)
+                    .await;
+                respond_error(session, error, ctx).await?;
+                return Ok(false);
             }
         }
 
@@ -4070,22 +4076,92 @@ where
     S: UsageRecorder + ProviderIntelligenceStore,
     R: BudgetStore,
 {
-    async fn effective_complete_policy(
+    async fn request_policy(
         &self,
         key: &AuthenticatedKey,
         matched: &RouteMatch,
-        body: &CompleteRequestBody,
+        provider_bound: bool,
+        model: Option<String>,
     ) -> GatewayResult<gateway_core::EffectivePolicy>
     where
         S: PolicyLookup,
     {
-        let base = self
+        let mut effective = self
             .store
             .effective_policy_for_context(
                 key.key_id,
                 key.project_id,
                 None,
                 Some(matched.route),
+                model,
+            )
+            .await?;
+        // Use the resolved registration, never a caller-supplied body field.
+        // Provider bindings (including Foundry) retain token checks on service URLs.
+        if matched.provider == Provider::InternalService
+            && !provider_bound
+            && matched.service_name.as_deref().is_some_and(|name| {
+                !self.config.token_metered_services.contains("*")
+                    && !self.config.token_metered_services.contains(name)
+            })
+        {
+            effective.policy.tpm_limit = None;
+            effective.policy.max_input_tokens_per_request = None;
+            effective.policy.max_output_tokens_per_request = None;
+            effective.policy.max_tokens_per_day = None;
+        }
+        Ok(effective)
+    }
+
+    async fn check_tpm(
+        &self,
+        traffic: &mut TrafficRequest,
+        key_id: uuid::Uuid,
+        route: Route,
+        limit: Option<i32>,
+        estimated_tokens: i64,
+        now: Timestamp,
+    ) -> GatewayResult<()>
+    where
+        R: RateLimitStore,
+    {
+        let Some(limit) = limit else { return Ok(()) };
+        if let RateLimitDecision::Exceeded {
+            count,
+            retry_after_seconds,
+        } = self
+            .control_state
+            .check_token_rate_limit(key_id, Some(limit), estimated_tokens, now)
+            .await?
+        {
+            gateway_telemetry::record_rate_limit_rejection(route.as_str(), "token");
+            traffic.diagnostics.token_rate_limit = Some(traffic::TokenRateLimitDiagnostics {
+                estimated_tokens,
+                effective_tpm_limit: limit,
+                count_after_attempt: count,
+            });
+            return Err(GatewayError::TokenRateLimitExceeded {
+                retry_after_seconds,
+            });
+        }
+        Ok(())
+    }
+
+    async fn effective_complete_policy(
+        &self,
+        key: &AuthenticatedKey,
+        matched: &RouteMatch,
+        provider_bound: bool,
+        body: &CompleteRequestBody,
+    ) -> GatewayResult<gateway_core::EffectivePolicy>
+    where
+        S: PolicyLookup,
+    {
+        let base = self
+            .request_policy(
+                key,
+                matched,
+                provider_bound,
                 body.generation
                     .as_ref()
                     .and_then(|analysis| analysis.features.model.clone()),
@@ -4247,9 +4323,14 @@ where
             let policy = if analyzed.policy_resolved {
                 ctx.policy.clone().ok_or(GatewayError::PolicyDenied)?
             } else {
-                self.effective_complete_policy(key, &matched, &analyzed)
-                    .await?
-                    .policy
+                self.effective_complete_policy(
+                    key,
+                    &matched,
+                    ctx.foundry.is_some() || ctx.provider_managed_service,
+                    &analyzed,
+                )
+                .await?
+                .policy
             };
             if let Some(lease) = ctx.request_body_lease.as_mut() {
                 lease.begin_processing()?;
@@ -4286,22 +4367,15 @@ where
             }
             let tokens = policy.tpm_limit.map_or(0, |_| analyzed.estimated_tokens());
             retain_request_metadata_workspace(ctx, &analyzed)?;
-            match self
-                .control_state
-                .check_token_rate_limit(key_id, policy.tpm_limit, tokens, Timestamp::now())
-                .await?
-            {
-                RateLimitDecision::Allowed { .. } => {}
-                RateLimitDecision::Exceeded {
-                    retry_after_seconds,
-                    ..
-                } => {
-                    gateway_telemetry::record_rate_limit_rejection(matched.route.as_str(), "token");
-                    return Err(GatewayError::TokenRateLimitExceeded {
-                        retry_after_seconds,
-                    });
-                }
-            }
+            self.check_tpm(
+                &mut ctx.traffic,
+                key_id,
+                matched.route,
+                policy.tpm_limit,
+                tokens,
+                Timestamp::now(),
+            )
+            .await?;
             let reserved_at = Timestamp::now();
             match self
                 .admit_request_budget(
@@ -6286,6 +6360,13 @@ fn traffic_gateway_error(ctx: &mut PingoraContext, error: &GatewayError) {
         GatewayError::AuthenticationOverloaded | GatewayError::SourceRateLimitExceeded => {
             Some("authentication_admission")
         }
+        GatewayError::RateLimitExceeded { .. } | GatewayError::TokenRateLimitExceeded { .. } => {
+            Some("rate_limit")
+        }
+        GatewayError::PolicyDenied if ctx.traffic.stage == "upstream_request_prepared" => {
+            Some("policy")
+        }
+        GatewayError::BudgetExceeded => Some("budget"),
         GatewayError::ResponseBodyTooLarge => Some("response_body"),
         GatewayError::GuardrailBlocked
         | GatewayError::GuardrailUnavailable
@@ -8797,6 +8878,7 @@ mod tests {
             .effective_complete_policy(
                 &key,
                 &matched,
+                false,
                 &CompleteRequestBody::new(Bytes::copy_from_slice(&body)),
             )
             .await
@@ -9557,6 +9639,39 @@ mod traffic_regressions {
             record.diagnostics.failure_code.as_deref(),
             Some("invalid_virtual_key")
         );
+    }
+
+    #[test]
+    fn late_admission_failures_identify_the_check_after_upstream_preparation() {
+        for (error, stage) in [
+            (GatewayError::PolicyDenied, "policy"),
+            (GatewayError::BudgetExceeded, "budget"),
+            (
+                GatewayError::RateLimitExceeded {
+                    retry_after_seconds: None,
+                },
+                "rate_limit",
+            ),
+            (
+                GatewayError::TokenRateLimitExceeded {
+                    retry_after_seconds: Some(70),
+                },
+                "rate_limit",
+            ),
+        ] {
+            let mut ctx = new_pingora_context_for_tests();
+            traffic_step(&mut ctx, "upstream_request_prepared");
+            traffic_gateway_error(&mut ctx, &error);
+            assert_eq!(
+                ctx.traffic.diagnostics.failure_stage.as_deref(),
+                Some(stage)
+            );
+            assert_eq!(
+                ctx.traffic.diagnostics.failure_source.as_deref(),
+                Some("gateway")
+            );
+            assert!(ctx.traffic.diagnostics.upstream_status.is_none());
+        }
     }
 
     #[test]

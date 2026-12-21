@@ -292,6 +292,107 @@ async fn expired_upload_releases_its_partial_buffer() {
 }
 
 #[tokio::test]
+async fn service_token_limits_use_the_resolved_registration() {
+    let raw = Bytes::from_static(br#"{"input":"abcdefgh","max_tokens":12}"#);
+    for (name, configured, metered) in [
+        ("ocr", vec![], false),
+        ("ocr", vec!["another"], false),
+        ("ocr", vec!["ocr"], true),
+        ("custom", vec!["*"], true),
+    ] {
+        let matched = if name == "ocr" {
+            Route::resolve_match(&http::Method::POST, "/ocr").unwrap()
+        } else {
+            service_route_match_for_persisted_registration(&http::Method::POST, "/custom/run", name)
+        };
+        let mut h = Harness::new(
+            KeyPolicy {
+                allowed_routes: vec![matched.route],
+                allowed_providers: vec![Provider::InternalService],
+                allowed_services: vec![name.into()],
+                tpm_limit: Some(1),
+                ..KeyPolicy::default()
+            },
+            false,
+        )
+        .await;
+        h.proxy.config = h
+            .proxy
+            .config
+            .with_token_metered_services(configured.into_iter().map(String::from).collect())
+            .unwrap();
+        h.ctx.route = Some(matched.route);
+        h.ctx.route_match = Some(matched);
+        let (ok, body) = h.send(raw.clone(), true).await;
+        if metered {
+            assert!(!ok && body.is_empty());
+            assert!(h.response().await.starts_with("HTTP/1.1 429"));
+            assert_eq!(
+                h.ctx
+                    .traffic
+                    .diagnostics
+                    .token_rate_limit
+                    .as_ref()
+                    .unwrap()
+                    .estimated_tokens,
+                14
+            );
+        } else {
+            assert!(ok);
+            assert_eq!(body, raw);
+            assert!(h.proxy.control_state.token_calls.lock().unwrap().is_empty());
+            assert!(h.ctx.traffic.diagnostics.token_rate_limit.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn service_token_exemption_preserves_provider_and_other_policy_limits() {
+    let policy = KeyPolicy {
+        tpm_limit: Some(1),
+        max_input_tokens_per_request: Some(1),
+        max_output_tokens_per_request: Some(1),
+        rpm_limit: Some(1),
+        max_request_body_bytes: Some(32),
+        daily_budget_usd: Some(2.0),
+        ..KeyPolicy::neutral_layer(1)
+    };
+    let h = Harness::new(policy.clone(), false).await;
+    let key = h.ctx.key.as_ref().unwrap();
+    let service = RouteMatch::service(Route::Embeddings, "custom-embeddings");
+    let effective = h
+        .proxy
+        .request_policy(key, &service, false, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        effective.policy,
+        KeyPolicy {
+            tpm_limit: None,
+            max_input_tokens_per_request: None,
+            max_output_tokens_per_request: None,
+            ..policy.clone()
+        }
+    );
+    let provider = Route::resolve_match(&http::Method::POST, "/v1/embeddings").unwrap();
+    for (matched, foundry) in [(&service, true), (&provider, false)] {
+        assert_eq!(
+            h.proxy
+                .request_policy(key, matched, foundry, None)
+                .await
+                .unwrap()
+                .policy,
+            policy
+        );
+    }
+    assert!(h
+        .proxy
+        .config
+        .with_token_metered_services(vec!["/services/*".into()])
+        .is_err());
+}
+
+#[tokio::test]
 async fn complete_body_limits_cover_none_input_tpm_and_both_modes() {
     let raw = Bytes::from_static(br#"{"model":"gpt-test","input":"abcdefgh","max_tokens":12}"#);
     for direct in [false, true] {
@@ -324,7 +425,10 @@ async fn complete_body_limits_cover_none_input_tpm_and_both_modes() {
                 assert!(h.ctx.budget_reserved);
                 assert_eq!(
                     *h.proxy.control_state.token_calls.lock().unwrap(),
-                    vec![(tpm_limit, if tpm_limit.is_some() { 16 } else { 0 })]
+                    tpm_limit
+                        .map(|_| (tpm_limit, 16))
+                        .into_iter()
+                        .collect::<Vec<_>>()
                 );
                 // Rechecking an already admitted body must not debit TPM twice.
                 let mut emitted = None;
@@ -337,7 +441,10 @@ async fn complete_body_limits_cover_none_input_tpm_and_both_modes() {
                     )
                     .await
                     .unwrap();
-                assert_eq!(h.proxy.control_state.token_calls.lock().unwrap().len(), 1);
+                assert_eq!(
+                    h.proxy.control_state.token_calls.lock().unwrap().len(),
+                    usize::from(tpm_limit.is_some())
+                );
             } else {
                 assert!(
                     body.is_empty(),
@@ -507,7 +614,16 @@ async fn model_tpm_uses_complete_body_beyond_prefix_and_accumulates() {
             .is_err());
         assert!(emitted.unwrap().is_empty());
         assert_eq!(h.proxy.control_state.token_calls.lock().unwrap().len(), 2);
-        assert!(h.response().await.starts_with("HTTP/1.1 429"));
+        let response = h.response().await;
+        assert!(response.starts_with("HTTP/1.1 429"));
+        assert_eq!(
+            h.ctx.traffic.diagnostics.token_rate_limit,
+            Some(traffic::TokenRateLimitDiagnostics {
+                estimated_tokens: 20_001,
+                effective_tpm_limit: 20_001,
+                count_after_attempt: 40_002
+            })
+        );
     }
 }
 

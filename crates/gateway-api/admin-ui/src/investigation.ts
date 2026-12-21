@@ -66,6 +66,7 @@ export function requestInvestigationView({ traffic = null, usage = null, bundle 
   usage = investigationUsageSnapshot(usage || traffic?.usage);
   bundle = traffic?.debug_bundle || bundle;
   const d = traffic?.diagnostics || usage?.diagnostics || {};
+  const tpm = d.token_rate_limit;
   const socket = d.websocket;
   const identity = d.entra;
   const profile = d.authentication_profile;
@@ -96,6 +97,9 @@ export function requestInvestigationView({ traffic = null, usage = null, bundle 
     invalid_virtual_key: "The virtual key could not be authenticated. Check that the client uses the intended key and that it is active and unexpired.",
     missing_authorization: "No supported authorization was supplied. Check the client's configured key header.",
     policy_denied: "Gateway policy denied this request. Inspect the recorded policy and the requested route or model.",
+    token_rate_limit_exceeded: "Gateway rejected the request because its estimate took the key over the effective tokens-per-minute limit. Check shared traffic and inherited policy limits.",
+    rate_limit_exceeded: "Gateway rejected the request at a request or connection limit. Check the key and route limits.",
+    source_rate_limit_exceeded: "Gateway rejected traffic from this source before authentication. Check the request rate from the same source.",
     rate_limited: "A configured request or token limit was reached. Check the key's limits before retrying.",
     budget_exceeded: "The request exceeded its configured budget. Check the key's budget and recorded usage.",
     upstream_timeout: "The upstream operation timed out. Compare DNS, connection, TLS and response timings with the configured timeout.",
@@ -113,6 +117,11 @@ export function requestInvestigationView({ traffic = null, usage = null, bundle 
     ${notice ? `<p class="notice">${esc(notice)}</p>` : ""}
     ${note ? `<p class="notice ${failed ? "bad" : ""}">${esc(note)}</p>` : ""}
     <div class="investigation-metrics">${[["Client HTTP", status ?? (traffic ? "Not confirmed" : null)], ["Upstream HTTP", d.upstream_status ?? (traffic?.attempts === 0 ? "Not attempted" : null)], ["Total duration", duration == null ? null : `${duration.toLocaleString()} ms`], ["Upstream attempts", traffic?.attempts]].map(([name,value]) => `<div><span>${esc(name)}</span><strong>${text(value)}</strong></div>`).join("")}</div>
+    ${tpm ? section("Token rate limit", facts([
+      ["Estimated request tokens", tpm.estimated_tokens?.toLocaleString()],
+      ["Effective TPM limit", tpm.effective_tpm_limit?.toLocaleString()],
+      ["Minute total including this attempt", tpm.count_after_attempt?.toLocaleString()],
+    ]) + '<p class="help">The minute total includes rejected attempts. Billed usage can differ.</p>') : ""}
     ${section("Request context", facts([
       [traffic ? "Started" : "Recorded", (traffic?.started_at || usage?.created_at || bundle?.created_at) ? time(traffic?.started_at || usage?.created_at || bundle?.created_at) : null],
       ["Method / endpoint", [traffic?.method || usage?.http_method, traffic?.endpoint || usage?.endpoint_template || usage?.route || bundle?.route].filter(Boolean).join(" ")],

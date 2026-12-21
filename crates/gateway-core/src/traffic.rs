@@ -30,6 +30,8 @@ pub struct RequestDiagnostics {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge: Option<bridge::BridgeDiagnostics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_rate_limit: Option<TokenRateLimitDiagnostics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authentication_profile: Option<AuthenticationProfileDiagnostics>,
     #[serde(default)]
     pub protocol: Option<String>,
@@ -48,6 +50,14 @@ pub struct RequestDiagnostics {
     pub outcome: Option<String>,
     pub upstream_status: Option<u16>,
     pub instance_id: Option<String>,
+}
+
+/// Numeric admission evidence from the rejected request's atomic Redis increment.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TokenRateLimitDiagnostics {
+    pub estimated_tokens: i64,
+    pub effective_tpm_limit: i32,
+    pub count_after_attempt: i64,
 }
 
 /// Historical metadata, copied from validated configuration; never caller hints.
@@ -608,6 +618,7 @@ fn active_projection(request: &TrafficRequest) -> TrafficRequest {
             websocket: socket,
             routing_mode: optional(&request.diagnostics.routing_mode),
             traffic_id: request.diagnostics.traffic_id,
+            token_rate_limit: request.diagnostics.token_rate_limit.clone(),
             failure_stage: optional(&request.diagnostics.failure_stage),
             failure_code: optional(&request.diagnostics.failure_code),
             failure_source: optional(&request.diagnostics.failure_source),
@@ -1290,6 +1301,7 @@ mod tests {
         assert!(old.completed_at.is_none());
         assert!(!old.summary_only);
         assert!(old.diagnostics.traffic_id.is_none());
+        assert!(old.diagnostics.token_rate_limit.is_none());
         assert!(old.diagnostics.routing_mode.is_none());
     }
 
