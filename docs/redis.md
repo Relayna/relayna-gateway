@@ -78,11 +78,13 @@ Token-per-minute counter for one virtual key and one UTC minute.
 | Value | Integer counter incremented with `INCRBY` using the gateway's estimated request token impact. |
 | Time bucket | UTC minute formatted as `YYYYMMDDHHMM`. |
 | TTL | 70 seconds. |
-| Created when | `key_policies.tpm_limit` is not `NULL` and the key makes a request with a positive token estimate. |
+| Created when | The effective policy sets `tpm_limit` and the request has a positive token estimate. Ordinary registered services skip this counter unless [opted in](operations.md#budgets-and-rate-limits). |
 | Used for | Comparing the incremented token estimate with `tpm_limit`; exceeded requests return `token_rate_limit_exceeded` and retry timing based on Redis TTL when available. |
 
 TPM enforcement uses preflight token estimates so Gateway can reject traffic
-before forwarding it upstream. Final provider usage is still recorded in
+before forwarding it upstream. Redis increments before comparison, so rejected
+attempts count until the UTC minute changes. The TTL controls cleanup and can
+exceed the time to the next minute. Final provider usage is still recorded in
 PostgreSQL usage events.
 
 ### `budget:daily:<key_id>:<yyyymmdd>`

@@ -4,6 +4,32 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+## 1.12.1 - 2026-12-21
+
+### Service token limits and 429 diagnostics
+
+- Ordinary registered HTTP services, including uploads and legacy aliases,
+  now skip tokens-per-minute and per-request token limits by default.
+  Request rates, spend budgets and body-size limits still apply. Provider
+  routes and provider-bound services such as Azure Foundry stay metered.
+- To [keep token checks](https://relayna.github.io/relayna-gateway/operations/#budgets-and-rate-limits)
+  for selected services, set `GATEWAY_TOKEN_METERED_SERVICES` to their
+  comma-separated registration names. Use `*` to keep the previous behavior
+  for all services. No database migration or Redis reset is needed.
+- [Investigate a 429](https://relayna.github.io/relayna-gateway/operations/traffic-monitor/#investigate-a-429)
+  in Traffic or Usage. Gateway shows the request estimate, effective token
+  limit and minute total including the rejected attempt. Local policy,
+  rate and budget denials keep their correct failure stage even after
+  Gateway selects an upstream.
+
+### Release validation
+
+- The [v1.12.1 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.12.1/)
+  covered 250 fresh-pod trials from 5 to 100 MiB. All 18 confirmations ran
+  without restarts or out-of-memory events. Clients lost 75 rejection
+  responses across five confirmations under overload. All six results are
+  tested lower bounds.
+
 ## 1.12.0 - 2026-12-20
 
 ### Relayna Bridge

@@ -1671,6 +1671,61 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
     assert_eq!(received.load(Ordering::SeqCst), 3);
     store.delete_policy_layer(model_layer.id).await.unwrap();
 
+    // A body-selected TPM policy must leave evidence in Traffic, even though
+    // the public 429 only exposes the stable error and retry hint.
+    let layer = store
+        .upsert_policy_layer(AdminPolicyLayerUpsert {
+            kind: PolicyLayerKind::Model,
+            scope_id: Some("allowed".into()),
+            policy: KeyPolicyPatch {
+                tpm_limit: Some(Some(1)),
+                ..Default::default()
+            },
+            guardrail_policy: Default::default(),
+        })
+        .await
+        .unwrap();
+    let response = send_json(
+        &client,
+        &proxy_url,
+        "/v1/responses",
+        Some(&material.raw_key),
+        json!({"model":"allowed","input":"abcdefgh"}),
+    )
+    .await;
+    store.delete_policy_layer(layer.id).await.unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let error = response.json::<Value>().await.unwrap();
+    assert_eq!(error["error"]["code"], "token_rate_limit_exceeded");
+    assert!(!error.to_string().contains("count_after_attempt"));
+    let request_id = error["error"]["request_id"].as_str().unwrap();
+    let diagnostics = time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(record) = sqlx::query_scalar::<_, Value>(
+                "SELECT record->'diagnostics' FROM request_traffic WHERE request_id=$1",
+            )
+            .bind(request_id)
+            .fetch_optional(store.pool())
+            .await
+            .unwrap()
+            {
+                break record;
+            }
+            time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(diagnostics["failure_source"], "gateway");
+    assert_eq!(diagnostics["failure_code"], "token_rate_limit_exceeded");
+    assert_eq!(diagnostics["failure_stage"], "rate_limit");
+    assert_eq!(
+        diagnostics["token_rate_limit"],
+        json!({
+            "estimated_tokens":4, "effective_tpm_limit":1, "count_after_attempt":4
+        })
+    );
+
     let service_name = format!("security-service-{}", Uuid::new_v4());
     store
         .create_service(
@@ -1726,7 +1781,7 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
         );
     }
     assert_eq!(received.load(Ordering::SeqCst), 3);
-    sqlx::query("UPDATE key_policies SET daily_budget_usd=1, max_input_tokens_per_request=1 WHERE key_id=$1")
+    sqlx::query("UPDATE key_policies SET daily_budget_usd=1, tpm_limit=1, max_input_tokens_per_request=1, max_output_tokens_per_request=0 WHERE key_id=$1")
         .bind(service_key.id).execute(store.pool()).await.unwrap();
     let response = client
         .post(&service_url)
@@ -1738,10 +1793,11 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
         .unwrap();
     assert_eq!(
         response.status(),
-        StatusCode::FORBIDDEN,
-        "non-JSON upload cannot bypass token constraints"
+        StatusCode::OK,
+        "ordinary services must not estimate tokens from file uploads"
     );
-    assert_eq!(received.load(Ordering::SeqCst), 3);
+    response.bytes().await.unwrap();
+    assert_eq!(received.load(Ordering::SeqCst), 4);
     let response = client
         .get(&service_url)
         .bearer_auth(&service_material.raw_key)
@@ -1754,9 +1810,14 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
         "fitting bodyless service still forwards"
     );
     response.bytes().await.unwrap();
-    assert_eq!(received.load(Ordering::SeqCst), 4);
-    sqlx::query("UPDATE key_policies SET max_input_tokens_per_request=NULL, max_cost_per_request=0.1, allow_tools=false WHERE key_id=$1")
-        .bind(service_key.id).execute(store.pool()).await.unwrap();
+    assert_eq!(received.load(Ordering::SeqCst), 5);
+    sqlx::query(
+        "UPDATE key_policies SET max_cost_per_request=0.1, allow_tools=false WHERE key_id=$1",
+    )
+    .bind(service_key.id)
+    .execute(store.pool())
+    .await
+    .unwrap();
     for body in [
         json!({"engine":"premium"}),
         json!({"model":7,"tools":[{"name":"hidden"}]}),
@@ -1771,7 +1832,7 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
-    assert_eq!(received.load(Ordering::SeqCst), 4);
+    assert_eq!(received.load(Ordering::SeqCst), 5);
     let response = client
         .post(&service_url)
         .bearer_auth(&service_material.raw_key)
@@ -1809,7 +1870,7 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
         .await
         .unwrap();
         if let gateway_core::BudgetDecision::Allowed(spend) = spend {
-            if (spend.daily_spend_usd - 0.04).abs() < 1e-8 {
+            if (spend.daily_spend_usd - 0.05).abs() < 1e-8 {
                 break;
             }
         }
@@ -1818,6 +1879,27 @@ async fn complete_body_governance_blocks_restricted_features_before_upstream() {
             "both colliding correlation IDs must finalize once"
         );
         time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let mut counters = redis::Client::open(redis.as_str())
+        .unwrap()
+        .get_multiplexed_async_connection()
+        .await
+        .unwrap();
+    let now = Timestamp::now();
+    for minute in [now - ::time::Duration::minutes(1), now] {
+        let exists: bool = redis::cmd("EXISTS")
+            .arg(gateway_core::rate_limits::token_rate_limit_key(
+                service_key.id,
+                minute,
+            ))
+            .query_async(&mut counters)
+            .await
+            .unwrap();
+        assert!(
+            !exists,
+            "service calls must leave the shared TPM counter untouched"
+        );
     }
 
     // A retry replays a governed body while keeping the original reservation.

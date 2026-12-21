@@ -18,6 +18,23 @@ assert.equal(matchTrafficRecord(rows,{...usage,diagnostics:{}}),null);
 assert.equal(matchTrafficRecord(rows,{...usage,key_id:"another-key"}),null);
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const helpers={esc,time:String,table:(headers,rows)=>JSON.stringify({headers,rows})};
+const tpmDiagnostics = {
+  failure_code: "token_rate_limit_exceeded",
+  token_rate_limit: {estimated_tokens: 17, effective_tpm_limit: 0, count_after_attempt: 42},
+};
+for (const input of [
+  {traffic: {client_status: 429, diagnostics: tpmDiagnostics}},
+  {usage: {status_code: 429, diagnostics: tpmDiagnostics}},
+]) {
+  const html = requestInvestigationView(input, helpers);
+  assert.ok(html.includes("Estimated request tokens</dt><dd>17"));
+  assert.ok(html.includes("Effective TPM limit</dt><dd>0"));
+  assert.ok(html.includes("Minute total including this attempt</dt><dd>42"));
+}
+for (const failure_code of ["upstream_http_error", "rate_limit_exceeded", "token_rate_limit_exceeded"]) {
+  const html = requestInvestigationView({traffic: {client_status: 429, diagnostics: {failure_code}}}, helpers);
+  assert.ok(!html.includes("Estimated request tokens"));
+}
 const repriced = requestInvestigationView({traffic:{usage:{estimated_cost_usd:0.1}},usage:{estimated_cost_usd:0.0002}},helpers);
 assert.ok(repriced.includes("$0.000200"), "canonical Usage reporting cost takes precedence over an older live Traffic snapshot");
 for (const [cost, expected] of [[0.0002, "$0.000200"], [0.00000025, "$0.00000025"], [0, "$0.000000"]]) {

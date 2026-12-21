@@ -48,6 +48,22 @@ prevent opening Usage metadata. Legacy Usage records without `traffic_id` are
 not joined to arbitrary request-ID-only snapshots; the existing Health debug
 lookup remains available and is explicitly labeled as a legacy snapshot.
 
+### Investigate a 429
+
+Search for the request ID and check the failure source and code. For
+`token_rate_limit_exceeded`, **Token rate limit** shows the request estimate,
+the effective tokens-per-minute limit after policy resolution and the minute
+total including this attempt. These values come from
+`diagnostics.token_rate_limit` in Traffic and Usage. Older records can lack
+this detail. Rejected attempts increase the minute total, so it can exceed
+reported provider usage. Check other requests on the same key in the same UTC
+minute and review inherited limits before raising the key's TPM.
+
+`rate_limit_exceeded` indicates a request or connection limit.
+`source_rate_limit_exceeded` indicates source throttling before authentication.
+An upstream HTTP 429 with `upstream_http_error` comes from the upstream service
+or provider. Check its quota and retry instructions.
+
 ### Timing definitions
 
 Hostname resolution currently uses the first returned address, matching the

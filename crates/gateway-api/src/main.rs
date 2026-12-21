@@ -122,6 +122,8 @@ fn main() -> anyhow::Result<()> {
     proxy_config = proxy_config
         .with_prefer_direct_openai(config.prefer_direct_openai)
         .with_request_admission(admission.clone())
+        .with_token_metered_services(config.token_metered_services.clone())
+        .context("configure GATEWAY_TOKEN_METERED_SERVICES")?
         .with_worker_token(config.relayna_worker_token.clone())
         .with_entra_auth(effective_auth.entra_auth.clone())
         .with_apigee_trusted_header(effective_auth.apigee_trusted_header.clone())

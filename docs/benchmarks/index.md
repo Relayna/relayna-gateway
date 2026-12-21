@@ -12,6 +12,7 @@ establish a new capacity result.
 
 | Version | Runtime architecture | Coverage | Results |
 | --- | --- | --- | --- |
+| v1.12.1 | Native amd64, separate hosted runners | 250 audited trials, 13/18 HTTP-clean confirmations | [Versioned results](v1.12.1.md) |
 | v1.12.0 | Native amd64, separate hosted runners | 216 audited trials, 16/18 HTTP-clean confirmations | [Versioned results](v1.12.0.md) |
 | v1.11.1 | Native amd64, separate hosted runners | 246 audited trials, 11/18 HTTP-clean confirmations | [Versioned results](v1.11.1.md) |
 | v1.11.0 | Native amd64, separate hosted runners | 262 audited trials, 15/18 HTTP-clean confirmations | [Versioned results](v1.11.0.md) |

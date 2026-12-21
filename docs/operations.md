@@ -25,6 +25,7 @@ Optional variables:
 | `RELAYNA_WORKER_TOKEN` | Optional shared token for Relayna worker integration. |
 | `RELAYNA_STUDIO_BASE_URL` | Optional Relayna Studio backend base URL for Admin portal service import. |
 | `RELAYNA_STUDIO_TOKEN` | Optional bearer token used when Gateway fetches the Studio service catalog. |
+| `GATEWAY_TOKEN_METERED_SERVICES` | Comma-separated registered service names subject to [token limits](#budgets-and-rate-limits). Defaults to none. Use `*` for all services. |
 | `GATEWAY_MAX_BUFFERED_REQUESTS` | Maximum concurrent managed requests or post-call responses that may retain complete bodies in memory. Defaults to `8`. |
 | `GATEWAY_MAX_BODY_WAITERS` | Maximum additional upload requests waiting for a slot per process. Defaults to `0` (immediate admission or rejection). |
 | `GATEWAY_BODY_WAIT_TIMEOUT_MS` | Maximum time a request can wait for an upload slot. Defaults to `10000`. Valid range is `1` through `600000` milliseconds. |
@@ -447,6 +448,27 @@ token-per-minute (`tpm_limit`), daily budget, and monthly budget limits. Request
 and token rate limits are Redis minute counters. Budget checks use Redis daily
 and monthly counters for fast enforcement, while PostgreSQL usage events remain
 the durable accounting ledger.
+
+Ordinary registered HTTP services skip TPM and per-request input and output
+token limits by default. This includes uploads, JSON requests, bodyless calls
+and legacy aliases such as `/ocr`. A service call still counts toward RPM and
+spend budgets. Body-size limits, access policy, pricing and guardrails still
+apply. Provider routes and provider-bound services, including Azure Foundry, retain their token checks.
+
+To apply the key's effective token limits to selected services, set the same
+value on every replica and restart Gateway. Use registration names, including
+for custom paths. For example, to meter two services, set
+
+```bash
+export GATEWAY_TOKEN_METERED_SERVICES=summary,translation
+```
+
+For upgrades, set `GATEWAY_TOKEN_METERED_SERVICES='*'` to retain the previous
+behavior for all services. Opted-in services share the key's UTC minute
+counter with metered provider requests. Estimation counts JSON strings or
+non-JSON data at roughly one token per four bytes and reserves requested
+output tokens. A per-request output cap can deny a generic service request
+when Gateway cannot verify a provider-specific output bound.
 
 Gateway admits estimated cost and reserves it in one Redis operation against
 committed spend plus outstanding reservations. Actual provider cost can exceed
