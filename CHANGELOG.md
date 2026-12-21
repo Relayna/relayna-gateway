@@ -22,6 +22,14 @@ All notable changes to Relayna Gateway are documented in this file.
   rate and budget denials keep their correct failure stage even after
   Gateway selects an upstream.
 
+### Release validation
+
+- The [v1.12.1 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.12.1/)
+  covered 250 fresh-pod trials from 5 to 100 MiB. All 18 confirmations ran
+  without restarts or out-of-memory events. Clients lost 75 rejection
+  responses across five confirmations under overload. All six results are
+  tested lower bounds.
+
 ## 1.12.0 - 2026-12-20
 
 ### Relayna Bridge

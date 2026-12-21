@@ -14,7 +14,8 @@ tokens the request would use, which limit applied and the minute total
 including the attempt. Clients keep the same HTTP error response.
 
 [Upgrade and rollback](deployment.md#upgrade-to-1121) ·
-[Investigate a 429](operations/traffic-monitor.md#investigate-a-429)
+[Investigate a 429](operations/traffic-monitor.md#investigate-a-429) ·
+[Release benchmark results](benchmarks/v1.12.1.md)
 
 ## 1.12.0 Relayna Bridge
 

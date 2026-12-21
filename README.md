@@ -153,6 +153,7 @@ The Rust verification helper runs formatting, workspace Clippy/tests and the req
 Version **1.12.1** stops ordinary service uploads from consuming the token
 allowance shared with model requests. [Investigate a 429](docs/operations/traffic-monitor.md#investigate-a-429)
 or [choose which services to meter](docs/deployment.md#upgrade-to-1121).
+See the [benchmark results](docs/benchmarks/v1.12.1.md).
 
 Version **1.12.0** adds [Relayna Bridge](docs/relayna-task-services.md#register-a-relayna-bridge).
 One service can expose portable HTTP tasks, SSE replay, WebSocket updates and

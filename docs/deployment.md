@@ -35,6 +35,8 @@ To restore the previous token checks, set `GATEWAY_TOKEN_METERED_SERVICES`
 to `*` and restart. If rolling the binary back to v1.12.0, remove the new
 setting. The older version meters all services automatically.
 
+[Release benchmark results](benchmarks/v1.12.1.md).
+
 ## Upgrade to 1.12.0
 
 From v1.11.1, keep the existing database, Redis state and service settings.
