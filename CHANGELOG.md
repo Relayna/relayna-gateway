@@ -4,13 +4,23 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
-### Changed
+## 1.12.1 - 2026-12-21
 
-- Exclude ordinary registered services from token limits by default. Set
-  `GATEWAY_TOKEN_METERED_SERVICES` to a list of names or `*` to retain token
-  checks. Foundry and provider routes keep their existing checks.
-- Show the request estimate, effective TPM limit and minute total for Gateway
-  token rate rejections in Traffic and Usage diagnostics.
+### Service token limits and 429 diagnostics
+
+- Ordinary registered HTTP services, including uploads and legacy aliases,
+  now skip tokens-per-minute and per-request token limits by default.
+  Request rates, spend budgets and body-size limits still apply. Provider
+  routes and provider-bound services such as Azure Foundry stay metered.
+- To [keep token checks](https://relayna.github.io/relayna-gateway/operations/#budgets-and-rate-limits)
+  for selected services, set `GATEWAY_TOKEN_METERED_SERVICES` to their
+  comma-separated registration names. Use `*` to keep the previous behavior
+  for all services. No database migration or Redis reset is needed.
+- [Investigate a 429](https://relayna.github.io/relayna-gateway/operations/traffic-monitor/#investigate-a-429)
+  in Traffic or Usage. Gateway shows the request estimate, effective token
+  limit and minute total including the rejected attempt. Local policy,
+  rate and budget denials keep their correct failure stage even after
+  Gateway selects an upstream.
 
 ## 1.12.0 - 2026-12-20
 

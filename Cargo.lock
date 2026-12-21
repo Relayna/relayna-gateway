@@ -1001,7 +1001,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-api"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-core"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "argon2",
  "async-trait",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-proxy"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "async-trait",
  "base64",
@@ -1093,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-store"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "async-trait",
  "gateway-core",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-telemetry"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1121,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-time"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "serde",
  "serde_json",
