@@ -80,6 +80,8 @@ const value = (items, label) => items.find(item => item.label === label)?.value;
     ...["provider:update", "service:update", "member:approve", "settings:update", '<img src=x onerror="bad()">'].map(action => ({ action })),
   ];
   const result = auditSampleSnapshot(rows);
+  const withGrant = auditSampleSnapshot([...rows, { action: "management.keys:create", actor_management_grant_id: "a" }]);
+  assert.equal(value(withGrant.insights, "Distinct actors"), 4);
   assert.equal(value(result.insights, "Returned events"), rows.length);
   assert.equal(value(result.insights, "Distinct actors"), 3, "member IDs and token IDs occupy distinct namespaces; system is one actor");
   assert.equal(value(result.insights, "Request correlation"), "1 / 8");

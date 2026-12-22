@@ -1,3 +1,7 @@
+import {
+  grantForm, grantInspection, grantInventory, grantKeyInventory, grantProjectInventory, grantRemovalMessage,
+  grantRequest, issuingGrantDetails, populateGrant, projectGrantDetails, projectsByCreator, syncGrantForm,
+} from "./management-grants";
 import { keyProviderAccessCatalog, keyProviderGrant, keyProviderPolicyBlocker } from "./key-provider-access";
 import { mountProviderCreate } from "./react/provider-create";
 import { providerBrand, providerName } from "./provider-brand";
@@ -15,7 +19,7 @@ import { mountTraffic, trafficDuration } from "./traffic";
 import { mountHealthGatewayStatus, mountTrafficGatewayStatus } from "./gateway-status";
 import { chartColor, installChartTheme, mountMonitorChart, usageChartsShell, usageRanking, usageSummaryView, usageTrendConfigs } from "./monitoring-visuals";
 import { accessaRunPath, catalogCredentialState, catalogServiceTransport, projectCatalogInsights, serviceCatalogInsights, routeCatalogInsights, groupProviderRoutes } from "./catalog-visuals";
-import { keyGovernanceSnapshot, guardrailGovernanceSnapshot, memberAccessSnapshot, managedIdentitySnapshot, auditSampleSnapshot, settingsGovernanceSnapshot } from "./governance-visuals";
+import { keyGovernanceSnapshot, guardrailGovernanceSnapshot, memberAccessSnapshot, managedIdentitySnapshot, auditActor, auditSampleSnapshot, settingsGovernanceSnapshot } from "./governance-visuals";
 import { ownerCatalogInsights, ownerDashboardInsights, ownerUsageDistribution, ownerRequestProfile, ownerIncidentSeries, ownerIncidentDescription } from "./owner-visuals";
 import { installComponentGuidance } from "./design-system/guidance";
 import { policyLayerCards } from "./policy-visuals";
@@ -26,6 +30,7 @@ import Chart from "chart.js/auto";
 import {
   actionGroup,
   applyViewChrome,
+  bindRowActions,
   auditLogTemplate,
   badge,
   emptyState,
@@ -81,6 +86,7 @@ const state = {
   reliabilityName: "",
   projectScope: "",
   nextProjectAction: null,
+  nextGrantId: "",
   usageFilters: {},
   usageTab: "Recent requests",
   trafficFilters: {},
@@ -476,7 +482,7 @@ function configurePortalShell() {
   document.querySelector("#session-role").textContent = token() ? "Operator token" : admin ? "Admin member" : "Scoped member";
 }
 
-async function navigateToView(view, { replace = false, focus = true, workspace = state.workspace, monitoring = null, reliabilityName = "" } = {}) {
+async function navigateToView(view, { replace = false, focus = true, workspace = state.workspace, monitoring = null, reliabilityName = "", grantId = "" } = {}) {
   if (pendingWrites) { setNotice("Wait for the current change to finish before leaving this view."); return; }
   if (hasDirtyForms() && !(await confirmAction("Discard unsaved changes?", "Leaving this view replaces its forms. Choose Cancel to keep editing."))) return;
   clearDirtyForms();
@@ -484,6 +490,7 @@ async function navigateToView(view, { replace = false, focus = true, workspace =
   state.workspace = workspace;
   state.reliabilityName = view === "health" ? reliabilityName : "";
   state.nextProjectAction = monitoring?.projectAction;
+  state.nextGrantId = grantId;
   if (monitoring) {
     synchronizeProjectScope(monitoring.projectScope);
     state.usageFilters = monitoring.usageFilters;
@@ -508,7 +515,7 @@ async function navigateToView(view, { replace = false, focus = true, workspace =
 
 function syncNavigation() {
   document.querySelectorAll(".nav").forEach((item) => {
-    const active = item.dataset.view === state.view || (item.dataset.view === "members" && state.view === "managed-identities");
+    const active = item.dataset.view === state.view || (item.dataset.view === "members" && ["managed-identities", "management-grants"].includes(state.view));
     item.classList.toggle("active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -691,6 +698,8 @@ async function refresh({ focus = false } = {}) {
   // Consume once so Refresh and browser history never reopen a creation drawer.
   const projectAction = state.nextProjectAction;
   state.nextProjectAction = null;
+  const grantId = state.nextGrantId;
+  state.nextGrantId = "";
   stopGatewayStatus?.();
   stopGatewayStatus = null;
   closeContentDrawer?.();
@@ -738,6 +747,7 @@ async function refresh({ focus = false } = {}) {
     if (view === "settings") await settings();
     if (view === "members") await members();
     if (view === "managed-identities") await managedIdentities();
+    if (view === "management-grants") await managementGrants(grantId);
     if (view === "my-services") await myServices();
     if (view === "service-dashboard") await serviceDashboard();
     if (view === "my-projects") await myProjects();
@@ -1063,6 +1073,9 @@ async function projects() {
   document.querySelector("#project-form").addEventListener("submit", handleAsync(createProject));
   document.querySelectorAll("[data-project-services-form]").forEach((form) => {
     form.addEventListener("submit", handleAsync(patchProjectServices));
+    const holder = form.parentElement;
+    const trigger = holder.closest("td").querySelector(".project-services");
+    trigger.addEventListener("click", () => showContentDrawer("Project services", form, () => holder.append(form), trigger));
   });
   bindServicePickerButtons();
   document.querySelectorAll("[data-project-action]").forEach((button) => {
@@ -1072,26 +1085,68 @@ async function projects() {
   content.prepend(content.querySelector(".page-insights"));
 }
 
+function projectIdControl(id) {
+  return `<button type="button" class="project-id" data-copy-id="${attr(id)}" title="Copy project ID · ${attr(id)}" aria-label="Copy project ID ${attr(id)}">
+    …${esc(id.slice(-8))} <i class="ti ti-copy" aria-hidden="true"></i>
+  </button><span hidden>${esc(id)}</span>`;
+}
+
 function projectTable(rows) {
-  return table(
-    ["Name", "UUID", "Linked services", "Updated", "Actions"],
+  const showGrants = rows.some(row => row.managed_by_grant !== undefined || row.created_by_grant !== undefined);
+  return `<div class="project-inventory">${table(
+    ["Project", ...(showGrants ? ["Managing grant", "Creator grant"] : []), "Services", "Updated", "Actions"],
     rows.map((row) => [
-      `<strong><i class="ti ti-folder" aria-hidden="true"></i> ${esc(row.name)}</strong>`,
-      `<code>${esc(row.id)}</code>`,
-      `<details class="catalog-disclosure"><summary aria-label="Manage service access for project ${attr(row.name)}"><i class="ti ti-link" aria-hidden="true"></i> ${Array.isArray(row.service_names) ? `${row.service_names.length} service${row.service_names.length === 1 ? "" : "s"}` : "Links unknown"}<i class="ti ti-chevron-down" aria-hidden="true"></i></summary>${projectServiceForm(row)}</details>`,
-      time(row.updated_at),
-      `<div class="actions md:min-w-max">
-        <button data-project-action="create-key" data-project-id="${attr(row.id)}" aria-label="Create key for project ${attr(row.name)}">Create key</button>
-        <button data-project-action="usage" data-project-id="${attr(row.id)}" aria-label="View usage for project ${attr(row.name)}">Usage</button>
-        <button data-project-action="customers" data-project-id="${attr(row.id)}" aria-label="Customer usage for project ${attr(row.name)}">Customer usage</button>
-        <button class="danger" data-project-action="delete" data-project-id="${attr(row.id)}" aria-label="Delete project ${attr(row.name)}">Delete</button>
+      `<div class="project-title"><i class="ti ti-folder" aria-hidden="true"></i><strong>${esc(row.name)}</strong></div>
+        ${projectIdControl(row.id)}`,
+      ...(showGrants ? projectGrantDetails(row) : []),
+      `<button type="button" class="project-services" aria-haspopup="dialog" aria-label="Manage service access for project ${attr(row.name)}"><i class="ti ti-link" aria-hidden="true"></i> ${Array.isArray(row.service_names) ? `${row.service_names.length} service${row.service_names.length === 1 ? "" : "s"}` : "Links unknown"}</button>
+        <div hidden>${projectServiceForm(row)}</div>`,
+      `<span class="project-updated">${row.updated_at ? `${new Date(row.updated_at).toLocaleDateString()}<br>${new Date(row.updated_at).toLocaleTimeString()}` : "n/a"}</span>`,
+      `<div class="actions project-actions" data-row-actions="project ${attr(row.name)}">
+        <button data-project-action="create-key" data-project-id="${attr(row.id)}" aria-label="Create key for project ${attr(row.name)}"><i class="ti ti-key" aria-hidden="true"></i> Create key</button>
+        <button data-project-action="usage" data-project-id="${attr(row.id)}" aria-label="View usage for project ${attr(row.name)}"><i class="ti ti-chart-bar" aria-hidden="true"></i> Usage</button>
+        <button data-project-action="customers" data-project-id="${attr(row.id)}" aria-label="Customer usage for project ${attr(row.name)}"><i class="ti ti-users" aria-hidden="true"></i> Customer usage</button>
+        <button class="danger" data-project-action="delete" data-project-id="${attr(row.id)}" aria-label="Delete project ${attr(row.name)}"><i class="ti ti-trash" aria-hidden="true"></i> Delete project</button>
       </div>`,
     ]),
-  );
+  )}</div>`;
+}
+
+function bindIdCopy(root: Element) {
+  root.querySelectorAll<HTMLButtonElement>("[data-copy-id]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const status = root.querySelector<HTMLElement>(".grant-inspection [role=status]");
+      try {
+        await navigator.clipboard.writeText(button.dataset.copyId);
+        if (status) status.textContent = "ID copied.";
+        else setNotice("Project ID copied.", "success");
+      } catch {
+        if (status) status.textContent = "Copy unavailable. Select the ID to copy it manually.";
+        else setNotice(`Copy this project ID manually · ${button.dataset.copyId}`);
+      }
+    });
+  });
+}
+
+function inspectGrant(button, row) {
+  const role = button.dataset.inspectGrant;
+  const grant = role === "issuer" ? row.issuing_grant : role === "creator" ? row.created_by_grant : row.managed_by_grant;
+  const label = role === "issuer" ? (grant.service_name ? "Issued by a service grant" : "Issued by a project grant")
+    : role === "creator" ? "Created this project"
+    : grant.id === row.created_by_grant?.id ? "Created and manages this project" : "Manages this project";
+  const panel = document.createElement("div");
+  const resource = role === "issuer" ? [row.name, row.key_prefix].filter(Boolean).join(" · ") : row.name;
+  panel.innerHTML = grantInspection(grant, label, resource);
+  bindIdCopy(panel);
+  panel.querySelector("[data-view-grant]")?.addEventListener("click", () => {
+    navigateToView("management-grants", { grantId: grant.id });
+  });
+  showContentDrawer("Grant details", panel, undefined, button);
 }
 
 function projectServiceForm(project) {
-  return `<form class="inline-service-form" data-project-services-form data-project-id="${attr(project.id)}">
+  return `<form data-project-services-form data-project-id="${attr(project.id)}">
+    <h4>${esc(project.name)}</h4>
     ${serviceSelectionControl(project.service_names || [], "service_names", "Project services")}
     <div class="form-actions"><button>Save services</button></div>
   </form>`;
@@ -1234,7 +1289,7 @@ async function keys() {
         <h3>Virtual keys</h3>
         <span class="subtle">${state.keys.length} total</span>
       </div>
-      ${keyTable(state.keys)}
+      <div class="key-inventory">${keyTable(state.keys)}</div>
     </section>
     <section class="panel">
       <div class="panel-heading">
@@ -1280,6 +1335,11 @@ async function keys() {
   bindServicePickerButtons();
   bindGuardrailPickerButtons();
   bindPolicySimulatorControls();
+  document.querySelectorAll(".key-policy").forEach(button => {
+    const details = button.closest("td").querySelector(".key-policy-details");
+    const holder = details.parentElement;
+    button.addEventListener("click", () => showContentDrawer("Key policy", details, () => holder.append(details), button));
+  });
   document.querySelectorAll("[data-key-action]").forEach((button) => {
     button.addEventListener("click", handleAsync(keyAction));
   });
@@ -1518,12 +1578,15 @@ function keyTable(rows) {
   return table(
     ["Key", "Owner", "Services", "Status", "Expiry", "Policy", "Updated", "Actions"],
     rows.map((key) => [
-      `<strong><i class="ti ti-key" aria-hidden="true"></i> ${key.name ? esc(key.name) : "Virtual key"}</strong><div class="subtle"><code>${esc(key.key_prefix)}</code></div>`,
+      `<strong><i class="ti ti-key" aria-hidden="true"></i> ${key.name ? esc(key.name) : "Virtual key"}</strong><div class="subtle"><code>${esc(key.key_prefix)}</code></div>
+        ${issuingGrantDetails(key.issuing_grant)}`,
       keyOwnerLabel(key),
       esc(listValue(key.service_names, "derived")),
       keyStatus(key),
       esc(keyExpiry(key)),
-      keyPolicySummary(key),
+      `<button type="button" class="key-policy" aria-haspopup="dialog" aria-label="View policy for ${esc(key.name || key.key_prefix)}">View policy <i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+        <div class="subtle">RPM ${esc(key.policy?.rpm_limit ?? "none")}</div>
+        <div hidden><div class="key-policy-details"><h4>${esc([key.name, key.key_prefix].filter(Boolean).join(" · "))}</h4>${keyPolicySummary(key)}</div></div>`,
       time(key.updated_at),
       keyLifecycleActions(key),
     ]),
@@ -1539,15 +1602,15 @@ function keyLifecycleActions(key) {
   const toggle = key.revoked_at
     ? ""
     : key.disabled
-      ? `<button data-key-action="enable" data-key-id="${attr(key.id)}" aria-label="Enable virtual key ${keyLabel}">Enable</button>`
-      : `<button data-key-action="disable" data-key-id="${attr(key.id)}" aria-label="Disable virtual key ${keyLabel}">Disable</button>`;
-  return `<div class="actions">
-        <button data-key-action="edit" data-key-id="${attr(key.id)}" aria-label="Edit virtual key ${keyLabel}">Edit</button>
-        <button data-key-action="simulate" data-key-id="${attr(key.id)}" aria-label="Test access for virtual key ${keyLabel}">Test access</button>
-        <button data-key-action="spend" data-key-id="${attr(key.id)}" aria-label="LiteLLM spend for virtual key ${keyLabel}">LiteLLM spend</button>
-        <button data-key-action="usage" data-key-id="${attr(key.id)}" aria-label="View usage for virtual key ${keyLabel}">Usage</button>
+      ? `<button data-key-action="enable" data-key-id="${attr(key.id)}" aria-label="Enable virtual key ${keyLabel}"><i class="ti ti-player-play" aria-hidden="true"></i> Enable</button>`
+      : `<button data-key-action="disable" data-key-id="${attr(key.id)}" aria-label="Disable virtual key ${keyLabel}"><i class="ti ti-player-pause" aria-hidden="true"></i> Disable</button>`;
+  return `<div class="actions" data-row-actions="virtual key ${keyLabel}">
+        <button data-key-action="edit" data-key-id="${attr(key.id)}" aria-label="Edit virtual key ${keyLabel}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</button>
+        <button data-key-action="simulate" data-key-id="${attr(key.id)}" aria-label="Test access for virtual key ${keyLabel}"><i class="ti ti-test-pipe" aria-hidden="true"></i> Test access</button>
+        <button data-key-action="spend" data-key-id="${attr(key.id)}" aria-label="LiteLLM spend for virtual key ${keyLabel}"><i class="ti ti-coin" aria-hidden="true"></i> LiteLLM spend</button>
+        <button data-key-action="usage" data-key-id="${attr(key.id)}" aria-label="View usage for virtual key ${keyLabel}"><i class="ti ti-chart-bar" aria-hidden="true"></i> Usage</button>
         ${toggle}
-        <button class="danger" data-key-action="revoke" data-key-id="${attr(key.id)}" aria-label="Revoke virtual key ${keyLabel}" ${key.revoked_at ? "disabled" : ""}>Revoke</button>
+        <button class="danger" data-key-action="revoke" data-key-id="${attr(key.id)}" aria-label="Revoke virtual key ${keyLabel}" ${key.revoked_at ? "disabled" : ""}><i class="ti ti-ban" aria-hidden="true"></i> Revoke</button>
       </div>`;
 }
 
@@ -1791,7 +1854,7 @@ function auditEventTable(rows) {
     ["Time", "Actor", "Action", "Target", "Request", "IP", "User agent", "Snapshots"],
     rows.map((row) => [
       time(row.created_at),
-      `<code>${esc(row.actor_member_id ? `member:${row.actor_member_id}` : row.actor_token_id ? `token:${row.actor_token_id}` : "system")}</code>`,
+      `<code>${esc(auditActor(row))}</code>`,
       `<span class="audit-action"><i class="ti ti-list-details" aria-hidden="true"></i>${badge(row.action)}</span>`,
       `<strong>${esc(row.target_type)}</strong><div class="subtle"><code>${esc(row.target_id || "")}</code></div>`,
       `<code>${esc(row.request_id || "")}</code>`,
@@ -1804,7 +1867,7 @@ function auditEventTable(rows) {
 
 function keyOwnerLabel(key) {
   if (key.owner_type === "individual") return '<span class="badge">individual</span>';
-  return `<strong>${esc(projectName(key.project_id))}</strong><div class="subtle"><code>${esc(key.project_id || "")}</code></div>`;
+  return `<strong>${esc(projectName(key.project_id))}</strong>${key.project_id ? projectIdControl(key.project_id) : ""}`;
 }
 
 async function keyAction(event) {
@@ -3493,11 +3556,11 @@ function serviceTable(rows) {
       esc(row.foundry ? "Not probed" : healthCheckLabel(row)),
       row.foundry ? '<span class="badge">Azure identity</span>' : row.credential_configured ? '<span class="badge good">configured</span>' : row.provider_config_id ? '<span class="badge">none</span>' : '<span class="badge bad">missing</span>',
       `${esc(row.cost_mode)} ${row.estimated_cost_usd == null ? "" : money(row.estimated_cost_usd)}`,
-      row.provider_config_id ? '<button type="button" data-service-open-providers>Open Providers</button>' : `<div class="actions">
-        <button data-service-action="edit" data-service-name="${attr(row.name)}" aria-label="Edit service ${attr(row.name)}">Edit</button>
-        <button data-service-action="sync-status" data-service-name="${attr(row.name)}" aria-label="View sync status for service ${attr(row.name)}">Status</button>
-        <button data-service-action="${row.enabled ? "disable" : "enable"}" data-service-name="${attr(row.name)}" aria-label="${row.enabled ? "Disable" : "Enable"} service ${attr(row.name)}">${row.enabled ? "Disable" : "Enable"}</button>
-        <button class="danger" data-service-action="delete" data-service-name="${attr(row.name)}" aria-label="Delete service ${attr(row.name)}">Delete</button>
+      row.provider_config_id ? '<button type="button" data-service-open-providers>Open Providers</button>' : `<div class="actions" data-row-actions="service ${attr(row.name)}">
+        <button data-service-action="edit" data-service-name="${attr(row.name)}" aria-label="Edit service ${attr(row.name)}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</button>
+        <button data-service-action="sync-status" data-service-name="${attr(row.name)}" aria-label="View sync status for service ${attr(row.name)}"><i class="ti ti-activity" aria-hidden="true"></i> Status</button>
+        <button data-service-action="${row.enabled ? "disable" : "enable"}" data-service-name="${attr(row.name)}" aria-label="${row.enabled ? "Disable" : "Enable"} service ${attr(row.name)}"><i class="ti ti-${row.enabled ? "player-pause" : "player-play"}" aria-hidden="true"></i> ${row.enabled ? "Disable" : "Enable"}</button>
+        <button class="danger" data-service-action="delete" data-service-name="${attr(row.name)}" aria-label="Delete service ${attr(row.name)}"><i class="ti ti-trash" aria-hidden="true"></i> Delete</button>
       </div>`,
     ]),
   );
@@ -5664,6 +5727,170 @@ async function deleteProjectMembership(event) {
   await members();
 }
 
+async function managementGrants(initialGrantId: string) {
+  const path = "/admin-ui/admin/management-grants";
+  const renderId = ++renderGeneration;
+  const [grants, services, projects] = await Promise.all([
+    api(path), api("/admin-ui/admin/services"), api("/admin-ui/admin/projects"),
+  ]);
+  if (renderId !== renderGeneration) return;
+  content.innerHTML = `<section class="panel" id="grant-inventory"></section>${grantForm(services, projects, option)}`;
+  const inventory = content.querySelector("#grant-inventory");
+  const created = projectsByCreator(projects);
+  const form = content.querySelector<HTMLFormElement>("#management-grant-form");
+  const drafts = document.createElement("div");
+  drafts.hidden = true;
+  content.append(drafts);
+
+  function updateProjectChoices(target: HTMLFormElement, id?: string) {
+    const delegated = new Set(grants.filter(grant => grant.id !== id).flatMap(grant => grant.project_ids || []));
+    target.querySelectorAll<HTMLInputElement>("[name=project_ids]").forEach(input => {
+      input.disabled = delegated.has(input.value);
+    });
+  }
+
+  function prepareInventory(panel: Element, title: string) {
+    const wrap = panel.querySelector<HTMLElement>(".table-wrap");
+    if (!wrap) return;
+    addInventorySearch(panel);
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", title);
+  }
+
+  function viewCreatedProjects(button: HTMLButtonElement) {
+    const grant = grants.find(row => row.id === button.dataset.createdProjects);
+    if (!created || !grant) return;
+    const panel = document.createElement("section");
+    panel.className = "panel grant-project-inventory";
+    panel.innerHTML = grantProjectInventory(grant, created.get(grant.id) ?? [], grants, table, time);
+    prepareInventory(panel, "Created projects");
+    showContentDrawer("Created projects", panel, undefined, button);
+  }
+
+  function viewIssuedKeys(button: HTMLButtonElement) {
+    const grant = grants.find(row => row.id === button.dataset.grantKeys);
+    const panel = document.createElement("section");
+    panel.className = "panel grant-key-inventory";
+    showContentDrawer("Issued virtual keys", panel, undefined, button);
+
+    async function load() {
+      panel.innerHTML = '<p role="status">Loading issued keys…</p>';
+      try {
+        const keys = await api(`${path}/${encodeURIComponent(grant.id)}/keys`);
+        if (!panel.isConnected) return;
+        panel.innerHTML = grantKeyInventory(grant, keys, table, keyStatus, time);
+        prepareInventory(panel, "Issued virtual keys");
+      } catch (error) {
+        if (!panel.isConnected || error.name === "AbortError") return;
+        panel.innerHTML = `<p role="alert">Could not load issued keys. ${esc(error.message)}</p>
+          <button type="button">Retry</button>`;
+        panel.querySelector("button").addEventListener("click", load);
+      }
+    }
+    void load();
+  }
+
+  function renderInventory(openGrantId = "") {
+    const query = inventory.querySelector<HTMLInputElement>("[data-inventory-search]")?.value ?? openGrantId;
+    inventory.innerHTML = grantInventory(grants, projects, created, table, money, openGrantId);
+    updateProjectChoices(form);
+    if (!grants.length) return;
+    prepareInventory(inventory, "Management grants");
+    if (query) {
+      const input = inventory.querySelector<HTMLInputElement>("[data-inventory-search]");
+      input.value = query;
+      input.dispatchEvent(new window.Event("input"));
+    }
+    inventory.querySelectorAll<HTMLButtonElement>("[data-created-projects]").forEach(button => {
+      button.addEventListener("click", () => viewCreatedProjects(button));
+    });
+    inventory.querySelectorAll<HTMLButtonElement>("[data-grant-keys]").forEach(button => {
+      button.addEventListener("click", () => viewIssuedKeys(button));
+    });
+    inventory.querySelectorAll<HTMLButtonElement>("[data-edit-grant]").forEach(button => {
+      button.addEventListener("click", handleAsync(async () => {
+        const grant = grants.find(row => row.id === button.dataset.editGrant);
+        let panel = document.getElementById(`edit-${grant.id}`)?.closest<HTMLElement>(".panel");
+        if (!panel) {
+          panel = document.createElement("div");
+          panel.innerHTML = grantForm(services, projects, option, grant);
+          panel = panel.firstElementChild as HTMLElement;
+          const editor = panel.querySelector("form");
+          populateGrant(editor, grant);
+          bindForm(editor, grant);
+        }
+        updateProjectChoices(panel.querySelector("form"), grant.id);
+        showContentDrawer("Edit management grant", panel, () => drafts.append(panel), button);
+      }));
+    });
+    inventory.querySelectorAll<HTMLButtonElement>("[data-revoke-grant]").forEach(button => {
+      button.addEventListener("click", handleAsync(async () => {
+        const grant = grants.find(row => row.id === button.dataset.revokeGrant);
+        if (!await confirmAction("Revoke management grant?", grantRemovalMessage(grant, projects))) return;
+        // Leave an unrelated create draft intact while removing a grant.
+        await api(`${path}/${encodeURIComponent(grant.id)}`, { method: "DELETE" }, true);
+        document.getElementById(`edit-${grant.id}`)?.closest(".panel")?.remove();
+        grants.splice(grants.indexOf(grant), 1);
+        renderInventory();
+        setNotice("Grant revoked. All keys issued under it have been revoked.", "success");
+        const focusTarget = inventory.querySelector<HTMLInputElement>("[data-inventory-search]")
+          || document.querySelector<HTMLButtonElement>("[data-create-form=management-grant-form]");
+        focusTarget?.focus();
+      }));
+    });
+  }
+
+  function bindForm(target: HTMLFormElement, grant = null) {
+    const error = target.querySelector<HTMLElement>("[data-grant-error]");
+    target.addEventListener("change", () => syncGrantForm(target));
+    target.addEventListener("submit", handleAsync(async event => {
+      event.preventDefault();
+      error.hidden = true;
+      try {
+        const request = grantRequest(target, grant);
+        if (grant && "project_ids" in request) {
+          const removed = grant.project_ids.some(id => !request.project_ids.includes(id))
+            || grant.service_names.some(name => !request.service_names.includes(name));
+          if (removed && !await confirmAction("Remove delegated access?",
+            "Existing keys will lose access to removed services or projects. They remain issued and can regain access if you restore the assignment.")) return;
+        }
+        const body = JSON.stringify(request);
+        const saved = grant
+          ? await api(`${path}/${encodeURIComponent(grant.id)}`, { method: "PATCH", body }, true)
+          : await api(path, { method: "POST", body }, true);
+        if (grant) grants[grants.indexOf(grant)] = saved;
+        else grants.unshift(saved);
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        if (!target.closest('[role="dialog"]')) throw err;
+        error.textContent = grant && err.message.startsWith("management_conflict")
+          ? "The grant or a project assignment changed. Refresh and review the current grant before saving."
+          : err.message;
+        error.hidden = false;
+        error.focus();
+        return;
+      }
+      delete target.dataset.dirty;
+      if (target.closest('[role="dialog"]')) closeContentDrawer?.();
+      if (grant) target.closest(".panel").remove();
+      else {
+        target.reset();
+        syncGrantForm(target);
+      }
+      renderInventory();
+      if (grant) inventory.querySelector<HTMLButtonElement>(`[data-edit-grant="${grant.id}"]`)?.focus();
+      setNotice(grant ? "Grant updated. Existing keys were preserved." : "Management grant created.", "success");
+    }));
+  }
+  bindForm(form);
+  renderInventory(initialGrantId);
+  if (initialGrantId && !grants.some(grant => grant.id === initialGrantId)) {
+    setNotice("The grant is no longer available. Refresh Projects or Virtual keys to see its latest status.");
+  }
+  organizeView("managementGrants");
+}
+
 async function managedIdentities() {
   const renderId = ++renderGeneration;
   const loaded = await Promise.all([
@@ -6469,7 +6696,7 @@ function organizeView(view) {
   // Move existing, bound forms rather than cloning them: validation, handlers,
   // write-only credentials, imports and pricing editors remain functional.
   if (view === "routes") content.querySelectorAll('form.route-config-form').forEach(form => mountRouteConfiguration(form, showContentDrawer));
-  const createForms = { projects: "project-form", keys: "key-form", services: "service-form", managedIdentities: "managed-identity-form" };
+  const createForms = { projects: "project-form", keys: "key-form", services: "service-form", managedIdentities: "managed-identity-form", managementGrants: "management-grant-form" };
   const id = createForms[view];
   const create = id && content.querySelector(`#${id}`)?.closest(".panel");
   if (create) {
@@ -6479,7 +6706,7 @@ function organizeView(view) {
     create.before(placeholder);
     placeholder.appendChild(create);
     const project = create.querySelector("select[name=project_id]");
-    if (project && state.projectScope && [...project.options].some((option) => option.value === state.projectScope)) project.value = state.projectScope;
+    if (view !== "managementGrants" && project && state.projectScope && [...project.options].some((option) => option.value === state.projectScope)) project.value = state.projectScope;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "primary";
@@ -6500,13 +6727,23 @@ function organizeView(view) {
   const inventory = inventoryTitles[view] && [...content.querySelectorAll(".panel")].find((panel) => panel.querySelector("h3")?.textContent === inventoryTitles[view]);
   if (inventory) {
     content.prepend(inventory);
+    bindRowActions(inventory);
     if (view !== "providers" || inventory.querySelector("tbody")) addInventorySearch(inventory);
   }
   if (view === "keys" || view === "projects") {
     const rows = view === "keys" ? state.keys : state.projects;
     const scoped = state.projectScope ? rows.filter((row) => (view === "keys" ? row.project_id : row.id) === state.projectScope) : rows;
-    const tableRows = [...inventory.querySelectorAll("tbody > tr")];
-    tableRows.forEach((row, index) => { row.dataset.outOfScope = String(!scoped.includes(rows[index])); row.hidden = row.dataset.outOfScope === "true"; });
+    bindIdCopy(inventory);
+    const tableRows = [...inventory.querySelectorAll<HTMLTableRowElement>("tbody > tr")];
+    tableRows.forEach((row, index) => {
+      row.dataset.outOfScope = String(!scoped.includes(rows[index]));
+      row.hidden = row.dataset.outOfScope === "true";
+      const headers = row.closest("table").tHead.rows[0].cells;
+      for (const cell of row.cells) cell.dataset.label = headers[cell.cellIndex].textContent;
+      row.querySelectorAll("[data-inspect-grant]").forEach(button => {
+        button.addEventListener("click", () => inspectGrant(button, rows[index]));
+      });
+    });
     const count = inventory.querySelector(".panel-heading .subtle");
     if (count) count.textContent = `${scoped.length} in ${scopeLabel()}`;
     if (!scoped.length && state.projectScope) inventory.insertAdjacentHTML("beforeend", emptyState(`No ${view === "keys" ? "virtual keys" : "projects"} in ${scopeLabel()}.`));
@@ -6534,10 +6771,16 @@ function organizeView(view) {
     const resultsBody = content.querySelector("#usage-results");
     if (resultsBody) tabulateUsage(resultsBody);
   }
-  if (view === "members" || view === "managedIdentities") {
+  if (["members", "managedIdentities", "managementGrants"].includes(view)) {
     const tabs = document.createElement("nav"); tabs.className = "result-tabs";
     tabs.setAttribute("aria-label", "People and identities pages");
-    tabs.innerHTML = `<button type="button" data-identity-view="members" aria-current="${view === "members" ? "page" : "false"}">People</button><button type="button" data-identity-view="managed-identities" aria-current="${view === "managedIdentities" ? "page" : "false"}">Workload identities</button>`;
+    tabs.innerHTML = [
+      ["members", "members", "People"],
+      ["managedIdentities", "managed-identities", "Workload identities"],
+      ["managementGrants", "management-grants", "Management grants"],
+    ].map(([key, route, label]) =>
+      `<button type="button" data-identity-view="${route}" aria-current="${view === key ? "page" : "false"}">${label}</button>`
+    ).join("");
     content.prepend(tabs);
     tabs.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => navigateToView(button.dataset.identityView)));
     const projectForm = content.querySelector("#managed-identity-project-form")?.closest(".panel");
@@ -6591,7 +6834,8 @@ function addInventorySearch(panel) {
   label.querySelector("input").addEventListener("input", (event) => {
     const query = event.target.value.trim().toLowerCase();
     rows.forEach((row) => { row.hidden = row.dataset.outOfScope === "true" || !row.textContent.toLowerCase().includes(query); });
-    label.querySelector(".search-count").textContent = `${rows.filter((row) => !row.hidden).length} matching rows`;
+    const matches = rows.filter(row => !row.hidden).length;
+    label.querySelector(".search-count").textContent = `${matches} matching ${matches === 1 ? "row" : "rows"}`;
   });
 }
 

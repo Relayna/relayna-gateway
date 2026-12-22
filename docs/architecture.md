@@ -248,6 +248,13 @@ The control listener exposes:
 - `/admin-ui/metrics` for Prometheus scraping.
 - `/admin-ui/admin/*` APIs for operator actions.
 - `/admin-ui/auth/*` for the browser OIDC BFF protocol and portal session.
+- [`/management/v1/services`](operations/service-management.md) for workload
+  discovery and single-service key issuance.
+- [`/management/v1/projects`](operations/service-management.md#provision-projects-and-assign-routes)
+  for delegated project creation, service linking and key issuance. Project
+  keys inherit project links or use an explicit key assignment. Gateway
+  intersects both modes with the admin grant and denies empty selections.
+  Project attribution, policy, limits and guardrails apply to both modes.
 - `/owner/v1/services/{service-name}/*` for exact service-scoped monitoring.
 - `/owner/v1/projects` for authorized project discovery.
 - `/owner/v1/projects/{project-id}/*` for exact project-scoped monitoring and

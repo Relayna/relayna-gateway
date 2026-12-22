@@ -179,8 +179,20 @@ pub struct CreatedAdminKeyResponse {
     pub raw_key: String,
 }
 
+/// Read-only origin of a workload-issued key. Revoked keys can outlive
+/// both their grant and its creation audit record.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct IssuingGrant {
+    pub id: Option<Uuid>,
+    pub client_id: Option<Uuid>,
+    pub service_name: Option<String>,
+    pub deleted: bool,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct AdminKeyResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issuing_grant: Option<IssuingGrant>,
     pub name: Option<String>,
     pub id: Uuid,
     pub owner_type: AdminKeyOwnerType,

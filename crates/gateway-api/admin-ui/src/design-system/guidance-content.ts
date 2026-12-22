@@ -203,6 +203,12 @@ const filterText: Record<string, string> = {
 };
 
 export function fieldGuidance(name: string, context: string): string | undefined {
+  if (context === "grant") return {
+    object_id: "Required object UUID of this managed identity’s service principal in the selected tenant.",
+    project_id: "Usage for all keys issued under this grant belongs to this project. Its policy and guardrails apply.",
+    service_name: "Keys issued under this grant can only access the selected registered service.",
+    scope: "Choose a single service for discovery or service-specific keys. Project provisioning delegates a set of approved services.",
+  }[name] || shared[name];
   if (context === "profile") return profile[name.split(".").at(-1)] || shared[name];
   if (context === "owner") {
     if (name === "owner-range-select") return "Time window for this resource's dashboard and request logs.";

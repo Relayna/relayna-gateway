@@ -270,6 +270,7 @@ code {
   color: var(--muted-foreground);
 }
 .view-toolbar {
+  grid-template-columns: minmax(0, 1fr);
   padding: 28px 28px 20px;
   align-items: center;
 }
@@ -1022,7 +1023,7 @@ input[type="radio"] {
 .login-primary { border-radius: var(--rn-radius-control); transition: transform var(--rg-motion-duration), box-shadow var(--rg-motion-duration); }
 
 @media (hover: hover) and (pointer: fine) {
-  button:not(:disabled):not(.nav-backdrop):not(.help-trigger):not(.rg-help):not(.link-button):not(.monitor-data-link):not(.command-item):hover { transform: translateY(-2px); box-shadow: var(--rg-shadow-lift); border-color: var(--rg-hover-border, var(--rg-color-border-strong)); }
+  button:not(:disabled):not(.nav-backdrop):not(.help-trigger):not(.rg-help):not(.link-button):not(.monitor-data-link):not(.command-item):not(:is(.actions, .form-actions, .editor-form-actions, .row-commands) > button):hover { transform: translateY(-2px); box-shadow: var(--rg-shadow-lift); border-color: var(--rg-hover-border, var(--rg-color-border-strong)); }
   .sidebar .nav:not(:disabled):hover { transform: translateY(-2px); border-color: var(--rg-hover-border, var(--rg-color-border)); box-shadow: var(--rg-shadow-lift); }
   .sidebar-actions button:not(:disabled):hover { background: var(--rg-color-surface); }
   .login-primary:hover { transform: translateY(-2px); box-shadow: var(--rg-shadow-lift); }
@@ -1286,3 +1287,274 @@ button:disabled { opacity: 1; color: var(--rn-color-on-disabled); background: va
 /* Expanded diagnostics must not set the implicit width of the page grid. */
 #content { grid-template-columns: minmax(0, 1fr); }
 .workflow-disclosure, .panel { min-width: 0; }
+
+/* Workload grants share the people inventory and the standard resource drawer. */
+.result-tabs[aria-label="People and identities pages"] { flex-wrap: wrap; }
+#grant-inventory td, .grant-key-inventory td, .grant-project-inventory td { vertical-align: top; }
+#grant-inventory td:first-child { min-width: 17rem; }
+#grant-inventory td code { overflow-wrap: anywhere; white-space: normal; }
+#grant-inventory summary, .grant-key-inventory summary { margin-top: 4px; cursor: pointer; color: var(--primary); }
+
+/* Equal tracks keep label length and disabled states from shifting aligned
+   actions. Mixed toolbars keep their own field and filter layout. */
+:is(.actions, .form-actions, .editor-form-actions):has(> button ~ button):not(:has(> :is(label, input, select, form))) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-rows: 1fr;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+:is(.actions, .form-actions, .editor-form-actions):has(> button ~ button) > button {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 40px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.actions:has(> button ~ button):not(.wide-field), .modal .form-actions:has(> button ~ button):not(.sticky-form-actions) {
+  width: max-content;
+  max-width: 100%;
+}
+.member-card > .actions:has(> button ~ button) { width: 100%; }
+.editor-form-actions > [role="alert"] { grid-column: 1 / -1; }
+#traffic-failure-groups:has(> button ~ button) {
+  width: 100%;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+@media (max-width: 760px) {
+  :is(.actions, .form-actions, .editor-form-actions):has(> button ~ button):not(:has(> :is(label, input, select, form))) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: auto;
+  }
+  #page-actions:has(> button ~ button) { width: 100%; }
+  :is(.actions, .form-actions, .editor-form-actions):has(> button:nth-of-type(3):last-of-type) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Keep inventory actions on one line, with a uniform target even when a
+   different row says Enable instead of Disable. */
+.table-wrap td .actions:has(> button) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: 1fr;
+  grid-auto-rows: 1fr;
+  width: max-content;
+  max-width: none;
+  gap: 6px;
+}
+.table-wrap td .actions > button, .table-wrap td > [data-service-open-providers] {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 5.25rem;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: var(--rg-radius-sm);
+}
+.table-wrap td [data-row-actions]:has(.row-more) { grid-auto-columns: 5.25rem; }
+.table-wrap td .project-actions:has(.row-more) { grid-auto-columns: 6rem; margin-left: auto; }
+[data-row-actions] .ti { font-size: 16px; }
+[data-row-actions] > button:first-child {
+  background: var(--muted);
+  border-color: transparent;
+  color: var(--primary);
+  font-weight: 600;
+}
+.row-more:has(+ :popover-open) { color: var(--primary); border-color: var(--primary); }
+.row-more:has(+ :popover-open) i { transform: rotate(180deg); }
+.row-commands {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  width: min(12rem, 100vw - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--rg-radius-md);
+  box-shadow: var(--rg-shadow-modal);
+}
+.row-commands:popover-open { display: grid; gap: 2px; }
+.row-commands button {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  font-size: 13px;
+  border: 0;
+  border-radius: var(--rg-radius-sm);
+}
+.row-commands button:not(:disabled) { background: transparent; }
+.row-commands button:not(:disabled):hover { background: var(--muted); }
+.row-commands button.danger:not(:disabled):hover { background: var(--rg-status-bad-bg); }
+
+/* Keep the last column accessible when a wide inventory scrolls. Leave
+   narrower scrollports unobstructed so their data remains reachable. */
+.table-wrap:has(> table > tbody > tr > td:last-child > .actions):not(.project-inventory *) {
+  container: action-table / inline-size;
+}
+@container action-table (min-width: 42rem) {
+  .table-wrap > table > :is(thead, tbody) > tr > :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    background: var(--background);
+    box-shadow: inset 1px 0 var(--border);
+  }
+  .key-inventory .table-wrap th:last-child { background: var(--muted); }
+}
+
+/* Keep the inventory stable while identifiers and service forms are inspected. */
+.project-inventory { container-type: inline-size; }
+.project-inventory th, .key-inventory th { white-space: nowrap; background: var(--muted); font-weight: 600; }
+.project-inventory :is(th, td):last-child { text-align: right; }
+.project-title, .grant-trigger, .project-id, .project-services {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.project-title { min-width: 9rem; overflow-wrap: anywhere; }
+.project-title strong { font-weight: 650; }
+.project-title i, .project-services i { color: var(--primary); font-size: 16px; }
+.grant-trigger, .project-id, .project-services, .key-policy {
+  background: transparent;
+  color: var(--primary);
+  border: 0;
+  white-space: nowrap;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0;
+  font-size: 12px;
+}
+.grant-trigger { font-variant-numeric: tabular-nums; gap: 3px; }
+.grant-trigger i { font-size: 14px; }
+.grant-trigger[data-inspect-grant="issuer"] { min-height: 26px; }
+.project-title + .project-id { margin-left: 22px; }
+.project-id { min-height: 22px; font-size: 11px; color: var(--muted-foreground); font-weight: 500; }
+.project-id i { font-size: 13px; }
+:is(.grant-trigger, .project-id, .project-services, .key-policy):hover { text-decoration: underline; text-underline-offset: 3px; }
+.grant-absent, .project-updated { color: var(--muted-foreground); font-size: 12px; }
+.project-updated { display: block; width: 7rem; font-variant-numeric: tabular-nums; }
+[data-project-services-form] > h4 { margin-bottom: 16px; overflow-wrap: anywhere; }
+.key-inventory td:nth-child(-n+3) { overflow-wrap: anywhere; }
+.key-inventory .badge { white-space: nowrap; }
+.key-inventory :is(th, td) { padding-inline: 9px; }
+.key-inventory td:first-child { min-width: 12rem; }
+.key-inventory td:nth-child(2) { min-width: 8rem; }
+.key-inventory td:nth-child(5), .key-inventory td:nth-child(7) { min-width: 7.25rem; }
+.key-policy-details { overflow-wrap: anywhere; }
+.key-policy-details > div { margin-top: 12px; }
+.grant-inspection { overflow-wrap: anywhere; }
+.grant-inspection h4 { font-size: 17px; font-weight: 650; margin: 0; }
+.grant-inspection p { margin: 4px 0 20px; color: var(--muted-foreground); }
+.grant-inspection dl { margin: 0 0 22px; }
+.grant-inspection dt { color: var(--muted-foreground); font-size: 12px; font-weight: 600; border-top: 1px solid var(--border); padding-top: 14px; }
+.grant-inspection dd { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; }
+.grant-inspection code { font-size: 14px; font-variant-numeric: tabular-nums; user-select: all; }
+.grant-inspection [role="status"] { margin-top: 12px; }
+
+@container (width < 42rem) {
+  .key-inventory table, .key-inventory tbody { display: block; min-width: 0; }
+  .key-inventory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .key-inventory tr:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+  .key-inventory tr + tr { border-top: 1px solid var(--border); }
+  .key-inventory .table-wrap tbody td { min-width: 0; padding: 0; border: none; }
+  :root[data-theme="dark"] .key-inventory tbody tr:hover td { background: transparent; }
+  .key-inventory td:is(:first-child, :last-child) { grid-column: 1 / -1; }
+  .key-inventory td:not(:first-child, :last-child)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin-bottom: 3px;
+  }
+  .key-inventory .table-wrap td [data-row-actions]:has(.row-more) { width: 100%; grid-auto-columns: 1fr; }
+  .key-inventory .key-policy { min-height: 22px; }
+  .key-inventory td:is(:nth-child(5), :nth-child(7)) { text-wrap: balance; }
+  .key-inventory td code { white-space: normal; overflow-wrap: anywhere; }
+}
+@container (max-width: 52rem) {
+  .project-inventory table { display: block; min-width: 0; }
+  .project-inventory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .project-inventory tbody { display: block; }
+  .project-inventory tr:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 8px;
+    padding: 14px;
+  }
+  .project-inventory tr + tr { border-top: 1px solid var(--border); }
+  .project-inventory td { padding: 0; border: 0; }
+  :root[data-theme="dark"] .project-inventory tbody tr:hover td { background: transparent; }
+  .project-inventory td:first-child { grid-column: 1 / -1; }
+  .project-title { min-width: 0; }
+  .project-inventory td:has(.grant-trigger, .grant-absent)::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .grant-absent { line-height: 32px; }
+  .project-updated { width: auto; text-align: right; }
+  .project-inventory td:last-child { grid-column: 1 / -1; }
+
+}
+@container (max-width: 32.99rem) {
+  .table-wrap td .project-actions:has(.row-more) { width: 100%; grid-auto-columns: 1fr; }
+}
+@container (min-width: 33rem) and (max-width: 52rem) {
+  .project-inventory tr:not([hidden]):has(.grant-trigger, .grant-absent) {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .project-inventory tr:has(.grant-trigger, .grant-absent) td:is(:first-child, :last-child) { grid-column: auto; }
+  .project-updated { text-align: left; }
+}
+@container (max-width: 15rem) {
+  .project-inventory tr:not([hidden]) { padding-inline: 10px; }
+
+}
+.management-grant-form fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.management-grant-form legend { margin-bottom: 6px; }
+.grant-choices {
+  max-height: 12rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--rn-radius-small);
+  padding: 4px 12px;
+}
+.grant-choices label.check { padding: 0; overflow-wrap: anywhere; }
+.grant-choices label:has(:disabled) { opacity: .6; }
+[data-grant-error] { color: var(--rg-status-bad); overflow-wrap: anywhere; }
+
+.drawer-body > :is(.grant-key-inventory, .grant-project-inventory) > .panel-heading { justify-content: space-between; overflow-wrap: anywhere; }
+:is(.grant-key-inventory, .grant-project-inventory) code { overflow-wrap: anywhere; white-space: normal; }
+.grant-key-inventory td:first-child { min-width: 10rem; max-width: 15rem; overflow-wrap: anywhere; }
+.grant-key-inventory td:nth-child(3) { min-width: 10rem; overflow-wrap: anywhere; }
+.grant-key-inventory td:last-child { min-width: 11rem; }
+.grant-project-inventory table { min-width: 40rem; table-layout: fixed; }
+.grant-project-inventory th:first-child { width: 30%; }
+.grant-project-inventory td { overflow-wrap: anywhere; }

@@ -1,6 +1,7 @@
 import { metaForView } from "./view-meta";
 
 export * from "./components";
+export * from "./row-actions";
 export * from "./templates";
 export * from "./view-meta";
 export * from "./insights";

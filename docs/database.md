@@ -58,8 +58,9 @@ of that schema.
   runtime code uses default policy values; admin-created keys normally upsert an
   explicit policy row.
 - Service routing requires an enabled `service_registrations` row with complete
-  runtime fields. Project-owned keys use `project_service_links`; individual
-  keys use `key_service_links`.
+  runtime fields. Project keys normally use `project_service_links` and
+  individual keys use `key_service_links`. [Management grants](#service_management_grants-and-management_grant_services)
+  constrain keys issued by a workload.
 - OpenAI-compatible route availability is controlled by seeded
   `openai_route_settings` rows for `/v1/chat/completions` and `/v1/responses`.
 - Guardrail use depends on `guardrail_definitions` plus per-key
@@ -101,7 +102,7 @@ keys are never stored.
 | Unique keys | `key_prefix` is unique and is used for lookup before hash verification. |
 | Foreign keys | `project_id` references `projects(id)` with `ON DELETE RESTRICT` when `owner_type = 'project'`. |
 | Checks | `owner_type` must be `project` or `individual`; project keys require `project_id`, individual keys require `project_id IS NULL`. |
-| Lifecycle fields | `disabled`, `revoked_at`, and `expires_at` determine whether a key can authenticate. `rotation_due_at` helps operators plan rotation, and `last_used_at` records the last observed key use when populated by runtime paths. |
+| Lifecycle fields | `disabled`, `management_disabled`, `revoked_at`, and `expires_at` determine whether a key can authenticate. `rotation_due_at` helps operators plan rotation, and `last_used_at` records the last observed key use when populated by runtime paths. |
 | Secret fields | `key_hash` stores an Argon2 hash of the raw `rk_live_...` key. |
 | Display metadata | Nullable `name` is an optional, non-unique alias (1–120 characters when set). It is independent of key authentication and profile bindings. Existing keys remain unnamed after the additive migration. |
 | Referenced by | `key_policies`, `key_guardrail_policies`, `key_service_links`, `usage_events`, `guardrail_execution_events`, and legacy `route_policies`. |
@@ -147,6 +148,30 @@ overrides.
 | Overrides | `guardrail_config_overrides jsonb` defaults to `{}` and stores shallow per-key overrides for selected guardrails. |
 | Required data | Only required when a key opts into mandatory, optional, forbidden, or overridden guardrail behavior. |
 
+### `service_management_grants` and `management_grant_services`
+
+Migrations `20261221000100` and `20261221000200` add authorization for the
+[service management API](operations/service-management.md). Every grant
+identifies the Entra tenant, client and service principal object. A grant
+without issuance limits cannot manage keys.
+
+- A single-service grant selects one registered service and one project.
+  The key retains the exact service name in `api_keys.managed_service`.
+- A project grant has a positive `max_projects`, a set of registered names in
+  `management_grant_services` and delegated projects identified by
+  `projects.management_grant_id`. The `management_key_services` view
+  intersects approved services with the project links when
+  `api_keys.managed_inherit` is true or the key links when false. An empty
+  result denies access. Ordinary keys leave this flag null.
+- Migration `20261222000100` records the original grant and client IDs in
+  `projects.created_by_grant_id` and `projects.created_by_client_id`. It
+  backfills these fields from retained `management.projects:create` audit
+  events only. These historical IDs survive grant deletion and never
+  authorize project access.
+- Deleting a grant revokes all its issued keys before clearing foreign keys.
+  Projects and usage history remain. Deleting a registration removes its
+  single-service grants, project grant permissions and service links.
+
 ### `project_service_links`
 
 `project_service_links` grants project-owned keys access to registered
@@ -157,18 +182,19 @@ services.
 | Primary key | Composite key on `(project_id, service_name)`. |
 | Foreign keys | `project_id` references `projects(id)` with `ON DELETE CASCADE`; `service_name` references `service_registrations(name)` with `ON DELETE CASCADE`. |
 | Indexes | `project_service_links_service_name_idx` supports reverse lookup by service. |
-| Required data | Required for project-owned keys to call registered service routes. |
+| Required data | Provides service assignments for keys that inherit project links. |
 
 ### `key_service_links`
 
-`key_service_links` grants individual keys access to registered services.
+`key_service_links` stores assignments for individual keys and explicit
+service overrides for workload-issued project keys.
 
 | Key | Details |
 | --- | --- |
 | Primary key | Composite key on `(key_id, service_name)`. |
 | Foreign keys | `key_id` references `api_keys(id)` with `ON DELETE CASCADE`; `service_name` references `service_registrations(name)` with `ON DELETE CASCADE`. |
 | Indexes | `key_service_links_service_name_idx` supports reverse lookup by service. |
-| Required data | Required for individual keys to call registered service routes. |
+| Required data | Provides direct assignments for individual keys and managed key overrides. |
 
 ### `service_registrations`
 
@@ -380,13 +406,13 @@ never stored.
 
 ### `audit_events`
 
-`audit_events` is the append-only admin audit trail. It records admin mutations
+`audit_events` is the append-only admin audit trail. It records admin and workload mutations
 and is queryable through the scoped admin audit API.
 
 | Key | Details |
 | --- | --- |
 | Primary key | `id uuid` generated with `gen_random_uuid()`. |
-| Actor | `actor_token_id` references the operator token that authorized the action. |
+| Actor | Exactly one of `actor_token_id`, `actor_member_id` and `actor_management_grant_id` identifies the caller. Workload events retain the grant ID after deletion. |
 | Action fields | `action`, `target_type`, and optional `target_id` describe the mutation. |
 | Change fields | `before_json` and `after_json` store redacted structured snapshots when available. Raw virtual keys, operator tokens, provider credentials, and internal service tokens must not be written. |
 | Request fields | `request_id`, optional `ip`, optional `user_agent`, and `created_at`. |

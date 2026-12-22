@@ -1,3 +1,4 @@
+mod management;
 mod route_takeover;
 use async_trait::async_trait;
 use gateway_core::observability::{CustomerUsageFilter, CustomerUsageRow};
@@ -22,7 +23,10 @@ use gateway_core::{
     },
     default_route_pattern, litellm_exposure_str, openai_route_mode_str, operator_token_prefix,
     parse_litellm_exposure, parse_openai_route_mode, parse_provider_config_kind,
-    projects::{ProjectCreateRequest, ProjectPatchRequest, ProjectResponse},
+    projects::{
+        AdminProjectResponse, ProjectCreateRequest, ProjectCreator, ProjectManager,
+        ProjectPatchRequest, ProjectResponse,
+    },
     provider_config_kind_str,
     provider_configs::{
         credential_header_mode_str, credential_header_value_format_str,
@@ -336,65 +340,10 @@ impl PostgresStore {
     }
 
     async fn response_for_key(&self, key_id: Uuid) -> GatewayResult<Option<AdminKeyResponse>> {
-        let Some(row) = sqlx::query(
-            r#"
-            SELECT
-                k.id,
-                k.owner_type,
-                k.project_id,
-                k.key_prefix,
-                k.name,
-                k.disabled,
-                k.revoked_at,
-                k.expires_at,
-                k.rotation_due_at,
-                k.last_used_at,
-                k.created_at,
-                k.updated_at,
-                COALESCE(
-                    ARRAY(
-                        SELECT service_name
-                        FROM key_service_links
-                        WHERE key_id = k.id
-                        ORDER BY service_name
-                    ),
-                    ARRAY[]::text[]
-                ) AS service_names,
-                p.allowed_routes,
-                p.allowed_models,
-                p.allowed_providers,
-                p.allowed_services,
-                p.deny,
-                p.rpm_limit,
-                p.tpm_limit,
-                p.daily_budget_usd,
-                p.monthly_budget_usd,
-                p.allow_streaming,
-                p.allow_tools,
-                p.max_requests_per_day,
-                p.max_tokens_per_day,
-                p.max_cost_per_request,
-                p.max_input_tokens_per_request,
-                p.max_output_tokens_per_request,
-                p.allowed_hours_utc,
-                p.unused_key_auto_disable_after_days,
-                p.max_request_body_bytes,
-                p.max_response_body_bytes,
-                p.max_stream_duration_seconds,
-                p.max_sse_event_bytes,
-                p.max_tool_call_count,
-                p.max_tool_schema_bytes,
-                p.policy_version,
-                COALESCE(gp.mandatory_guardrails, ARRAY[]::text[]) AS mandatory_guardrails,
-                COALESCE(gp.optional_guardrails, ARRAY[]::text[]) AS optional_guardrails,
-                COALESCE(gp.forbidden_guardrails, ARRAY[]::text[]) AS forbidden_guardrails,
-                COALESCE(gp.guardrail_config_overrides, '{}'::jsonb) AS guardrail_config_overrides
-            FROM api_keys k
-            LEFT JOIN key_policies p ON p.key_id = k.id
-            LEFT JOIN key_guardrail_policies gp ON gp.key_id = k.id
-            WHERE k.id = $1
-            "#,
-        )
+        let Some(row) = sqlx::query(concat!(
+            include_str!("postgres/admin_keys.sql"),
+            "WHERE k.id = $1"
+        ))
         .bind(key_id)
         .fetch_optional(&self.pool)
         .await
@@ -1268,7 +1217,7 @@ impl VirtualKeyLookup for PostgresStore {
             ),
         >(
             r#"
-            SELECT id, project_id, key_prefix, key_hash, disabled, revoked_at, expires_at
+            SELECT id, project_id, key_prefix, key_hash, (disabled OR management_disabled), revoked_at, expires_at
             FROM api_keys
             WHERE key_prefix = $1
             "#,
@@ -1398,6 +1347,11 @@ impl PostgresStore {
             r#"
             SELECT
                 k.owner_type,
+                k.managed_service,
+                CASE WHEN k.managed_inherit IS NOT NULL THEN ARRAY(
+                    SELECT service_name FROM management_key_services
+                    WHERE key_id = k.id ORDER BY service_name
+                ) END AS delegated_services,
                 k.project_id,
                 COALESCE(p.allowed_routes, ARRAY['/v1/chat/completions', '/v1/responses']::text[]) AS allowed_routes,
                 COALESCE(p.allowed_models, ARRAY[]::text[]) AS allowed_models,
@@ -1507,10 +1461,26 @@ impl PostgresStore {
             row.try_get("max_tool_schema_bytes").ok().flatten();
         let policy_version: i64 = row.try_get("policy_version").unwrap_or(1);
 
-        let derived_services = match owner_type.as_str() {
-            "project" if !project_services.is_empty() => project_services,
-            "individual" if !key_services.is_empty() => key_services,
-            _ => allowed_services,
+        // Managed credentials retain project limits without inheriting its other services.
+        let managed_service: Option<String> = row
+            .try_get("managed_service")
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        let delegated_services: Option<Vec<String>> = row
+            .try_get("delegated_services")
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        // Empty allowlists normally mean unrestricted. An unassigned managed key
+        // instead has no access until a route is assigned.
+        let deny = deny || delegated_services.as_ref().is_some_and(Vec::is_empty);
+        let derived_services = if let Some(services) = delegated_services {
+            services
+        } else if let Some(service) = managed_service {
+            vec![service]
+        } else {
+            match owner_type.as_str() {
+                "project" if !project_services.is_empty() => project_services,
+                "individual" if !key_services.is_empty() => key_services,
+                _ => allowed_services,
+            }
         };
         let mut derived_routes = allowed_routes;
         if !derived_services.is_empty() {
@@ -1526,7 +1496,7 @@ impl PostgresStore {
             .await
             .map_err(|_| GatewayError::StoreUnavailable)?;
             for route_pattern in service_route_patterns {
-                let policy_route = service_route_policy_route(&route_pattern);
+                let policy_route = service_route_policy_route(&route_pattern).as_str();
                 if !derived_routes.iter().any(|route| route == policy_route) {
                     derived_routes.push(policy_route.to_owned());
                 }
@@ -2004,65 +1974,82 @@ impl AdminProjectStore for PostgresStore {
         project_response_from_row(row)
     }
 
-    async fn list_projects(&self) -> GatewayResult<Vec<ProjectResponse>> {
-        sqlx::query(
+    async fn admin_projects(
+        &self,
+        project_id: Option<Uuid>,
+    ) -> GatewayResult<Vec<AdminProjectResponse>> {
+        let rows = sqlx::query(
             r#"
-            SELECT
-                p.id,
-                p.name,
-                p.created_at,
-                p.updated_at,
-                COALESCE(
-                    ARRAY(
-                        SELECT service_name
-                        FROM project_service_links
-                        WHERE project_id = p.id
-                        ORDER BY service_name
-                    ),
-                    ARRAY[]::text[]
-                ) AS service_names
+            SELECT p.id, p.name, p.created_at, p.updated_at,
+                   p.created_by_grant_id, p.created_by_client_id,
+                   creator.id IS NULL AS creator_deleted,
+                   p.management_grant_id, manager.client_id AS manager_client_id,
+                   ARRAY(SELECT service_name FROM project_service_links
+                         WHERE project_id = p.id ORDER BY service_name) AS service_names
             FROM projects p
-            ORDER BY p.name ASC
-            "#,
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map(|rows| {
-            rows.into_iter()
-                .map(project_response_from_row)
-                .collect::<GatewayResult<Vec<_>>>()
-        })
-        .map_err(|_| GatewayError::StoreUnavailable)
-        .and_then(|value| value)
-    }
-
-    async fn get_project(&self, project_id: Uuid) -> GatewayResult<Option<ProjectResponse>> {
-        sqlx::query(
-            r#"
-            SELECT
-                p.id,
-                p.name,
-                p.created_at,
-                p.updated_at,
-                COALESCE(
-                    ARRAY(
-                        SELECT service_name
-                        FROM project_service_links
-                        WHERE project_id = p.id
-                        ORDER BY service_name
-                    ),
-                    ARRAY[]::text[]
-                ) AS service_names
-            FROM projects p
-            WHERE p.id = $1
+            LEFT JOIN service_management_grants creator ON creator.id = p.created_by_grant_id
+            LEFT JOIN service_management_grants manager ON manager.id = p.management_grant_id
+            WHERE $1::uuid IS NULL OR p.id = $1
+            ORDER BY p.name
             "#,
         )
         .bind(project_id)
-        .fetch_optional(&self.pool)
+        .fetch_all(&self.pool)
         .await
-        .map(|row| row.map(project_response_from_row).transpose())
-        .map_err(|_| GatewayError::StoreUnavailable)
-        .and_then(|value| value)
+        .map_err(|_| GatewayError::StoreUnavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let created_by_grant = match row
+                    .try_get("created_by_grant_id")
+                    .map_err(|_| GatewayError::StoreUnavailable)?
+                {
+                    None => None,
+                    Some(id) => Some(ProjectCreator {
+                        id,
+                        client_id: row
+                            .try_get("created_by_client_id")
+                            .map_err(|_| GatewayError::StoreUnavailable)?,
+                        deleted: row
+                            .try_get("creator_deleted")
+                            .map_err(|_| GatewayError::StoreUnavailable)?,
+                    }),
+                };
+                let managed_by_grant = match row
+                    .try_get("management_grant_id")
+                    .map_err(|_| GatewayError::StoreUnavailable)?
+                {
+                    None => None,
+                    Some(id) => Some(ProjectManager {
+                        id,
+                        client_id: row
+                            .try_get("manager_client_id")
+                            .map_err(|_| GatewayError::StoreUnavailable)?,
+                    }),
+                };
+                Ok(AdminProjectResponse {
+                    project: project_response_from_row(row)?,
+                    created_by_grant,
+                    managed_by_grant,
+                })
+            })
+            .collect()
+    }
+
+    async fn list_projects(&self) -> GatewayResult<Vec<ProjectResponse>> {
+        Ok(self
+            .admin_projects(None)
+            .await?
+            .into_iter()
+            .map(|row| row.project)
+            .collect())
+    }
+
+    async fn get_project(&self, project_id: Uuid) -> GatewayResult<Option<ProjectResponse>> {
+        Ok(self
+            .admin_projects(Some(project_id))
+            .await?
+            .pop()
+            .map(|row| row.project))
     }
 
     async fn patch_project(
@@ -2179,65 +2166,10 @@ impl AdminKeyStore for PostgresStore {
     }
 
     async fn list_admin_keys(&self) -> GatewayResult<Vec<AdminKeyResponse>> {
-        let rows = sqlx::query(
-            r#"
-            SELECT
-                k.id,
-                k.owner_type,
-                k.project_id,
-                k.key_prefix,
-                k.name,
-                k.disabled,
-                k.revoked_at,
-                k.expires_at,
-                k.rotation_due_at,
-                k.last_used_at,
-                k.created_at,
-                k.updated_at,
-                COALESCE(
-                    ARRAY(
-                        SELECT service_name
-                        FROM key_service_links
-                        WHERE key_id = k.id
-                        ORDER BY service_name
-                    ),
-                    ARRAY[]::text[]
-                ) AS service_names,
-                p.allowed_routes,
-                p.allowed_models,
-                p.allowed_providers,
-                p.allowed_services,
-                p.deny,
-                p.rpm_limit,
-                p.tpm_limit,
-                p.daily_budget_usd,
-                p.monthly_budget_usd,
-                p.allow_streaming,
-                p.allow_tools,
-                p.max_requests_per_day,
-                p.max_tokens_per_day,
-                p.max_cost_per_request,
-                p.max_input_tokens_per_request,
-                p.max_output_tokens_per_request,
-                p.allowed_hours_utc,
-                p.unused_key_auto_disable_after_days,
-                p.max_request_body_bytes,
-                p.max_response_body_bytes,
-                p.max_stream_duration_seconds,
-                p.max_sse_event_bytes,
-                p.max_tool_call_count,
-                p.max_tool_schema_bytes,
-                p.policy_version,
-                COALESCE(gp.mandatory_guardrails, ARRAY[]::text[]) AS mandatory_guardrails,
-                COALESCE(gp.optional_guardrails, ARRAY[]::text[]) AS optional_guardrails,
-                COALESCE(gp.forbidden_guardrails, ARRAY[]::text[]) AS forbidden_guardrails,
-                COALESCE(gp.guardrail_config_overrides, '{}'::jsonb) AS guardrail_config_overrides
-            FROM api_keys k
-            LEFT JOIN key_policies p ON p.key_id = k.id
-            LEFT JOIN key_guardrail_policies gp ON gp.key_id = k.id
-            ORDER BY k.created_at DESC, k.id DESC
-            "#,
-        )
+        let rows = sqlx::query(concat!(
+            include_str!("postgres/admin_keys.sql"),
+            "ORDER BY k.created_at DESC, k.id DESC"
+        ))
         .fetch_all(&self.pool)
         .await
         .map_err(|_| GatewayError::StoreUnavailable)?;
@@ -2256,6 +2188,19 @@ impl AdminKeyStore for PostgresStore {
         key_id: Uuid,
         patch: AdminKeyPatch,
     ) -> GatewayResult<Option<AdminKeyResponse>> {
+        // The scope, expiry and ceilings of delegated credentials are immutable.
+        // Operators retain the dedicated enable, disable and revoke actions.
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT managed_service IS NOT NULL OR managed_inherit IS NOT NULL FROM api_keys WHERE id=$1",
+        )
+        .bind(key_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| GatewayError::StoreUnavailable)?
+            == Some(true)
+        {
+            return Err(GatewayError::ManagementConflict);
+        }
         let update_name = patch.name.is_some();
         let name = normalize_key_name(patch.name.flatten())?;
         let update_expires_at = patch.expires_at.is_some();
@@ -2836,6 +2781,7 @@ async fn insert_audit_event<'a>(
                 id,
                 actor_token_id,
                 actor_member_id,
+                actor_management_grant_id,
                 action,
                 target_type,
                 target_id,
@@ -2877,6 +2823,7 @@ impl AdminAuditStore for PostgresStore {
                 id,
                 actor_token_id,
                 actor_member_id,
+                actor_management_grant_id,
                 action,
                 target_type,
                 target_id,
@@ -6053,13 +6000,13 @@ fn validate_key_owner(
     }
 }
 
-fn service_route_policy_route(route_pattern: &str) -> &'static str {
+fn service_route_policy_route(route_pattern: &str) -> Route {
     match route_pattern {
-        "/summary" => "/summary",
-        "/translation" => "/translation",
-        "/ocr" => "/ocr",
-        "/embeddings" => "/embeddings",
-        _ => "/services/*",
+        "/summary" => Route::Summary,
+        "/translation" => Route::Translation,
+        "/ocr" => Route::Ocr,
+        "/embeddings" => Route::Embeddings,
+        _ => Route::ServiceWildcard,
     }
 }
 
@@ -6724,6 +6671,10 @@ fn admin_key_response_from_row(row: &sqlx::postgres::PgRow) -> GatewayResult<Adm
         .try_get("owner_type")
         .map_err(|_| GatewayError::StoreUnavailable)?;
     Ok(AdminKeyResponse {
+        issuing_grant: row
+            .try_get::<Option<Json<gateway_core::admin::IssuingGrant>>, _>("issuing_grant")
+            .map_err(|_| GatewayError::StoreUnavailable)?
+            .map(|grant| grant.0),
         name: row
             .try_get("name")
             .map_err(|_| GatewayError::StoreUnavailable)?,
@@ -6847,6 +6798,7 @@ fn audit_event_from_row(row: sqlx::postgres::PgRow) -> Result<AuditEvent, sqlx::
         id: row.try_get("id")?,
         actor_token_id: row.try_get("actor_token_id")?,
         actor_member_id: row.try_get("actor_member_id")?,
+        actor_management_grant_id: row.try_get("actor_management_grant_id")?,
         action: row.try_get("action")?,
         target_type: row.try_get("target_type")?,
         target_id: row.try_get("target_id")?,
@@ -8860,7 +8812,7 @@ impl PortalAccessStore for PostgresStore {
     async fn list_project_keys(&self, project_id: Uuid) -> GatewayResult<Vec<OwnerProjectKey>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, project_id, name, key_prefix, disabled, revoked_at, expires_at
+            SELECT id, project_id, name, key_prefix, (disabled OR management_disabled) AS disabled, revoked_at, expires_at
             FROM api_keys WHERE project_id = $1
             ORDER BY created_at, id
             "#,
@@ -9599,9 +9551,15 @@ mod tests {
 
     #[test]
     fn linked_service_routes_expand_to_policy_routes() {
-        assert_eq!(service_route_policy_route("/summary"), "/summary");
-        assert_eq!(service_route_policy_route("/translation"), "/translation");
-        assert_eq!(service_route_policy_route("/custom/*"), "/services/*");
+        assert_eq!(service_route_policy_route("/summary").as_str(), "/summary");
+        assert_eq!(
+            service_route_policy_route("/translation").as_str(),
+            "/translation"
+        );
+        assert_eq!(
+            service_route_policy_route("/custom/*").as_str(),
+            "/services/*"
+        );
     }
 
     #[test]

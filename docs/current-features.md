@@ -63,7 +63,7 @@ time range. Select a request to open its diagnostics. Health labels missing
 samples and stale data separately from observed error rates.
 
 From **Projects**, use **Create key** to preselect the project or
-**Customer usage** to review its report. On **Virtual keys**, **Test access**
+**More → Customer usage** to review its report. On **Virtual keys**, **More → Test access**
 opens the policy simulator with the selected key.
 
 [Investigate alerts](operations/investigate-request.md) ·

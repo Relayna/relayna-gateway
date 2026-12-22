@@ -13,6 +13,7 @@ pub mod budgets;
 pub mod entra;
 pub mod errors;
 pub mod guardrails;
+pub mod management;
 pub mod observability;
 pub mod operators;
 pub mod policies;

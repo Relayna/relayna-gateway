@@ -42,6 +42,7 @@ export function createDesignDataset(now = Date.now()) {
     { id: id(1), name: "Customer operations", service_names: ["invoice-parser", "support-stream", "accessa-assistant"], ...dates },
     { id: id(2), name: "Research platform", service_names: ["invoice-parser", "foundry-assistant"], ...dates },
     { id: id(3), name: "Partner sandbox", service_names: [], ...dates },
+    { id: id(4), name: "Research archive", service_names: [], ...dates },
   ];
   const service = (name, extra = {}) => ({
     name, project_id: null, studio_service_id: null, foundry: null,
@@ -106,6 +107,48 @@ export function createDesignDataset(now = Date.now()) {
   ];
   const identity = (n, enabled, extra) => ({ id: id(500 + n), display_name: `Synthetic monitor ${n}`, tenant_id: tenant, client_id: id(600 + n), object_id: n === 1 ? id(700 + n) : null, required_role: "gateway.monitor.read", enabled, ...dates, ...extra });
   const managedIdentities = [identity(1, true, { service_name: services[0].name }), identity(2, false, { service_name: services[4].name })];
+  const managementGrants = [
+    { id: id(801), principal: { tenant_id: tenant, client_id: id(601), object_id: id(701) },
+      service_name: services[0].name, project_id: projects[0].id, limits: null },
+    { id: id(802), principal: { tenant_id: tenant, client_id: id(602), object_id: id(702) },
+      service_names: services.slice(0, 2).map(service => service.name), project_ids: [projects[1].id], max_projects: 5,
+      limits: { max_active_keys: 20, max_rpm: 60, max_ttl_seconds: 86400, max_monthly_budget_usd: 100 } },
+    { id: id(805), principal: { tenant_id: tenant, client_id: id(605), object_id: id(705) },
+      service_names: [services[0].name], project_ids: [projects[2].id], max_projects: 3, limits: null },
+  ];
+  const grantKeys = {
+    [managementGrants[0].id]: [],
+    [managementGrants[2].id]: [],
+    [managementGrants[1].id]: [
+      { name: "Research pipeline", inherit_project_services: true },
+      { name: "Notebook runner", inherit_project_services: false, disabled: true },
+      { name: "Retired evaluation", inherit_project_services: false, project_detached: true,
+        project_id: projects[2].id, project_name: projects[2].name, service_names: [], expires_at: at(day) },
+      { name: "Migration worker", inherit_project_services: true, revoked_at: at(2 * day) },
+    ].map((item, index) => ({
+      id: id(810 + index), key_prefix: `demo-prefix-${index + 1}`, project_id: projects[1].id,
+      project_name: projects[1].name, project_detached: false, service_names: [services[0].name],
+      disabled: false, created_at: at((index + 1) * 7 * day), last_used_at: index ? null : at(minute),
+      expires_at: at(-5 * day), revoked_at: null, ...item,
+    })),
+  };
+  const projectGrant = managementGrants[1];
+  const adminProjects = projects.map(project => {
+    const manager = managementGrants.find(grant => grant.project_ids?.includes(project.id));
+    return { ...project, created_by_grant: null,
+      managed_by_grant: manager ? { id: manager.id, client_id: manager.principal.client_id } : null };
+  });
+  adminProjects[1].created_by_grant = { id: projectGrant.id, client_id: projectGrant.principal.client_id, deleted: false };
+  adminProjects[3].created_by_grant = adminProjects[1].created_by_grant;
+  adminProjects[2].created_by_grant = { id: id(804), client_id: id(604), deleted: true };
+  for (const issued of grantKeys[projectGrant.id]) {
+    keys.push({
+      ...dates, ...issued, owner_type: "project", rotation_due_at: null,
+      policy: copy(policy), guardrail_policy: copy(guardrailPolicy),
+      issuing_grant: { id: projectGrant.id, client_id: projectGrant.principal.client_id, service_name: null, deleted: false },
+    });
+  }
+  keys[3].issuing_grant = { id: id(803), client_id: id(603), service_name: services[0].name, deleted: true };
   const managedIdentityProjects = [identity(3, true, { project_id: id(1) }), identity(4, false, { project_id: id(2) })];
   const route = (route_id, path, mode = "managed_by_gateway", enabled = true) => ({ route_id, route: path, enabled, mode, timeout_ms: 120000, max_request_body_bytes: 2097152, max_response_body_bytes: 4194304, ...dates });
   const openaiRoutes = [route("chat-completions", "/v1/chat/completions"), route("responses", "/v1/responses", "direct_litellm_passthrough"), route("embeddings", "/v1/embeddings"), route("rerank", "/v1/rerank", "managed_by_gateway", false)];
@@ -175,8 +218,8 @@ export function createDesignDataset(now = Date.now()) {
   }));
   const executions = events.filter((row) => row.diagnostics.routing_mode === "managed_by_gateway").slice(0, 24).map((row, i) => ({ request_id: row.request_id, key_id: row.key_id, project_id: row.project_id, route: ({ "/v1/chat/completions": "ChatCompletions", "/v1/messages": "AnthropicMessages", "/v1/embeddings": "LiteLlmEmbeddings" })[row.route] || "ServiceWildcard", model: row.model, provider: row.provider === "litellm" ? "LiteLlm" : "InternalService", guardrail_name: i % 2 ? "data-classification" : "payload-safety", mode: i % 3 ? "pre_call" : "post_call", action: i % 7 ? "allow" : "block", failure_policy: "fail_closed", latency_ms: 4 + i % 8, reason: "Synthetic decision metadata only", metadata: { synthetic: true }, created_at: row.created_at }));
   return {
-    captured_at: at(), captured, projects, services, providers, keys, members, serviceMemberships, projectMemberships,
-    managedIdentities, managedIdentityProjects, openaiRoutes, anthropicRoutes, routeIdentities, policyLayers, guardrails,
+    captured_at: at(), captured, projects, adminProjects, services, providers, keys, members, serviceMemberships, projectMemberships,
+    managedIdentities, managedIdentityProjects, managementGrants, grantKeys, openaiRoutes, anthropicRoutes, routeIdentities, policyLayers, guardrails,
     events, trafficHistory, activeTraffic, auditEvents, executions, instanceId,
     studioConnection: { base_url: "https://studio.example.test", token_configured: true, source: "persisted", updated_at: at(day) },
     authSettings: { unverified_bearer_enabled: false, source: "persisted", updated_at: at(day), relayna_key_header: "X-Relayna-Key", entra: { enabled: true, tenant_id: tenant, audience, issuer: "https://identity.example.test/tenant/v2.0", oidc_discovery_url: "https://identity.example.test/tenant/v2.0/.well-known/openid-configuration", required_scope: "gateway.invoke", required_role: null, allowed_groups: [], accepted_algorithms: ["RS256"], jwks_cache_ttl_seconds: 300, clock_skew_seconds: 60 }, apigee: { trusted_header_enabled: false, secret_configured: false } },
@@ -320,7 +363,7 @@ function ownerResponse(data, currentSession, match, query) {
 
 function adminResponse(data, path, query) {
   const inventories = {
-    projects: data.projects, services: data.services, keys: data.keys, providers: data.providers,
+    projects: data.adminProjects, services: data.services, keys: data.keys, providers: data.providers,
     "providers/litellm-credentials": data.mappings, "providers/litellm-passthrough": data.passthrough,
     "openai-routes": data.openaiRoutes, "anthropic-routes": data.anthropicRoutes,
     "provider-routes": {
@@ -336,6 +379,7 @@ function adminResponse(data, path, query) {
       ]),
     },
     "route-identities": data.routeIdentities, "policy-layers": data.policyLayers, members: data.members,
+    "management-grants": data.managementGrants,
     "managed-identities": data.managedIdentities, "managed-identity-projects": data.managedIdentityProjects,
     "studio/connection": data.studioConnection, "auth/front-door": data.authSettings,
     "services/import/versions": data.importVersions, guardrails: { guardrails: data.guardrails },
@@ -343,6 +387,8 @@ function adminResponse(data, path, query) {
     "guardrails/summary": { summary: data.guardrails.map((row) => ({ guardrail_name: row.name, mode: row.modes[0], action: "allow", failure_policy: row.failure_policy, count: data.executions.filter((entry) => entry.guardrail_name === row.name && entry.action === "allow").length, total_latency_ms: data.executions.filter((entry) => entry.guardrail_name === row.name && entry.action === "allow").reduce((sum, entry) => sum + entry.latency_ms, 0) })) },
   };
   if (Object.hasOwn(inventories, path)) return inventories[path];
+  const issued = /^management-grants\/([a-f0-9-]+)\/keys$/.exec(path);
+  if (issued) return data.grantKeys[issued[1]] ?? null;
   if (path === "audit-events") return data.auditEvents.filter((row) => ["action", "target_type", "target_id", "actor_token_id", "actor_member_id"].every((key) => !query.get(key) || row[key] === query.get(key))).slice(0, numberParam(query, "limit", 100));
   if (path === "studio/services") return data.services.filter((row) => row.source === "studio").map((row) => ({ studio_service_id: row.studio_service_id, name: row.name, gateway_service_name: row.name, display_name: row.name, base_url: row.upstream_base_url, health_check_path: row.health_check_path, health_check_method: row.health_check_method, environment: "Synthetic preview", tags: ["synthetic"], status: row.sync_status, auth_mode: "bearer", default_route_pattern: row.route_pattern, route_pattern: row.route_pattern, allowed_methods: row.allowed_methods, default_pricing: null }));
   if (path === "gateway/status") return runtimeStatus(data, query);
@@ -355,7 +401,7 @@ function adminResponse(data, path, query) {
   }
   const resource = /^(services|keys|projects|providers)\/([^/]+)(?:\/(sync-status|litellm-spend))?$/.exec(path);
   if (resource) {
-    const row = data[resource[1]].find((entry) => (resource[1] === "services" ? entry.name : entry.id) === decodeURIComponent(resource[2]));
+    const row = inventories[resource[1]].find((entry) => (resource[1] === "services" ? entry.name : entry.id) === decodeURIComponent(resource[2]));
     if (!row) return null;
     if (resource[3] === "sync-status" && resource[1] === "services") return { name: row.name, source: row.source, sync_status: row.sync_status, last_synced_at: row.last_synced_at, missing_runtime_fields: row.missing_runtime_fields };
     if (resource[3] === "litellm-spend" && resource[1] === "keys") return { status: "unavailable", mapping_scope: row.project_id ? "project" : "key", spend_usd: null, fetched_at: data.captured_at };

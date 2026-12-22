@@ -3,6 +3,7 @@ mod customer_usage;
 mod gateway_monitoring;
 mod litellm_customer_export;
 mod litellm_spend;
+mod management;
 mod task_detail;
 use crate::portal::{
     constant_time_eq, pkce_challenge, random_opaque_token, safe_return_to, token_hash,
@@ -97,10 +98,17 @@ pub trait GatewayData:
 {
     async fn insert_usage_event(&self, event: &UsageEvent) -> GatewayResult<()>;
     async fn postgres_ready(&self) -> GatewayResult<()>;
+    fn management(&self) -> GatewayResult<&dyn gateway_core::management::ManagementStore> {
+        Err(GatewayError::StoreUnavailable)
+    }
 }
 
 #[async_trait]
 impl GatewayData for PostgresStore {
+    fn management(&self) -> GatewayResult<&dyn gateway_core::management::ManagementStore> {
+        Ok(self)
+    }
+
     async fn insert_usage_event(&self, event: &UsageEvent) -> GatewayResult<()> {
         PostgresStore::insert_usage_event(self, event).await
     }
@@ -365,6 +373,7 @@ fn router_with_state_and_admission(
 ) -> Router {
     let admission_state = (admission, state.auth_runtime.clone());
     Router::new()
+        .merge(management::routes())
         .route("/admin-ui/healthz", get(healthz))
         .route("/admin-ui/readyz", get(readyz))
         .route(
@@ -3765,10 +3774,20 @@ async fn create_project(
 }
 
 async fn list_projects(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    admin_query(headers, &state, SCOPE_USAGE_READ, |store| async move {
-        store.list_projects().await
-    })
-    .await
+    let actor = match require_admin_scope(&state, &headers, SCOPE_USAGE_READ).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    if actor.has_scope(SCOPE_OPERATORS_MANAGE) {
+        return match state.store.admin_projects(None).await {
+            Ok(projects) => Json(projects).into_response(),
+            Err(error) => error_response(&headers, error),
+        };
+    }
+    match state.store.list_projects().await {
+        Ok(projects) => Json(projects).into_response(),
+        Err(error) => error_response(&headers, error),
+    }
 }
 
 async fn get_project(
@@ -3780,7 +3799,12 @@ async fn get_project(
         return response;
     }
 
-    match state.store.get_project(project_id).await {
+    match state
+        .store
+        .admin_projects(Some(project_id))
+        .await
+        .map(|mut rows| rows.pop())
+    {
         Ok(Some(project)) => Json(project).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => error_response(&headers, error),
@@ -8714,6 +8738,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 actor_token_id: event.actor_token_id,
                 actor_member_id: event.actor_member_id,
+                actor_management_grant_id: None,
                 action: event.action,
                 target_type: event.target_type,
                 target_id: event.target_id,
@@ -9076,6 +9101,7 @@ mod tests {
                 .map(|preset| preset.apply(KeyPolicy::default()))
                 .unwrap_or_default();
             let key = AdminKeyResponse {
+                issuing_grant: None,
                 name: gateway_core::admin::normalize_key_name(request.name)?,
                 id: Uuid::new_v4(),
                 owner_type: request.owner_type,
@@ -9323,6 +9349,23 @@ mod tests {
                 .expect("lock poisoned")
                 .push(project.clone());
             Ok(project)
+        }
+
+        async fn admin_projects(
+            &self,
+            project_id: Option<Uuid>,
+        ) -> GatewayResult<Vec<gateway_core::projects::AdminProjectResponse>> {
+            Ok(self
+                .list_projects()
+                .await?
+                .into_iter()
+                .filter(|p| project_id.is_none_or(|id| p.id == id))
+                .map(|project| gateway_core::projects::AdminProjectResponse {
+                    project,
+                    created_by_grant: None,
+                    managed_by_grant: None,
+                })
+                .collect())
         }
 
         async fn list_projects(&self) -> GatewayResult<Vec<ProjectResponse>> {
@@ -10762,6 +10805,7 @@ mod tests {
     ) -> AdminKeyResponse {
         let now = Timestamp::now();
         AdminKeyResponse {
+            issuing_grant: None,
             name: None,
             id: stored.id,
             owner_type: gateway_core::AdminKeyOwnerType::Project,

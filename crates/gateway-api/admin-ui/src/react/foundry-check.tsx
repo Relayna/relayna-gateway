@@ -36,7 +36,7 @@ export function FoundryCheck({ name, onCheck, onClose, restoreFocus }: Props) {
         <p className="text-xs text-muted-foreground">Agent execution, tools and other gateway instances are not verified by this check.</p>
         <div className="text-xs text-muted-foreground break-all">Checked {new Date(result.checked_at).toLocaleString()}<br />Gateway instance: {result.instance_id}</div>
       </div>}
-      <div className="flex gap-2 border-t border-border pt-4"><Button variant="default" disabled={busy} onClick={check}>{busy ? "Checking…" : result || error ? "Check again" : "Check connection"}</Button><Button disabled={busy} onClick={onClose}>Close</Button></div>
+      <div className="actions border-t border-border pt-4"><Button variant="default" disabled={busy} onClick={check}>{busy ? "Checking…" : result || error ? "Check again" : "Check connection"}</Button><Button disabled={busy} onClick={onClose}>Close</Button></div>
     </div>
   </Dialog>;
 }

@@ -326,6 +326,7 @@ async fn postgres_admin_api_workflow_covers_registered_control_plane() {
     .await;
     expect_success(status, &key, "create key");
     let key_id = key["key"]["id"].as_str().expect("key id");
+    assert!(key["key"].get("issuing_grant").is_none());
     let raw_key = key["raw_key"].as_str().expect("raw key");
     let customer_sources = format!("/admin-ui/admin/keys/{key_id}/customer-usage-sources");
     let (status, sources) = call(

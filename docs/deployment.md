@@ -847,8 +847,9 @@ Expose only `relayna-gateway-proxy` to clients that need LLM traffic. Keep
 identity-aware proxy, or strict network policy.
 
 Browser and administrator control-plane paths are rooted under `/admin-ui`,
-while workload monitoring is rooted under `/owner/v1`. An AKS ingress must
-route both prefixes to the private control Service even when another gateway
+workload monitoring uses `/owner/v1`, and the optional
+[service management API](operations/service-management.md) uses
+`/management/v1`. Route the enabled prefixes to the private control Service even when another gateway
 owns `/`, `/healthz`, `/readyz`, and `/metrics`. Use
 `/admin-ui/healthz`, `/admin-ui/readyz`, and `/admin-ui/metrics` for probes and
 scrapers.

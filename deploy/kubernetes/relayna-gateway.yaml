@@ -299,6 +299,13 @@ spec:
                 name: relayna-gateway-control
                 port:
                   name: control
+          - path: /management/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: relayna-gateway-control
+                port:
+                  name: control
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

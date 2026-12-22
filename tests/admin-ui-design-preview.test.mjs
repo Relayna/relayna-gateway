@@ -117,8 +117,11 @@ test("session controls distinguish both, owner, admin, login, pending and blocke
 });
 
 test("every admin view gets its expected array or wrapped DTO contract", async () => {
-  const arrays = ["projects", "services", "keys", "providers", "providers/litellm-credentials", "openai-routes", "anthropic-routes", "route-identities", "policy-layers", "members", "managed-identities", "managed-identity-projects", "audit-events", "provider-health", "provider-health/state", "services/import/versions", "studio/services", "traffic/history", "usage/timeseries", "usage/by-project"];
+  const arrays = ["projects", "services", "keys", "providers", "providers/litellm-credentials", "openai-routes", "anthropic-routes", "route-identities", "policy-layers", "members", "managed-identities", "managed-identity-projects", "management-grants", "audit-events", "provider-health", "provider-health/state", "services/import/versions", "studio/services", "traffic/history", "usage/timeseries", "usage/by-project"];
   for (const path of arrays) assert.ok(Array.isArray(await admin(path)), path);
+  for (const grant of data.managementGrants) {
+    assert.deepEqual(await admin(`management-grants/${grant.id}/keys`), data.grantKeys[grant.id]);
+  }
   const providerRoutes = await admin("provider-routes");
   assert.ok(Array.isArray(providerRoutes.openai_routes));
   assert.equal(providerRoutes.upstreams["/litellm/*"], "litellm");

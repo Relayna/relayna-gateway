@@ -437,8 +437,9 @@ test("key names are escaped in forms and inventory, submitted on create/edit and
   const malicious = '<img src=x onerror=alert(1)>"';
   assert.ok(ownership({name:malicious}).includes(escape(malicious)));
   assert.ok(!ownership({name:malicious}).includes('<img'));
-  const render = new Function('table','esc','keyOwnerLabel','listValue','keyStatus','keyExpiry','keyPolicySummary','time','keyLifecycleActions', `return (${sourceFunction('keyTable')});`)((headers, rows)=>rows, escape, ()=>'',()=>'',()=>'',()=>'',()=>'',()=>'',()=>'');
-  const namedKey = render([{name:malicious,key_prefix:'rk_safe'}])[0][0];
+  const render = new Function('table','esc','issuingGrantDetails','keyOwnerLabel','listValue','keyStatus','keyExpiry','keyPolicySummary','time','keyLifecycleActions', `return (${sourceFunction('keyTable')});`)((headers, rows)=>rows, escape, issuer => escape(issuer?.id), ()=>'',()=>'',()=>'',()=>'',()=>'',()=>'',()=>'');
+  const namedKey = render([{name:malicious,key_prefix:'rk_safe',issuing_grant:{id:'issuer-id'}}])[0][0];
+  assert.match(namedKey, /issuer-id/);
   assert.ok(namedKey.includes(escape(malicious)));
   assert.doesNotMatch(namedKey, /<img/);
   const unnamedKey = render([{name:null,key_prefix:'rk_safe'}])[0][0];

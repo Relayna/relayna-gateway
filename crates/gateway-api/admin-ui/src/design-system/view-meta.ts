@@ -13,6 +13,7 @@ export type ViewId =
   | "settings"
   | "members"
   | "managed-identities"
+  | "management-grants"
   | "my-services"
   | "service-dashboard"
   | "my-projects"
@@ -94,6 +95,11 @@ export const viewMeta: Record<ViewId, ViewMeta> = {
     title: "Managed identities",
     domain: "Govern",
     summary: "Review workload principals and their exact resource bindings.",
+  },
+  "management-grants": {
+    title: "Management grants",
+    domain: "Govern",
+    summary: "Delegate service discovery, project provisioning and virtual key management to Entra workloads.",
   },
   "my-services": {
     title: "My services",

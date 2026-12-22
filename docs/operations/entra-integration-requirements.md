@@ -129,17 +129,18 @@ still requires a Relayna virtual key, and the previous deployment and Secret
 versions remain recoverable.
 
 Create one user-assigned managed identity per approved workload security
-boundary. A deployment that uses both service-to-service surfaces should start
-with two identities:
+boundary. Use the following roles for each capability.
 
 | Managed identity boundary | App role | Permitted entrance | Additional Relayna authorization |
 | --- | --- | --- | --- |
 | Relayna runtime or other governed provider caller | `gateway.invoke` | `/v1/*`, `/providers/*`, and `/services/*` when Entra front-door auth is enabled | Valid Relayna virtual key plus route, model, budget, rate-limit, and guardrail policy. |
 | Owner-monitoring workload | `gateway.monitor.read` | `/owner/v1/services/{service_name}/*` and `/owner/v1/projects/{project_id}/*` | Enabled exact managed-identity binding for the requested service or project. |
+| Provisioning workload | `gateway.services.read` and/or `gateway.keys.manage` | `/management/v1/services` and child routes | A [management grant](service-management.md) limits discovery and issuance. |
+| Project provisioning workload | `gateway.projects.manage` for projects, `gateway.keys.manage` for keys | `/management/v1/projects` and child routes | A [project grant](service-management.md#provision-projects-and-assign-routes) limits projects and registered services. |
 
 The Gateway portal itself requires zero managed identities. Do not share an
 identity across unrelated teams, environments, services, or capability
-boundaries merely to reduce the count. Assigning both roles to one identity is
+boundaries merely to reduce the count. Assigning multiple roles to one identity is
 allowed only when the combined blast radius is an explicit least-privilege
 decision. Create one Relayna binding per monitored service.
 
@@ -152,9 +153,11 @@ For every managed identity, the teams must:
 3. DevOps gives the Relayna administrator the tenant ID, managed-identity
    client ID, immutable service-principal object ID, display name, and exact
    Relayna service or project name.
-4. The Relayna administrator creates an enabled managed-identity binding in
+4. For monitoring, the Relayna administrator creates an enabled managed-identity binding in
    **Members** for each allowed service or project, with required role
    `gateway.monitor.read`.
+5. For provisioning, the administrator creates a separate
+   [management grant](service-management.md#configure-grants) for one service or a set of projects.
 
 Both authorization layers are mandatory. Entra app-role assignment permits a
 coarse API capability. Relayna's virtual-key policy governs provider calls, and
@@ -166,6 +169,9 @@ its exact binding limits which service a monitoring identity can read.
 | --- | --- | --- | --- | --- |
 | Relayna Gateway | `gateway.invoke` | Applications | Managed identities that may enter governed request-plane routes | Request must also carry a valid Relayna virtual key and pass its policy. |
 | Relayna Gateway | `gateway.monitor.read` | Applications | Managed identities that may call `/owner/v1` | Token must also match an enabled exact service or project binding. |
+| Relayna Gateway | `gateway.services.read` | Applications | Optional discovery workloads | Lists only enabled services covered by management grants. |
+| Relayna Gateway | `gateway.projects.manage` | Applications | Optional project provisioning workloads | Create and list delegated projects and assign approved services. |
+| Relayna Gateway | `gateway.keys.manage` | Applications | Optional provisioning workloads | Requires an exact management grant with issuance limits. |
 
 `Admin`, `Owner`, and `Viewer` remain Relayna roles, not Entra application
 roles. Do not expose them on the shared registration.
@@ -191,7 +197,7 @@ and tenant:
 | Client authentication | `private_key_jwt`; PS256; no client secret |
 | Requested scopes | `openid profile email` |
 | Delegated product scopes | None |
-| Application roles | `gateway.invoke`, `gateway.monitor.read`; both allow `Applications` |
+| Application roles | `gateway.invoke`, `gateway.monitor.read`, plus optional `gateway.services.read`, `gateway.projects.manage` and `gateway.keys.manage` for provisioning. All allow `Applications` |
 
 Register the public certificate under the shared application's certificates.
 Do not upload, paste, or log the private key. The token endpoint discovered from
@@ -304,7 +310,7 @@ or its RSA public key does not match the private key.
 
 ## Network and verification contract
 
-The internal Ingress routes `/admin-ui` and `/owner/v1` to
+The internal Ingress routes `/admin-ui`, `/owner/v1`, and `/management/v1` to
 `relayna-gateway-control:8081`. Its namespace must carry
 `relayna.io/control-plane-access=true` so the checked-in NetworkPolicy admits
 it. Keep the host behind internal ingress, VPN, IAP, and approved source ranges.
