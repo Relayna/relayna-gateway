@@ -14,6 +14,8 @@ import sys
 import tarfile
 import tempfile
 
+from glibc import verify_locale_exclusions, write_vex
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "monitoring"))
 from soak import Upstream, frame_write, probe, request, websocket
 
@@ -27,12 +29,13 @@ def verify_runtime_packages(image):
             subprocess.run(["docker", "export", "--output", str(archive), container],
                            check=True, capture_output=True, timeout=120)
             with tarfile.open(archive) as root:
-                verify_package_inventory(root)
+                return verify_package_inventory(root)
     finally:
         subprocess.run(["docker", "rm", container], check=True, capture_output=True, timeout=30)
 
 
 def verify_package_inventory(root):
+    arch, omitted = verify_locale_exclusions(root)
     versions = {
         "libc6": "2.41-12+deb13u6",
         "libssl3t64": "3.5.10-1~deb13u1",
@@ -47,10 +50,17 @@ def verify_package_inventory(root):
         assert checksums, f"{package} has no payload inventory"
         for line in checksums:
             expected, filename = line.split(maxsplit=1)
+            if package == "libc6" and filename in omitted:
+                # The original package manifest is intact. Their absence has
+                # already been checked across the whole exported filesystem.
+                omitted.remove(filename)
+                continue
             # The image index pins the payload by SHA-256. Verify Debian's
             # package inventory against the actual files in the final image.
             actual = hashlib.md5(root.extractfile(filename).read(), usedforsecurity=False).hexdigest()
             assert actual == expected, f"{package} inventory mismatch for {filename}"
+    if omitted:
+        raise ValueError("Missing CP1255 or CP1258 inventory record")
     for soname, target in (("libz.so.1", "libz.so.1.3.1"), ("libzstd.so.1", "libzstd.so.1.5.7")):
         libraries = [Path(entry.name) for entry in root.getmembers()
                      if entry.isfile() and Path(entry.name).name.startswith(soname + ".")]
@@ -58,6 +68,7 @@ def verify_package_inventory(root):
         alias = root.getmember(str(libraries[0].with_name(soname)))
         assert alias.issym() and alias.linkname == target, soname
     assert "tmp/busybox" not in root.getnames()
+    return arch
 
 
 async def serve():
@@ -108,8 +119,8 @@ async def check(image):
 
     try:
         assert docker("image", "inspect", image, "--format", "{{.Config.User}}") == "10001:10001"
-        verify_runtime_packages(image)
         checks.append("runtime_package_versions_checksums_and_library_links")
+        checks.append("cp1255_and_cp1258_locale_data_and_converters_absent")
         docker("network", "create", prefix)
         with tempfile.TemporaryDirectory(prefix=prefix) as temporary:
             certificates = Path(temporary)
@@ -243,13 +254,21 @@ async def check(image):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", help="local image tag or ID (resolved before starting)")
+    parser.add_argument("--inventory-only", action="store_true", help="skip network fixtures")
+    parser.add_argument("--vex-output", type=Path, help="new temporary file for this image's Trivy scan")
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.serve:
         asyncio.run(serve())
     elif args.image:
+        if not __debug__:
+            parser.error("image verification requires Python assertions")
         image_id = subprocess.check_output(["docker", "image", "inspect", args.image,
                                             "--format", "{{.Id}}"], text=True).strip()
-        asyncio.run(check(image_id))
+        arch = verify_runtime_packages(image_id)
+        if not args.inventory_only:
+            asyncio.run(check(image_id))
+        if args.vex_output:
+            write_vex(args.vex_output, image_id, arch)
     else:
         parser.error("--image is required")

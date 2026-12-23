@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.19
 
 FROM rust:1-trixie AS builder
 WORKDIR /app
@@ -16,9 +16,17 @@ RUN cargo build --locked --release --bin gateway-api
 RUN groupadd --system --gid 10001 relayna \
     && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home relayna
 
-# This multi-platform Debian 13 index includes the glibc, OpenSSL, zlib and
-# zstd updates. Keep the libraries and their package inventory together.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
+# CVE-2026-146838 affects the CP1255 and CP1258 locale definitions. Distroless
+# omits the locale data. Also omit both converters from every shipped layer,
+# retaining the original Debian package records and checksums for inspection.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS debian
+# Create /app under the same nonroot account as the original image.
+WORKDIR /app
+
+FROM scratch AS runtime
+COPY --from=debian \
+    --exclude=usr/lib/*/gconv/CP1255.so \
+    --exclude=usr/lib/*/gconv/CP1258.so / /
 
 WORKDIR /app
 
@@ -27,7 +35,8 @@ COPY --from=builder /app/target/release/gateway-api /usr/local/bin/relayna-gatew
 
 # Keep large request/KDF allocations independently reclaimable instead of
 # allowing glibc's dynamic threshold to retain them in fragmented heap arenas.
-ENV MALLOC_MMAP_THRESHOLD_=131072 \
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    MALLOC_MMAP_THRESHOLD_=131072 \
     GATEWAY_BIND_ADDR=0.0.0.0:8080 \
     GATEWAY_CONTROL_BIND_ADDR=0.0.0.0:8081 \
     LOG_LEVEL=gateway_api=info,gateway_proxy=info

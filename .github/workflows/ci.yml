@@ -103,6 +103,8 @@ jobs:
         id: source
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
+      - name: Test runtime inventory checks and assessment expiry
+        run: python3 -B -m unittest discover -s tests/e2e/runtime-image
       - name: Build production runtime
         uses: docker/build-push-action@v6
         with:
@@ -118,13 +120,19 @@ jobs:
           cache-from: type=gha,scope=runtime-image
           cache-to: type=gha,mode=max,scope=runtime-image
       - name: Verify runtime compatibility
-        run: python3 tests/e2e/runtime-image/run.py --image relayna-gateway:ci
+        id: runtime
+        run: |
+          image_id="$(docker image inspect --format '{{.Id}}' relayna-gateway:ci)"
+          python3 tests/e2e/runtime-image/run.py --image "$image_id" --vex-output "$RUNNER_TEMP/runtime.vex.json"
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
       - name: Scan all image vulnerability dispositions
         uses: aquasecurity/trivy-action@v0.36.0
         env:
+          TRIVY_IMAGE_SRC: docker
+          TRIVY_VEX: ${{ runner.temp }}/runtime.vex.json
           TRIVY_SHOW_SUPPRESSED: "true"
         with:
-          image-ref: relayna-gateway:ci
+          image-ref: ${{ steps.runtime.outputs.image_id }}
           trivyignores: .trivyignore-image.yaml
           scanners: vuln
           severity: HIGH,CRITICAL
@@ -140,6 +148,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.release-image-version }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+          VERIFIED_IMAGE: ${{ steps.runtime.outputs.image_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/checked-image"
           cd "$RUNNER_TEMP/checked-image"
@@ -151,6 +160,7 @@ jobs:
           docker image save --output image.tar relayna-gateway:ci
           config_path="$(tar -xOf image.tar manifest.json | jq -er '.[] | select(.RepoTags | index("relayna-gateway:ci")) | .Config')"
           config_hash="$(tar -xOf image.tar -- "$config_path" | sha256sum)"
+          test "sha256:${config_hash%% *}" = "$VERIFIED_IMAGE"
           printf 'sha256:%s\n' "${config_hash%% *}" > config-digest.txt
           sha256sum image.tar config-digest.txt source-sha.txt "$sbom" > SHA256SUMS
 
