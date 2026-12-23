@@ -59,8 +59,9 @@ changes the CP1255 and CP1258 character maps. Debian 13.8 still reports
 `libc6` version `2.41-12+deb13u6` as affected.
 
 Distroless omits the affected locale definitions. Gateway additionally
-excludes `CP1255.so` and `CP1258.so` when copying the Debian filesystem into
-an empty stage. No shipped layer contains either converter. The original
+removes `CP1255.so` and `CP1258.so` from a copy of that filesystem in a
+separate build stage. The final stage starts empty and receives the filtered
+tree. No shipped layer contains either converter. The original
 package metadata and checksum lists remain intact. Gateway still uses
 glibc and UTF-8. Applications that need these legacy conversions must handle
 them outside the Gateway container. Do not mount external locale data or

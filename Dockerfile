@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.19
+# syntax=docker/dockerfile:1.7
 
 FROM rust:1-trixie AS builder
 WORKDIR /app
@@ -23,10 +23,15 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872
 # Create /app under the same nonroot account as the original image.
 WORKDIR /app
 
+# A filtered COPY can follow the base's dangling zoneinfo/localtime symlink
+# on Docker's bundled BuildKit. Copy the whole tree and filter it outside
+# the shipped layers. This stage only uses tools from the existing Rust image.
+FROM rust:1-trixie AS runtime-files
+COPY --from=debian / /rootfs/
+RUN rm /rootfs/usr/lib/*/gconv/CP1255.so /rootfs/usr/lib/*/gconv/CP1258.so
+
 FROM scratch AS runtime
-COPY --from=debian \
-    --exclude=usr/lib/*/gconv/CP1255.so \
-    --exclude=usr/lib/*/gconv/CP1258.so / /
+COPY --from=runtime-files /rootfs/ /
 
 WORKDIR /app
 
