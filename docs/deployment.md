@@ -2,7 +2,7 @@
 
 Relayna Gateway ships as one binary and one Docker image. The image serves both the core proxy and the admin portal because the admin UI is embedded in the `gateway-api` binary.
 
-Use BuildKit with the Dockerfile 1.19 frontend. The image excludes the
+Use BuildKit with the Dockerfile 1.7 frontend. The image excludes the
 [CP1255 and CP1258 converters](runtime-image-security.md#cp1255-and-cp1258).
 Keep external locales and conversion modules out of the container. Rebuild
 and redeploy the image to apply the change. Existing image digests retain
