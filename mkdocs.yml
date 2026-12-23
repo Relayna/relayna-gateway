@@ -39,6 +39,7 @@ nav:
       - Investigate a failed request: operations/investigate-request.md
       - Admin Portal: admin-portal.md
       - Traffic Monitor: operations/traffic-monitor.md
+      - Request Log: operations/request-log.md
       - Gateway Monitoring and Usage: operations/gateway-monitoring.md
       - Deployment: deployment.md
       - Operations: operations.md

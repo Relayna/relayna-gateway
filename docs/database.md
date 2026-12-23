@@ -34,6 +34,7 @@ of that schema.
 | Audit | `audit_events` | Stores append-only operator mutation records with redacted snapshots. |
 | Provider intelligence | `provider_health_states`, `request_debug_bundles`, `service_registry_snapshots` | Stores health/circuit state, sanitized request debug bundles with optional project attribution, and import version history. |
 | Usage | `usage_events` | Stores request accounting for admin usage views, exports, budget rehydration, Relayna Studio consumption, and trace-aware analytics. |
+| Request log | `request_log_settings`, `request_log_parts`, `request_log_originals` | Stores versioned capture policy, protected previews and opt-in encrypted originals. |
 | Traffic diagnostics | `request_traffic` | Stores completed metadata diagnostics, including requests without authenticated identity or a resolved route. |
 
 ## Required Operational Data
@@ -475,6 +476,39 @@ holding optional failure stage/code/source, outcome, upstream status and instanc
 ID. Existing usage rows read with empty diagnostics. A failed stream can retain
 HTTP 200 while its usage status is failure. Anonymous traffic diagnostics do not
 create usage rows with fabricated key identities.
+
+### Request log storage
+
+Migration `20261224000100_request_log.sql` adds three tables. There is no body
+backfill. The singleton `request_log_settings` row stores a revision, a policy
+and the first revision still visible after a projection change. A fresh row
+uses the compiled [defaults](operations/request-log.md#set-a-capture-policy).
+
+`request_log_parts` holds availability, format, byte count, expiry and a
+redacted preview for each side of a Traffic UUID. `request_log_originals`
+holds the optional ciphertext, key version and separate expiry. Keys live
+outside PostgreSQL. Deleting a Traffic row cascades to both tables. Deleting
+a part removes its original. Expiry cleanup removes ciphertext and clears the
+preview and masking summary. The remaining availability metadata follows Traffic
+retention. Audit events have their own lifecycle.
+
+Check for expired content waiting for maintenance without retrieving bodies.
+
+```sql
+SELECT 'previews' AS kind, count(*) AS pending, min(expires_at) AS oldest
+FROM request_log_parts WHERE preview IS NOT NULL AND expires_at <= now()
+UNION ALL
+SELECT 'originals', count(*), min(expires_at)
+FROM request_log_originals WHERE expires_at <= now();
+```
+
+For an approved early purge of one call, disable capture for its scope, verify
+the internal Traffic UUID and delete the corresponding `request_log_parts` rows
+using that UUID as a bound `traffic_id` parameter. This preserves Traffic,
+Usage and audit history. Do not identify a purge by a client request ID, which
+may be reused. Account separately for replication, WAL, backups and restored
+copies. Follow [rollout and operations](operations/request-log.md#rollout-and-operations)
+for worker limits and rollback.
 
 ### `guardrail_definitions`
 

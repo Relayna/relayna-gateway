@@ -42,7 +42,7 @@ pub(super) async fn resolve(
     route: Route,
 ) -> GatewayResult<Option<RuntimeOwner>> {
     // Read the binding and credential in one snapshot. Never reselect by kind.
-    let Some(row) = sqlx::query("SELECT p.provider, (p.enabled AND COALESCE(s.enabled,true)) AS enabled,
+    let Some(row) = sqlx::query("SELECT p.id, p.provider, (p.enabled AND COALESCE(s.enabled,true)) AS enabled,
         COALESCE(t.deployment_service,p.service_name) AS service_name, p.base_url,
         t.websocket,t.deployment_binding, p.foundry, p.config_revision, s.access,
         p.credential_secret, p.credential_header_mode, p.credential_header_name,

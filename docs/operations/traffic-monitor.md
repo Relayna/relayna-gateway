@@ -13,6 +13,9 @@ again to clear that reason while preserving other filters. The selected reason
 remains removable even with zero matching records. **Pause** freezes the live display;
 **Resume** reconnects and reports missed updates.
 
+For request and response previews, open [Request log](request-log.md)
+and search for the completed request ID. Traffic itself stays metadata-only.
+
 ## Window filters
 
 In **Active** and the **Live journal**, Window from / to apply to request start

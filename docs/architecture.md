@@ -39,6 +39,11 @@ flowchart LR
    the request with the configured internal upstream credential and a `Host`
    header derived from the selected upstream.
 8. A usage event is written for success and failure paths with request, project, route, provider, latency, status, token, and cost fields when available.
+9. After recording terminal Traffic metadata, the proxy submits an optional,
+   bounded capture for asynchronous processing. The worker applies structural
+   exclusions and redaction, checks the policy revision and writes to separate
+   [Request log storage](database.md#request-log-storage). Capture failures
+   do not change the client response, Traffic record or usage ledger.
 
 Authenticated clients can tag Gateway usage with `x-customer-id`. Gateway
 records the tag alongside the usage row's project and virtual key and consumes
@@ -382,7 +387,10 @@ counters from PostgreSQL usage events for keys that have configured budgets.
 Provider credentials, LiteLLM service keys, LiteLLM virtual keys, internal
 service tokens, and operator token hashes stay inside the gateway deployment
 boundary. Clients should only receive Relayna virtual keys and, when enabled,
-front-door identity tokens such as Entra JWTs. Logs and error responses must
-not expose raw credentials, raw virtual keys, request prompts, or upstream
-secrets. Gateway strips client credentials before provider calls and injects
+front-door identity tokens such as Entra JWTs. Operational logs, traces, Traffic,
+Usage and error responses must exclude credentials, prompts and upstream
+secrets. The [Request log](operations/request-log.md) is a separate protected
+data store. Preview access is audited. Original retention requires deployment
+keys and explicit policy. Each reveal requires a named active administrator
+and an audit commit. Gateway strips client credentials before provider calls and injects
 only the internal credential selected for the upstream.

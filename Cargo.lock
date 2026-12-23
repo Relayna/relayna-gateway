@@ -1035,6 +1035,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -1050,6 +1051,7 @@ dependencies = [
  "http",
  "jsonwebtoken",
  "rand_core 0.6.4",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -1096,10 +1098,13 @@ name = "gateway-store"
 version = "1.12.1"
 dependencies = [
  "async-trait",
+ "base64",
  "gateway-core",
+ "gateway-telemetry",
  "gateway-time",
  "http",
  "redis",
+ "ring",
  "serde",
  "serde_json",
  "sqlx",
@@ -1107,6 +1112,7 @@ dependencies = [
  "time",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

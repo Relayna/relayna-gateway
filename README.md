@@ -47,7 +47,8 @@ flowchart LR
 
 The console uses charts, capacity meters, ranked comparisons and configuration flows. Current observations, recorded history and saved configuration stay distinct; missing or stale data never becomes a healthy zero. Admin and Owner workspaces share the same design while preserving resource scope.
 
-See [gateway monitoring](docs/operations/gateway-monitoring.md), [Traffic](docs/operations/traffic-monitor.md), and [the console guide](docs/admin-portal.md).
+See [gateway monitoring](docs/operations/gateway-monitoring.md), [Traffic](docs/operations/traffic-monitor.md),
+[Request log](docs/operations/request-log.md) and [the console guide](docs/admin-portal.md).
 
 ## Start locally
 

@@ -2,6 +2,8 @@ export type ViewId =
   | "overview"
   | "health"
   | "traffic"
+  | "request-log"
+  | "request-log-settings"
   | "usage"
   | "providers"
   | "services"
@@ -35,6 +37,16 @@ export const viewMeta: Record<ViewId, ViewMeta> = {
     title: "Traffic",
     domain: "Monitor",
     summary: "Inspect live sessions and recent requests across your gateway.",
+  },
+  "request-log": {
+    title: "Request log",
+    domain: "Monitor",
+    summary: "Inspect completed LLM and service requests. Search covers metadata only.",
+  },
+  "request-log-settings": {
+    title: "Request logging",
+    domain: "Govern",
+    summary: "Manage request logging, content access and retention.",
   },
   health: {
     title: "Health",

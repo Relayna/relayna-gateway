@@ -4,6 +4,12 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+- Added [Request log](https://relayna.github.io/relayna-gateway/operations/request-log/)
+  for completed LLM and service calls. Redacted previews are **on by default**
+  for seven days. Review **Settings → Request logging** before routing traffic
+  to upgraded instances. Administrators can disable either side per provider,
+  connection or service. Encrypted originals and audited reveal are opt-in.
+
 - Added a [service management API](https://relayna.github.io/relayna-gateway/operations/service-management/)
   for Entra workloads to create projects, assign approved services to projects
   or virtual keys, and manage keys within delegated projects. Administrators

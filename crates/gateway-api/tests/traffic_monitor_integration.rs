@@ -3,8 +3,9 @@
 use axum::{body::Body, http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use gateway_core::{
     traffic::{TrafficQuery, TrafficStore},
-    AdminKeyStore, AdminPolicyLayerStore, AdminPolicyLayerUpsert, OperatorTokenMaterial,
-    OperatorTokenStore, PolicyLayerKind,
+    AdminKeyStore, AdminPolicyLayerStore, AdminPolicyLayerUpsert, AdminProjectStore,
+    AdminProviderConfigStore, AdminServiceStore, OperatorTokenMaterial, OperatorTokenStore,
+    PolicyLayerKind, ProjectCreateRequest, VirtualKeyMaterial,
 };
 use gateway_store::PostgresStore;
 use gateway_time::Timestamp;
@@ -22,30 +23,9 @@ impl Drop for GatewayProcess {
         let _ = self.0.wait();
     }
 }
-struct TestDatabase {
-    url: String,
-    name: String,
-}
-impl Drop for TestDatabase {
-    fn drop(&mut self) {
-        let url = self.url.clone();
-        let name = self.name.clone();
-        // Cleanup also runs on assertion failure after the gateway child is killed.
-        let _ = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Runtime::new().unwrap();
-            runtime.block_on(async {
-                if let Ok(pool) = sqlx::PgPool::connect(&url).await {
-                    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
-                        "DROP DATABASE {name} WITH (FORCE)"
-                    )))
-                    .execute(&pool)
-                    .await;
-                }
-            });
-        })
-        .join();
-    }
-}
+#[path = "fixtures/isolated_database.rs"]
+mod isolated_database;
+use isolated_database::TestDatabase;
 
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0")
@@ -88,7 +68,218 @@ async fn upstream(Json(body): Json<Value>) -> axum::response::Response {
         )
             .into_response();
     }
-    Json(json!({"ok":true})).into_response()
+    Json(json!({"ok":true,"choices":[{"message":{"role":"assistant","content":"test@example.invalid"}}]})).into_response()
+}
+
+async fn register_service(store: &PostgresStore, upstream: &str) -> VirtualKeyMaterial {
+    let project = store
+        .create_project(ProjectCreateRequest {
+            name: "warehouse".into(),
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_policy_layer(AdminPolicyLayerUpsert {
+            kind: PolicyLayerKind::Project,
+            scope_id: Some(project.id.to_string()),
+            policy: Default::default(),
+            guardrail_policy: Default::default(),
+        })
+        .await
+        .unwrap();
+    store.create_service(serde_json::from_value(json!({
+        "name":"orders", "project_id":project.id, "route_pattern":"/services/orders/*",
+        "upstream_base_url":upstream,"credential":Uuid::new_v4().to_string(),"allowed_methods":["POST"],"cost_mode":"none"
+    })).unwrap()).await.unwrap();
+    let key = VirtualKeyMaterial::generate().unwrap();
+    store.create_admin_key(serde_json::from_value(json!({
+        "owner_type":"project","project_id":project.id,"service_names":["orders"],
+        "guardrail_policy":{"optional_guardrails":["pii-redact"]},
+        "policy":{"allowed_routes":["/services/*"],"allowed_providers":["internal-service"], "allowed_services":["orders"]}
+    })).unwrap(),&key).await.unwrap();
+    key
+}
+
+async fn log_parts(
+    store: &PostgresStore,
+    id: Uuid,
+) -> (String, Option<Value>, String, Option<Value>) {
+    for _ in 0..100 {
+        type Preview = Option<sqlx::types::Json<Value>>;
+        let result = sqlx::query_as::<_, (String, Preview, String, Preview)>(
+            "SELECT a.state,a.preview,b.state,b.preview
+             FROM request_log_parts a JOIN request_log_parts b ON a.traffic_id=b.traffic_id
+             WHERE a.traffic_id=$1 AND a.side='request' AND b.side='response'",
+        )
+        .bind(id)
+        .fetch_optional(store.pool())
+        .await
+        .unwrap();
+        if let Some((a, request, b, response)) = result {
+            return (a, request.map(|v| v.0), b, response.map(|v| v.0));
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    panic!("asynchronous request log did not finish")
+}
+
+async fn exercise_log_policy(
+    store: &PostgresStore,
+    client: &reqwest::Client,
+    proxy: &str,
+    control: &str,
+    operator: &OperatorTokenMaterial,
+    service: &VirtualKeyMaterial,
+    llm: &VirtualKeyMaterial,
+) {
+    let endpoint = format!("{proxy}/services/orders/run");
+    let settings = format!("{control}/admin-ui/admin/request-logs/settings");
+    let mut version: Value = client
+        .get(&settings)
+        .bearer_auth(&operator.raw_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(version["settings"]["enabled"], true);
+    assert_eq!(version["settings"]["retain_originals"], false);
+    // Only count the body approved for forwarding, even when a guardrail
+    // changes its length and strips the caller's guardrail selection.
+    let guarded = client
+        .post(&endpoint)
+        .bearer_auth(&service.raw_key)
+        .header("x-request-id", "service-guarded")
+        .json(&json!({"input":"synthetic@example.invalid","guardrails":["pii-redact"]}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert_eq!(guarded.json::<Value>().await.unwrap()["state"], "received");
+    let guarded = saved(store, "service-guarded").await;
+    let expected = json!({"input":"[EMAIL_1]"});
+    let (_, preview, _, _) = log_parts(store, guarded.id).await;
+    assert_eq!(preview, Some(expected.clone()));
+    let captured = sqlx::query_scalar::<_, i64>(
+        "SELECT source_bytes FROM request_log_parts WHERE traffic_id=$1 AND side='request'",
+    )
+    .bind(guarded.id)
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        captured,
+        serde_json::to_vec(&expected).unwrap().len() as i64
+    );
+    for id in ["service-on", "service-off", "service-request-only"] {
+        if id != "service-on" {
+            version["settings"]["services"]["orders"] =
+                json!({"request":id=="service-request-only","response":false});
+            version["settings"]["providers"]["litellm"] = json!({"request":false,"response":false});
+            version = client
+                .put(&settings)
+                .bearer_auth(&operator.raw_token)
+                .json(&json!({"revision":version["revision"],"settings":version["settings"]}))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        }
+        let body = json!({"item":"box","email":"qa@example.invalid","password":Uuid::new_v4().to_string()});
+        let response = client
+            .post(&endpoint)
+            .bearer_auth(&service.raw_key)
+            .header("x-request-id", id)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let value = response.json::<Value>().await.unwrap();
+        assert_eq!(value["state"], "received");
+        let row = saved(store, id).await;
+        assert_eq!(row.service.as_deref(), Some("orders"));
+        let (a, request, b, response) = log_parts(store, row.id).await;
+        if id == "service-off" {
+            assert_eq!(a, "disabled");
+            assert!(request.is_none());
+        } else {
+            assert_eq!(a, "redacted");
+            assert_eq!(request.unwrap(), json!({"item":"box","email":"[EMAIL_1]"}));
+        }
+        if id == "service-on" {
+            assert_eq!(b, "redacted");
+            assert_eq!(
+                response.unwrap(),
+                json!({"state":"received","contact":"[EMAIL_1]"})
+            );
+        } else {
+            assert_eq!(b, "disabled");
+            assert!(response.is_none());
+        }
+    }
+    let response = client
+        .post(format!("{proxy}/v1/chat/completions"))
+        .bearer_auth(&llm.raw_key)
+        .header("x-request-id", "llm-off")
+        .json(&json!({"model":"ok","messages":[]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let _ = response.bytes().await.unwrap();
+    let row = saved(store, "llm-off").await;
+    assert_eq!(
+        log_parts(store, row.id).await,
+        ("disabled".into(), None, "disabled".into(), None)
+    );
+    let connection = row.connection_id.expect("actual saved LiteLLM connection");
+    version["settings"]["providers"] = json!({});
+    version["settings"]["connections"][connection.to_string()] = json!({"request":false});
+    client
+        .put(&settings)
+        .bearer_auth(&operator.raw_token)
+        .json(&json!({"revision":version["revision"],"settings":version["settings"]}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let response = client
+        .post(format!("{proxy}/v1/chat/completions"))
+        .bearer_auth(&llm.raw_key)
+        .header("x-request-id", "connection-off")
+        .json(&json!({"model":"ok","messages":[]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let _ = response.bytes().await.unwrap();
+    let row = saved(store, "connection-off").await;
+    assert_eq!(row.connection_id, Some(connection));
+    let (a, request, b, response) = log_parts(store, row.id).await;
+    assert_eq!(a, "disabled");
+    assert!(request.is_none());
+    assert_eq!(b, "redacted");
+    assert!(response.is_some());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM request_log_parts p JOIN request_traffic t ON t.id=p.traffic_id
+       WHERE t.request_id IN ('missing-auth','unknown-route')"
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap(),
+        0
+    );
 }
 
 async fn saved(store: &PostgresStore, id: &str) -> gateway_core::traffic::TrafficRequest {
@@ -146,10 +337,24 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
     })).unwrap(), &key).await.unwrap();
     let upstream_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let upstream_url = format!("http://{}", upstream_listener.local_addr().unwrap());
+    let service_key = register_service(&store, &upstream_url).await;
+    store
+        .create_provider_config(
+            serde_json::from_value(json!({
+                "name":"saved-test-connection","provider":"litellm","base_url":upstream_url,
+                "credential":Uuid::new_v4().to_string()
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
     let upstream_task = tokio::spawn(async move {
         axum::serve(
             upstream_listener,
-            Router::new().route("/v1/chat/completions", post(upstream)),
+            Router::new().route("/v1/chat/completions", post(upstream))
+                .fallback(post(|Json(body):Json<Value>| async move {
+                    Json(json!({"state":"received","contact":body["email"],"authorization":body["password"]}))
+                })),
         )
         .await
         .unwrap();
@@ -272,6 +477,28 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
             let _ = response.bytes().await;
         }
         let row = saved(&store, id).await;
+        if id == "success" || id == "stream-abort" {
+            let (a, request, b, response) = log_parts(&store, row.id).await;
+            assert_eq!(a, "redacted");
+            assert_eq!(request.unwrap()["model"], model);
+            if id == "success" {
+                assert_eq!(b, "redacted");
+                assert_eq!(
+                    response.unwrap()["choices"][0]["message"]["content"],
+                    "[EMAIL_1]"
+                );
+            } else {
+                assert_eq!(b, "partial");
+                assert_eq!(response.unwrap()["text"], "hello");
+            }
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM request_log_originals")
+                    .fetch_one(store.pool())
+                    .await
+                    .unwrap(),
+                0
+            );
+        }
         assert_eq!(row.attempts, 1);
         assert_eq!(row.client_status, Some(expected));
         assert_eq!(row.diagnostics.traffic_id, Some(row.id));
@@ -354,6 +581,16 @@ async fn real_proxy_captures_early_failures_attempts_stream_abort_and_recording_
             assert_eq!(diagnostics.0["outcome"], "stream_interrupted");
         }
     }
+    exercise_log_policy(
+        &store,
+        &client,
+        &proxy,
+        &control,
+        &operator,
+        &service_key,
+        &key,
+    )
+    .await;
     let response = client
         .post(format!("{proxy}/v1/chat/completions"))
         .bearer_auth(&key.raw_key)
