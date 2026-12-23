@@ -384,6 +384,45 @@ fn optional_positive_usize(name: &str, default: usize) -> GatewayResult<usize> {
     }
 }
 
+/// The keyring and the explicit set of human revealers live outside
+/// database-controlled policy. They cannot be granted by a settings edit.
+pub fn request_logs(
+    store: &gateway_store::PostgresStore,
+) -> GatewayResult<(
+    gateway_store::postgres::request_log::RequestLogs,
+    gateway_core::request_log::CaptureSink,
+    tokio::sync::mpsc::Receiver<gateway_core::request_log::CaptureJob>,
+)> {
+    use gateway_store::postgres::request_log::{KeyRing, RequestLogs};
+    use std::{collections::HashSet, io::Read};
+    let keys = env::var_os("GATEWAY_REQUEST_LOG_KEYS_FILE")
+        .map(|file| {
+            let mut bytes = zeroize::Zeroizing::new(Vec::new());
+            std::fs::File::open(file)
+                .and_then(|f| f.take(16385).read_to_end(&mut bytes))
+                .map_err(|_| GatewayError::InvalidConfiguration)?;
+            if bytes.len() > 16384 {
+                return Err(GatewayError::InvalidConfiguration);
+            }
+            KeyRing::parse(&bytes)
+        })
+        .transpose()?;
+    let members = env::var_os("GATEWAY_REQUEST_LOG_REVEAL_MEMBERS")
+        .unwrap_or_default()
+        .into_string()
+        .map_err(|_| GatewayError::InvalidConfiguration)?;
+    let members = members
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| uuid::Uuid::parse_str(s).map_err(|_| GatewayError::InvalidConfiguration))
+        .collect::<GatewayResult<HashSet<_>>>()?;
+    if members.len() > 256 || members.iter().any(uuid::Uuid::is_nil) {
+        return Err(GatewayError::InvalidConfiguration);
+    }
+    Ok(RequestLogs::new(store, keys, members))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

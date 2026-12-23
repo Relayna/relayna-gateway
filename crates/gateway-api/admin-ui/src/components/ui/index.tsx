@@ -200,7 +200,7 @@ export function Dialog({
   onClose: () => void;
   restoreFocus?: HTMLElement | null;
   initialFocus?: React.RefObject<HTMLElement | null>;
-  layout?: "modal" | "drawer";
+  layout?: "modal" | "drawer" | "comparison";
 }) {
   const descriptionId = React.useId();
   return (

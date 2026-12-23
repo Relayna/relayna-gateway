@@ -188,6 +188,10 @@ export function ConsoleShell() {
                 <i className="ti ti-activity" aria-hidden="true"></i>
                 <span>Traffic</span>
               </Button>
+              <Button data-view="request-log" className="nav">
+                <i className="ti ti-list-search" aria-hidden="true"></i>
+                <span>Request log</span>
+              </Button>
               <Button data-view="usage" className="nav">
                 <i className="ti ti-chart-line" aria-hidden="true"></i>
                 <span>Usage &amp; cost</span>

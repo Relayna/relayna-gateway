@@ -66,7 +66,27 @@ fn metrics_contract_records_every_counter_histogram_and_dimension() {
     let request_span = gateway_request_span("request", None, None, None);
     request_span.record("http.status_code", 200);
     let _phase = phase_span("coverage", "request");
+    use gateway_telemetry::{request_log_event, LogEvent};
+    for event in [
+        LogEvent::Stored,
+        LogEvent::Skipped,
+        LogEvent::Unavailable,
+        LogEvent::WriteFailed,
+        LogEvent::CleanupFailed,
+        LogEvent::PolicyFailed,
+        LogEvent::EncryptionFailed,
+    ] {
+        request_log_event(event);
+    }
     let metrics = prometheus();
+    let events = metrics
+        .lines()
+        .filter(|line| line.starts_with("gateway_request_log_events_total{"))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 7);
+    assert!(events
+        .iter()
+        .all(|line| line.ends_with("} 1") && !line.contains(',')));
     for expected in [
         "gateway_requests_total",
         "gateway_errors_total",

@@ -282,6 +282,12 @@ pub struct TrafficRequest {
     pub endpoint: Option<String>,
     pub service: Option<String>,
     pub provider: Option<String>,
+    /// Resolved connection metadata for the inspector. Billing keeps its
+    /// existing provider vocabulary even on service-backed inference routes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_id: Option<Uuid>,
     pub key_id: Option<Uuid>,
     pub project_id: Option<Uuid>,
     pub stage: String,
@@ -315,6 +321,8 @@ impl Default for TrafficRequest {
             endpoint: None,
             service: None,
             provider: None,
+            provider_kind: None,
+            connection_id: None,
             key_id: None,
             project_id: None,
             stage: "received".into(),
@@ -606,6 +614,8 @@ fn active_projection(request: &TrafficRequest) -> TrafficRequest {
         endpoint: optional(&request.endpoint),
         service: optional(&request.service),
         provider: optional(&request.provider),
+        provider_kind: None,
+        connection_id: None,
         key_id: request.key_id,
         project_id: request.project_id,
         stage: bounded(&request.stage),

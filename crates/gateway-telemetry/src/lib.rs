@@ -428,6 +428,31 @@ pub fn record_guardrail_execution(
     );
 }
 
+#[derive(Clone, Copy)]
+pub enum LogEvent {
+    Stored,
+    Skipped,
+    Unavailable,
+    WriteFailed,
+    CleanupFailed,
+    PolicyFailed,
+    EncryptionFailed,
+}
+const LOG_EVENTS: [&str; 7] = [
+    "stored",
+    "skipped",
+    "unavailable",
+    "write_failed",
+    "cleanup_failed",
+    "policy_failed",
+    "encryption_failed",
+];
+static LOG_COUNTS: [AtomicU64; LOG_EVENTS.len()] = [const { AtomicU64::new(0) }; LOG_EVENTS.len()];
+
+pub fn request_log_event(event: LogEvent) {
+    LOG_COUNTS[event as usize].fetch_add(1, Ordering::Relaxed);
+}
+
 pub fn prometheus() -> String {
     let cost = ESTIMATED_COST_MICRO_USD_TOTAL.load(Ordering::Relaxed) as f64 / 1_000_000.0;
     let mut metrics = format!(
@@ -509,6 +534,13 @@ gateway_circuit_transitions_total {}
         BODY_WORKING_BYTES.load(Ordering::Relaxed)
     ));
     runtime::render_prometheus(&mut metrics);
+    metrics.push_str("# TYPE gateway_request_log_events_total counter\n");
+    for (event, count) in LOG_EVENTS.iter().zip(&LOG_COUNTS) {
+        metrics.push_str(&format!(
+            "gateway_request_log_events_total{{event=\"{event}\"}} {}\n",
+            count.load(Ordering::Relaxed)
+        ));
+    }
     metrics.push_str("# TYPE gateway_guardrail_executions_total counter\n");
     metrics.push_str("# TYPE gateway_guardrail_failures_total counter\n");
     metrics.push_str("# TYPE gateway_guardrail_latency_ms_total counter\n");

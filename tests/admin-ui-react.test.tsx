@@ -528,7 +528,8 @@ describe("shared console and accessibility", () => {
   });
   it("renders all Admin and Owner destinations, login and fixed asset links", () => {
     const { container } = render(<ConsoleShell />);
-    expect(container.querySelectorAll("[data-view]")).toHaveLength(18);
+    expect(container.querySelectorAll("[data-view]")).toHaveLength(19);
+    expect(container.querySelector('[data-view="request-log"]')?.textContent).toBe("Request log");
     expect(screen.getByLabelText("Operator token")).toBeTruthy();
     expect(screen.getAllByText("Route intelligence. Keep control.")).toHaveLength(2);
     expect(screen.getByText("Connected work. Clear direction.")).toBeTruthy();

@@ -2,6 +2,9 @@
 
 Monitor → Traffic shows live request timelines, failure reasons and saved history. See [Traffic Monitor](operations/traffic-monitor.md) for operation and retention details.
 
+Use [Request log](operations/request-log.md) for redacted request and response
+previews. Review the default-on capture policy before routing production traffic.
+
 ## Configuration
 
 Required environment variables:
@@ -25,6 +28,8 @@ Optional variables:
 | `RELAYNA_WORKER_TOKEN` | Optional shared token for Relayna worker integration. |
 | `RELAYNA_STUDIO_BASE_URL` | Optional Relayna Studio backend base URL for Admin portal service import. |
 | `RELAYNA_STUDIO_TOKEN` | Optional bearer token used when Gateway fetches the Studio service catalog. |
+| `GATEWAY_REQUEST_LOG_KEYS_FILE` | Optional read-only path to the [request log keyring](operations/request-log.md#enable-encrypted-originals). Leave unset for previews only. |
+| `GATEWAY_REQUEST_LOG_REVEAL_MEMBERS` | Comma-separated portal member UUIDs eligible to reveal encrypted content. Empty by default. Members must also be active administrators. |
 | `GATEWAY_TOKEN_METERED_SERVICES` | Comma-separated registered service names subject to [token limits](#budgets-and-rate-limits). Defaults to none. Use `*` for all services. |
 | `GATEWAY_MAX_BUFFERED_REQUESTS` | Maximum concurrent managed requests or post-call responses that may retain complete bodies in memory. Defaults to `8`. |
 | `GATEWAY_MAX_BODY_WAITERS` | Maximum additional upload requests waiting for a slot per process. Defaults to `0` (immediate admission or rejection). |

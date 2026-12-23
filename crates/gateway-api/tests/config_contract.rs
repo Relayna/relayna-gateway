@@ -67,6 +67,8 @@ const VARIABLES: &[&str] = &[
     "GATEWAY_BODY_WORKSPACE_MULTIPLIER",
     "GATEWAY_BODY_UPLOAD_TIMEOUT_MS",
     "GATEWAY_MAX_UPSTREAM_REQUESTS",
+    "GATEWAY_REQUEST_LOG_KEYS_FILE",
+    "GATEWAY_REQUEST_LOG_REVEAL_MEMBERS",
     "LOG_LEVEL",
 ];
 
@@ -523,4 +525,65 @@ fn native_providers_and_task_only_gateway_start_without_litellm_configuration() 
     std::env::set_var("GATEWAY_PREFER_DIRECT_OPENAI", "true");
     assert!(Config::from_env().unwrap().prefer_direct_openai);
     clear_environment();
+}
+
+#[test]
+fn request_log_privileges_require_valid_external_keys_and_an_exact_member_id() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use gateway_api::config::request_logs;
+    use std::io::Write;
+    use uuid::Uuid;
+
+    let _guard = ENV_LOCK.lock().unwrap();
+    clear_environment();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _enter = runtime.enter();
+    let pool = sqlx::PgPool::connect_lazy("postgres://localhost/gateway").unwrap();
+    let store = gateway_store::PostgresStore::new(pool);
+    let (logs, _, _) = request_logs(&store).unwrap();
+    assert!(!logs.encryption_ready() && !logs.reveal_ready());
+    let key_file = "GATEWAY_REQUEST_LOG_KEYS_FILE";
+    let members = "GATEWAY_REQUEST_LOG_REVEAL_MEMBERS";
+    let id = Uuid::new_v4();
+    for ids in [
+        "*".to_owned(),
+        Uuid::nil().to_string(),
+        (0..257)
+            .map(|_| Uuid::new_v4().to_string())
+            .collect::<Vec<_>>()
+            .join(","),
+    ] {
+        std::env::set_var(members, ids);
+        assert!(request_logs(&store).is_err());
+    }
+    std::env::set_var(members, format!(" {id}, {id} "));
+    assert!(!request_logs(&store).unwrap().0.can_reveal(Some(id)));
+    let path = std::env::temp_dir().join(format!("gateway-test-{}", Uuid::new_v4()));
+    std::env::set_var(key_file, &path);
+    assert!(request_logs(&store).is_err());
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path).unwrap();
+    file.write_all(&vec![0u8; 16_385]).unwrap();
+    drop(file);
+    assert!(request_logs(&store).is_err());
+    let mut bytes = zeroize::Zeroizing::new([0; 32]);
+    openssl::rand::rand_bytes(bytes.as_mut_slice()).unwrap();
+    let json =
+        serde_json::json!({"active":"first","keys":{"first":STANDARD.encode(bytes.as_slice())}});
+    std::fs::write(&path, json.to_string()).unwrap();
+    let result = request_logs(&store);
+    std::fs::remove_file(&path).unwrap();
+    clear_environment();
+    let (logs, _, _) = result.unwrap();
+    assert!(logs.reveal_ready() && logs.can_reveal(Some(id)));
+    assert!(!logs.can_reveal(Some(Uuid::new_v4())) && !logs.can_reveal(None));
 }

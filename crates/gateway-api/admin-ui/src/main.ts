@@ -15,6 +15,7 @@ import { mountUserTokenForwarding } from "./react/user-token-forwarding";
 import { mountCustomerUsage } from "./react/customer-usage";
 import { profileFields, profilesFromForm, showProfileError, profileKeyOptions } from "./auth-profiles";
 import { keyLifecycle, reliability, fetchComplete } from "./monitoring";
+import { mountRequestLog, mountLogSettings } from "./react/request-log";
 import { mountTraffic, trafficDuration } from "./traffic";
 import { mountHealthGatewayStatus, mountTrafficGatewayStatus } from "./gateway-status";
 import { chartColor, installChartTheme, mountMonitorChart, usageChartsShell, usageRanking, usageSummaryView, usageTrendConfigs } from "./monitoring-visuals";
@@ -120,6 +121,7 @@ let overviewChart: Chart | null = null;
 let ownerDashboardChart: Chart | null = null;
 let ownerDashboardGeneration = 0;
 let stopTraffic = null;
+let stopLog = null;
 let stopGatewayStatus = null;
 let viewGeneration = 0;
 let viewController = new AbortController();
@@ -220,7 +222,9 @@ async function api(path, options = {}, preserveDraft = false) {
     ...(!token() && state.session?.csrf_token ? { "x-csrf-token": state.session.csrf_token } : {}),
     ...(options.headers || {}),
   };
-  const writing = options.method && options.method !== "GET";
+  // Log lookups use POST so sensitive search terms stay out of access logs.
+  const logRead = options.method === "POST" && path.startsWith("/admin-ui/admin/request-logs/");
+  const writing = options.method && options.method !== "GET" && !logRead;
   if (writing) pendingWrites += 1;
   let response;
   try { response = await fetchWithTimeout(path, { ...options, headers }); }
@@ -249,7 +253,7 @@ async function json(path, options = {}) {
 async function fetchWithTimeout(path, options = {}) {
   const generation = viewGeneration;
   const response = await fetchComplete(path, options, {
-    timeoutMs: /\/admin-ui\/admin\/(usage\/|provider-health(?:\?|$))/.test(path) ? 30000 : requestTimeoutMs,
+    timeoutMs: /\/admin-ui\/admin\/(usage\/|request-logs\/search|provider-health(?:\?|$))/.test(path) ? 30000 : requestTimeoutMs,
     signal: !options.method || options.method === "GET" ? viewController.signal : undefined,
   });
   if (generation !== viewGeneration) throw new DOMException("Request superseded", "AbortError");
@@ -515,7 +519,7 @@ async function navigateToView(view, { replace = false, focus = true, workspace =
 
 function syncNavigation() {
   document.querySelectorAll(".nav").forEach((item) => {
-    const active = item.dataset.view === state.view || (item.dataset.view === "members" && ["managed-identities", "management-grants"].includes(state.view));
+    const active = item.dataset.view === state.view || (item.dataset.view === "settings" && state.view === "request-log-settings") || (item.dataset.view === "members" && ["managed-identities", "management-grants"].includes(state.view));
     item.classList.toggle("active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -616,6 +620,8 @@ document.querySelector("#login-form").addEventListener("submit", async (event) =
 async function signOut() {
   stopGatewayStatus?.();
   stopGatewayStatus = null;
+  stopLog?.();
+  stopLog = null;
   stopTraffic?.();
   stopTraffic = null;
   let logoutUrl = null;
@@ -705,6 +711,8 @@ async function refresh({ focus = false } = {}) {
   closeContentDrawer?.();
   viewController.abort();
   viewController = new AbortController();
+  stopLog?.();
+  stopLog = null;
   stopTraffic?.();
   stopTraffic = null;
   document.querySelector("#last-refreshed").textContent = "Loading current view…";
@@ -731,6 +739,28 @@ async function refresh({ focus = false } = {}) {
     if (view === "providers") await providers();
     if (view === "routes") await routes();
     if (view === "services") await services();
+    if (view === "request-log") {
+      // A metadata-only operator may not be able to enumerate projects.
+      const projects = await api("/admin-ui/admin/projects").catch(() => []);
+      if (generation !== viewGeneration) return;
+      state.projects = projects;
+      syncProjectScope();
+      content.replaceChildren();
+      stopLog = mountRequestLog(content, {
+        api, project: state.projectScope, settings: () => navigateToView("request-log-settings"),
+        actions: {
+          investigate: (row, trigger) => openDebugRequest({ currentTarget: trigger }, row),
+          usage: row => navigateToView("usage", { monitoring: {
+            projectScope: row.project, usageFilters: { key_id: row.key, time_preset: "all_time" },
+          } }),
+        },
+      });
+    }
+    if (view === "request-log-settings") {
+      content.innerHTML = '<div id="log-settings"></div>';
+      settingsTabs();
+      stopLog = mountLogSettings(document.querySelector("#log-settings"), api);
+    }
     if (view === "traffic") {
       const projects = await api("/admin-ui/admin/projects");
       if (generation !== viewGeneration) return;
@@ -1855,7 +1885,8 @@ function auditEventTable(rows) {
     rows.map((row) => [
       time(row.created_at),
       `<code>${esc(auditActor(row))}</code>`,
-      `<span class="audit-action"><i class="ti ti-list-details" aria-hidden="true"></i>${badge(row.action)}</span>`,
+      `<span class="audit-action"><i class="ti ti-list-details" aria-hidden="true"></i>${badge(row.action)}</span>${row.action?.startsWith("request_logs:") && row.after?.result
+        ? `<div class="subtle">${esc([row.after.side, row.after.reason, row.after.result].filter(Boolean).join(" · "))}</div>` : ""}`,
       `<strong>${esc(row.target_type)}</strong><div class="subtle"><code>${esc(row.target_id || "")}</code></div>`,
       `<code>${esc(row.request_id || "")}</code>`,
       esc(row.ip || ""),
@@ -3131,6 +3162,21 @@ async function openStudioImportPicker() {
   }
 }
 
+function settingsTabs() {
+  const tabs = document.createElement("nav");
+  tabs.className = "result-tabs";
+  tabs.setAttribute("aria-label", "Settings sections");
+  for (const [view, title] of [["settings", "Connections & identity"], ["request-log-settings", "Request logging"]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-current", state.view === view ? "page" : "false");
+    button.textContent = title;
+    button.addEventListener("click", () => navigateToView(view));
+    tabs.append(button);
+  }
+  content.prepend(tabs);
+}
+
 async function settings() {
   const renderId = ++renderGeneration;
   const loaded = await Promise.all([
@@ -3214,6 +3260,7 @@ async function settings() {
     button.addEventListener("click", handleAsync(authSettingsAction));
   });
   organizeView("settings");
+  settingsTabs();
 }
 
 async function saveStudioConnection(event) {
@@ -4523,10 +4570,13 @@ function investigationView(data) {
   return requestInvestigationView(data, { esc, table, time, projects: state.projects });
 }
 
-async function openDebugRequest(event) {
+async function openDebugRequest(event, logRow = null) {
   const trigger = event.currentTarget;
-  const requestId = trigger.dataset.debugRequest;
-  const usage = trigger.dataset.debugUsage ? JSON.parse(trigger.dataset.debugUsage) : null;
+  const requestId = logRow?.request_id || trigger.dataset.debugRequest;
+  const usage = logRow ? {
+    ...logRow.usage, request_id: requestId, key_id: logRow.key || null, project_id: logRow.project || null,
+    diagnostics: { traffic_id: logRow.id },
+  } : trigger.dataset.debugUsage ? JSON.parse(trigger.dataset.debugUsage) : null;
   const body = document.createElement("div");
   let open = true;
   const render = (traffic, notice = "") => {
@@ -6592,7 +6642,7 @@ function clearDirtyForms({ keepProviderDraft = false } = {}) {
 }
 document.addEventListener("input", (event) => {
   const form = event.target.closest?.("form");
-  if (!form || ["login-form", "usage-form", "usage-export-form", "litellm-customer-spend-form", "gateway-customer-usage-form", "traffic-filters", "task-usage-form", "debug-bundle-form", "audit-form", "policy-sim-form"].includes(form.id)) return;
+  if (!form || ["login-form", "log-policy", "usage-form", "usage-export-form", "litellm-customer-spend-form", "gateway-customer-usage-form", "traffic-filters", "task-usage-form", "debug-bundle-form", "audit-form", "policy-sim-form"].includes(form.id)) return;
   form.dataset.dirty = "true";
 });
 window.addEventListener("beforeunload", (event) => {
@@ -6600,7 +6650,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 let closeContentDrawer = null;
-const scopedViews = new Set(["overview", "usage", "traffic", "keys", "projects"]);
+const scopedViews = new Set(["overview", "usage", "traffic", "request-log", "keys", "projects"]);
 
 function scopeLabel() {
   if (!state.projectScope) return "All projects";

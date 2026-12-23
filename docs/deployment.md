@@ -10,6 +10,21 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
+## Request log rollout
+
+Upgrading to a build with [Request log](operations/request-log.md) turns on
+redacted request and response previews for eligible traffic. Keep the proxy
+out of service until an administrator reviews **Settings → Request logging**.
+Budget up to four additional PostgreSQL connections per replica and provision
+retention and backup capacity. Follow the
+[rollout checklist](operations/request-log.md#rollout-and-operations).
+
+No extra environment variables are needed for previews. For optional encrypted
+originals, mount the read-only keyring at `GATEWAY_REQUEST_LOG_KEYS_FILE` and
+set `GATEWAY_REQUEST_LOG_REVEAL_MEMBERS` to approved portal administrator UUIDs.
+Read the [key setup and rotation procedure](operations/request-log.md#enable-encrypted-originals)
+before enabling retention or reveal. Keep all replicas consistent.
+
 ## Upgrade to 1.12.1
 
 Before rolling out, identify any ordinary HTTP services that rely on the
@@ -715,7 +730,10 @@ The body-admission defaults reserve no memory at startup. They cap concurrent
 managed body buffering at eight requests and 512 MiB of aggregate serialized
 body data. Keep this byte budget below the container memory limit to leave
 headroom for JSON parsing, guardrails, connection pools, and normal runtime
-state. To let a pod absorb short upload bursts, set
+state. [Request log](operations/request-log.md) has a separate capture budget.
+At the default limit, 64 pairs of 64 KiB buffers can hold up to 8 MiB of raw
+input across active and queued captures. Allow additional space for processing,
+encryption and query results. To let a pod absorb short upload bursts, set
 `GATEWAY_MAX_BODY_WAITERS` to the number of extra requests it can hold and
 `GATEWAY_BODY_WAIT_TIMEOUT_MS` to their maximum wait. See
 [waiting for upload capacity](operations.md#waiting-for-upload-capacity).

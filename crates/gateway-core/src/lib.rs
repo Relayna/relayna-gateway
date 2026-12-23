@@ -21,6 +21,7 @@ pub mod projects;
 pub mod provider_configs;
 pub mod provider_intelligence;
 pub mod rate_limits;
+pub mod request_log;
 pub mod route_settings;
 pub mod route_takeover;
 pub mod routing;

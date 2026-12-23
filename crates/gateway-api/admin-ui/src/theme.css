@@ -1,6 +1,7 @@
 @layer theme, base, legacy, components, utilities;
 @import "tailwindcss";
 @import "./app.css" layer(legacy);
+@import "./react/request-log/request-log.css";
 
 @font-face {
   font-family: "Manrope";

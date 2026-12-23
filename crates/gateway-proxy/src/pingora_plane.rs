@@ -24,6 +24,7 @@ use bytes::Bytes;
 use gateway_core::accessa::{
     session_store_key, AccessaSession, AccessaStore, ADMISSION_CONTEXT_HEADER, ADMISSION_PREFIX,
 };
+use gateway_core::request_log::{Capture, CaptureSink, Format};
 use gateway_core::task_outputs::{valid_artifact_name, valid_task_id, MAX_STATUS_BYTES};
 use gateway_core::traffic::{self, TrafficRequest, TrafficStore, TrafficUsage, UpstreamTiming};
 use gateway_core::{
@@ -390,6 +391,7 @@ impl PingoraUpstreamConfig {
 }
 
 pub struct RelaynaPingoraProxy<S, R> {
+    request_log: Option<CaptureSink>,
     store: Arc<S>,
     control_state: Arc<R>,
     config: PingoraLiteLlmConfig,
@@ -431,11 +433,70 @@ where
             auth_runtime,
             connection_limits: Arc::new(ConnectionLimits::default()),
             foundry_tokens: Default::default(),
+            request_log: None,
         }
     }
 }
 
 impl<S, R> RelaynaPingoraProxy<S, R> {
+    pub fn with_request_log(mut self, sink: CaptureSink) -> Self {
+        self.request_log = Some(sink);
+        self
+    }
+
+    fn start_capture(&self, ctx: &mut PingoraContext, session: &Session) {
+        let (Some(sink), Some(route)) = (&self.request_log, &ctx.route_match) else {
+            return;
+        };
+        if ctx.capture_started
+            || ctx.key.is_none()
+            || ctx.socket
+            || ctx.socket_requested
+            || ctx.trusted_ingress_passthrough
+            || ctx.service_litellm_exposure.is_some()
+            || matches!(
+                route.route,
+                Route::LiteLlmPassthrough
+                    | Route::AnthropicModels
+                    | Route::LiteLlmEmbeddings
+                    | Route::Embeddings
+            )
+        {
+            return;
+        }
+        ctx.capture_started = true;
+        let provider = ctx
+            .traffic
+            .provider_kind
+            .as_deref()
+            .unwrap_or(route.provider.as_str());
+        let llm = matches!(
+            route.route,
+            Route::ChatCompletions
+                | Route::Responses
+                | Route::DirectOpenAi
+                | Route::LiteLlmRerank
+                | Route::LiteLlmAudioTranscriptions
+                | Route::AnthropicMessages
+                | Route::AnthropicMessagesCountTokens
+                | Route::AnthropicMessageBatches
+                | Route::AnthropicMessageBatch
+                | Route::AnthropicMessageBatchResults
+                | Route::AnthropicMessageBatchCancel
+        );
+        let format = log_format(&session.req_header().headers);
+        ctx.capture = sink.start(
+            provider,
+            ctx.traffic.connection_id,
+            route.service_name.as_deref(),
+            llm,
+            format,
+        );
+        if ctx.capture.is_none() {
+            gateway_telemetry::request_log_event(gateway_telemetry::LogEvent::Skipped);
+        }
+    }
+
     /// Returns true if the request ended at admission. Queued uploads hold no
     /// authentication permit, upstream connection or application body buffer.
     async fn reserve_upload_slot(
@@ -593,6 +654,8 @@ impl<S, R> RelaynaPingoraProxy<S, R> {
 
 #[derive(Debug)]
 pub struct PingoraContext {
+    capture: Option<Capture>,
+    capture_started: bool,
     runtime_request: Option<gateway_telemetry::RuntimeRequest>,
     traffic_lease: Option<traffic::TrafficActiveLease>,
     access: gateway_core::EndpointAccess,
@@ -706,6 +769,8 @@ where
 
     fn new_ctx(&self) -> Self::CTX {
         Self::CTX {
+            capture: None,
+            capture_started: false,
             runtime_request: None,
             traffic_lease: None,
             access: Default::default(),
@@ -1780,6 +1845,7 @@ where
             *body = Some(Bytes::new());
             return Err(PingoraError::new(ErrorType::InternalError));
         }
+        self.start_capture(ctx, session);
         ctx.body_prefix
             .observe(body.as_deref().unwrap_or_default(), end_of_stream);
         if let Some(chunk) = body.as_ref() {
@@ -1813,12 +1879,14 @@ where
         if (ctx.litellm_passthrough && ctx.direct_litellm_passthrough)
             || managed_service_request_can_stream(ctx)
             || (ctx.budget_reserved && ctx.body_bytes_seen == 0 && end_of_stream)
+            || ctx.request_rewriter.is_none()
         {
+            if let Some(capture) = &mut ctx.capture {
+                capture.request(body.as_deref().unwrap_or_default(), end_of_stream);
+            }
             return Ok(());
         }
-        let Some(rewriter) = ctx.request_rewriter.as_mut() else {
-            return Ok(());
-        };
+        let rewriter = ctx.request_rewriter.as_mut().expect("checked above");
 
         let chunk_len = body.as_ref().map_or(0, Bytes::len);
         if chunk_len > 0 {
@@ -2665,7 +2733,7 @@ where
 
     async fn upstream_peer(
         &self,
-        _session: &mut Session,
+        session: &mut Session,
         ctx: &mut Self::CTX,
     ) -> PingoraResult<Box<HttpPeer>> {
         if ctx.upload_slot.is_some()
@@ -2679,6 +2747,7 @@ where
             ctx.guardrail_error = Some(error);
             return Err(PingoraError::new(ErrorType::InternalError));
         }
+        self.start_capture(ctx, session);
         finish_attempt_timing(ctx);
         ctx.traffic.attempts += 1;
         ctx.traffic.diagnostics.upstream_status = None;
@@ -3116,6 +3185,9 @@ where
                 step.code = Some("upstream_http_error".into());
             }
         }
+        if let Some(capture) = &mut ctx.capture {
+            capture.response_headers(log_format(&upstream_response.headers));
+        }
         capture_service_version(upstream_response, ctx);
         Ok(())
     }
@@ -3385,6 +3457,11 @@ where
                 }
             }
         }
+        // Copy only the final, policy-checked client-visible output. Upstream
+        // retries, held guardrail fragments and socket frames do not enter it.
+        if let Some(capture) = &mut ctx.capture {
+            capture.response(body.as_deref().unwrap_or_default(), end_of_stream);
+        }
         Ok(None)
     }
 
@@ -3595,6 +3672,26 @@ where
             ));
         }
         self.persist_traffic(ctx).await;
+        if let (Some(sink), Some(capture), Some(end)) = (
+            &self.request_log,
+            ctx.capture.take(),
+            ctx.traffic.completed_at,
+        ) {
+            // Local rejections have no approved exchange. Keep their failure
+            // evidence in Traffic without disclosing the rejected input.
+            if ctx.guardrail_error.is_none()
+                && ctx.traffic.diagnostics.upstream_status.is_some()
+                && ctx.traffic.diagnostics.failure_source.as_deref() != Some("gateway")
+                && !sink.submit(
+                    ctx.traffic.id,
+                    end,
+                    ctx.traffic.diagnostics.outcome.as_deref() == Some("stream_interrupted"),
+                    capture,
+                )
+            {
+                gateway_telemetry::request_log_event(gateway_telemetry::LogEvent::Skipped);
+            }
+        }
         traffic::monitor().publish(ctx.traffic.clone());
     }
 
@@ -3757,6 +3854,11 @@ where
             return false;
         }
         ctx.fallback_count = 1;
+        if let Some(capture) = &mut ctx.capture {
+            capture.fallback(Provider::LiteLlm.as_str());
+        }
+        ctx.traffic.provider_kind = None;
+        ctx.traffic.connection_id = None;
         gateway_telemetry::record_provider_fallback_with_dimensions(
             matched.provider.as_str(),
             Provider::LiteLlm.as_str(),
@@ -3827,11 +3929,18 @@ where
                 .identity
                 .validate(&config.base_url, config.secret.is_some())?;
             let upstream = PingoraUpstreamConfig::from_base_url(&config.base_url, String::new())?;
+            ctx.traffic.provider_kind = Some("azure-foundry".into());
+            ctx.traffic.connection_id = Some(config.id);
             ctx.foundry = Some((binding.clone(), config));
             Ok(upstream)
         } else {
             let upstream = service_upstream_from_registration(registration)?;
             ctx.provider_managed_service = registration.provider_binding.is_some();
+            if let Some(binding) = &registration.provider_binding {
+                ctx.traffic.provider_kind =
+                    Some(gateway_core::provider_config_kind_str(binding.kind).into());
+                ctx.traffic.connection_id = Some(binding.id);
+            }
             if registration
                 .provider_binding
                 .as_ref()
@@ -3922,6 +4031,9 @@ where
                     }
                     ctx.managed = Some(Default::default());
                 }
+                ctx.traffic.provider_kind =
+                    Some(gateway_core::provider_config_kind_str(owner.kind).into());
+                ctx.traffic.connection_id = Some(owner.config.id);
                 if owner.kind == gateway_core::ProviderConfigKind::LiteLlm {
                     self.check_litellm_service_path(ctx, route.as_str()).await?;
                 }
@@ -3990,6 +4102,7 @@ where
                 Provider::Anthropic => PingoraUpstreamConfig::for_anthropic(&saved.base_url, key)?,
                 _ => PingoraUpstreamConfig::from_base_url(&saved.base_url, key)?,
             };
+            ctx.traffic.connection_id = Some(saved.id);
             ctx.native_upstream = Some(upstream);
             return Ok(Some(provider));
         }
@@ -4055,6 +4168,7 @@ where
             .filter(|value| !value.trim().is_empty())
             .ok_or(GatewayError::InvalidConfiguration)?;
         if let Some(config) = litellm_config {
+            ctx.traffic.connection_id = Some(config.id);
             let upstream =
                 PingoraUpstreamConfig::from_base_url(&config.base_url, selected_credential)?
                     .with_credential_header(
@@ -5194,6 +5308,15 @@ fn applied_guardrails_header(ctx: &PingoraContext) -> String {
         .join(",")
 }
 
+fn log_format(headers: &http::HeaderMap) -> Format {
+    let mut mime = headers.get_all(header::CONTENT_TYPE).iter();
+    let first = mime.next().and_then(|v| v.to_str().ok());
+    Format::classify(
+        first,
+        mime.next().is_some() || headers.contains_key(header::CONTENT_ENCODING),
+    )
+}
+
 fn provider_for_usage(ctx: &PingoraContext) -> Provider {
     if ctx.fallback_count > 0 {
         return Provider::LiteLlm;
@@ -5369,6 +5492,11 @@ fn bind_request_body_admission(
     body: &mut Option<Bytes>,
     ctx: &mut PingoraContext,
 ) -> PingoraResult<()> {
+    // Buffered requests must be copied only after guardrails and final body
+    // admission. Even an authorized reveal cannot undo a guardrail rewrite.
+    if let Some(capture) = &mut ctx.capture {
+        capture.request(body.as_deref().unwrap_or_default(), true);
+    }
     let Some(lease) = ctx.request_body_lease.take() else {
         return Ok(());
     };
@@ -6046,6 +6174,8 @@ fn default_proxy_failure_status(error: &PingoraError) -> u16 {
 #[cfg(test)]
 fn new_pingora_context_for_tests() -> PingoraContext {
     PingoraContext {
+        capture: None,
+        capture_started: false,
         runtime_request: None,
         traffic_lease: None,
         foundry: None,
@@ -7964,6 +8094,7 @@ mod tests {
         let store = Arc::new(MemoryUsageStore::default());
         let control_state = Arc::new(MemoryControlState::default());
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store,
@@ -8054,6 +8185,7 @@ mod tests {
         *control_state.delete_barrier.lock().unwrap() = Some(barrier.clone());
         let limits = Arc::new(ConnectionLimits::default());
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: limits.clone(),
             store: Arc::new(MemoryUsageStore::default()),
@@ -8113,6 +8245,7 @@ mod tests {
     #[tokio::test]
     async fn response_detected_event_stream_is_accounted_as_sse() {
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store: Arc::new(MemoryUsageStore::default()),
@@ -8157,6 +8290,7 @@ mod tests {
     #[tokio::test]
     async fn accessa_socket_hooks_reject_expiry_and_bad_frames_without_buffering_or_retry() {
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store: Arc::new(MemoryUsageStore::default()),
@@ -8238,6 +8372,7 @@ mod tests {
     #[tokio::test]
     async fn connection_errors_resolve_conditional_retry_and_keep_attempt_evidence() {
         let mut proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store: Arc::new(MemoryUsageStore::default()),
@@ -8300,6 +8435,7 @@ mod tests {
         let store = Arc::new(MemoryUsageStore::default());
         *store.openai_routes_enabled.lock().expect("routes lock") = false;
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store,
@@ -8495,6 +8631,7 @@ mod tests {
             .active_litellm_config
             .lock()
             .expect("active config lock") = Some(gateway_core::ProviderRuntimeConfig {
+            id: uuid::Uuid::new_v4(),
             provider: Provider::LiteLlm,
             base_url: "http://litellm-config.internal:4010".to_owned(),
             credential: Some("provider-litellm-key".to_owned()),
@@ -8503,6 +8640,7 @@ mod tests {
             credential_header_value_format: CredentialHeaderValueFormat::Raw,
         });
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store,
@@ -8539,6 +8677,7 @@ mod tests {
             .active_litellm_config
             .lock()
             .expect("active config lock") = Some(gateway_core::ProviderRuntimeConfig {
+            id: uuid::Uuid::new_v4(),
             provider: Provider::LiteLlm,
             base_url: "http://litellm-config.internal:4010".to_owned(),
             credential: Some("provider-litellm-key".to_owned()),
@@ -8554,6 +8693,7 @@ mod tests {
             credential: "mapped-litellm-key".to_owned(),
         });
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store,
@@ -8589,6 +8729,7 @@ mod tests {
             .active_litellm_config
             .lock()
             .expect("active config lock") = Some(gateway_core::ProviderRuntimeConfig {
+            id: uuid::Uuid::new_v4(),
             provider: Provider::LiteLlm,
             base_url: "http://litellm-config.internal:4010".to_owned(),
             credential: Some("provider-litellm-key".to_owned()),
@@ -8597,6 +8738,7 @@ mod tests {
             credential_header_value_format: CredentialHeaderValueFormat::Bearer,
         });
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store,
@@ -8684,6 +8826,7 @@ mod tests {
         let store = Arc::new(MemoryUsageStore::default());
         let control_state = Arc::new(MemoryControlState::default());
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store: store.clone(),
@@ -8958,6 +9101,7 @@ mod tests {
         *store.openai_route_mode.lock().expect("route mode lock") =
             OpenAiRouteMode::DirectLiteLlmPassthrough;
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store,
@@ -9423,6 +9567,7 @@ mod tests {
         let store = Arc::new(MemoryUsageStore::default());
         let control_state = Arc::new(MemoryControlState::default());
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store: store.clone(),
@@ -9476,6 +9621,7 @@ mod tests {
         let store = Arc::new(MemoryUsageStore::default());
         let control_state = Arc::new(MemoryControlState::default());
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             connection_limits: Arc::new(ConnectionLimits::default()),
             store: store.clone(),
