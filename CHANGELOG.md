@@ -2,7 +2,9 @@
 
 All notable changes to Relayna Gateway are documented in this file.
 
-## Unreleased
+## 1.13.0 - 2026-12-24
+
+### Managed identity provisioning and Request log
 
 - Added [Request log](https://relayna.github.io/relayna-gateway/operations/request-log/)
   for completed LLM and service calls. Redacted previews are **on by default**
@@ -11,19 +13,28 @@ All notable changes to Relayna Gateway are documented in this file.
   connection or service. Encrypted originals and audited reveal are opt-in.
 
 - Added a [service management API](https://relayna.github.io/relayna-gateway/operations/service-management/)
-  for Entra workloads to create projects, assign approved services to projects
-  or virtual keys, and manage keys within delegated projects. Administrators
-  can inspect each grant's created projects and issued keys under **People & identities**
+  at `/management/v1` on the private control listener. A managed identity
+  needs a Gateway management grant and the Entra application roles for its
+  operations. Use `gateway.services.read` for discovery, `gateway.projects.manage`
+  for projects and their service links, and `gateway.keys.manage` for issuing
+  virtual keys and managing their service assignments. Monitoring access alone
+  grants no provisioning rights.
+- Administrators can inspect each grant's projects and keys under **People & identities**
   and open the original grant from **Projects** or **Virtual keys**.
   **Projects** also shows the grant currently managing each project.
   They can edit grants without revoking keys. Scope changes apply to existing
   keys immediately. Upgrade every instance before creating grants. Remove
   grants to revoke their keys before rolling back.
 
+### Runtime and dependency updates
+
 - Excluded the CP1255 and CP1258 converters from the Debian runtime for
   [CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838).
   The image check verifies the excluded files and locale data before applying
   a [temporary scanner assessment](https://relayna.github.io/relayna-gateway/runtime-image-security/#cp1255-and-cp1258).
+  The assessment expires January 23, 2027 UTC. Rebuild and redeploy to
+  remove the converters from running instances.
+- Updated the Admin UI test dependency `parse5` to 8.1.1.
 
 ## 1.12.1 - 2026-12-21
 
