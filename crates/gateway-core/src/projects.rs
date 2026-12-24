@@ -24,10 +24,36 @@ pub struct ProjectResponse {
     pub updated_at: Timestamp,
 }
 
+/// Grant identities are restricted to the admin inventory.
+#[derive(Debug, Serialize)]
+pub struct AdminProjectResponse {
+    #[serde(flatten)]
+    pub project: ProjectResponse,
+    pub created_by_grant: Option<ProjectCreator>,
+    pub managed_by_grant: Option<ProjectManager>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProjectManager {
+    pub id: Uuid,
+    pub client_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProjectCreator {
+    pub id: Uuid,
+    pub client_id: Option<Uuid>,
+    pub deleted: bool,
+}
+
 #[async_trait]
 pub trait AdminProjectStore: Send + Sync {
     async fn create_project(&self, request: ProjectCreateRequest)
         -> GatewayResult<ProjectResponse>;
+    async fn admin_projects(
+        &self,
+        project_id: Option<Uuid>,
+    ) -> GatewayResult<Vec<AdminProjectResponse>>;
     async fn list_projects(&self) -> GatewayResult<Vec<ProjectResponse>>;
     async fn get_project(&self, project_id: Uuid) -> GatewayResult<Option<ProjectResponse>>;
     async fn patch_project(
@@ -48,6 +74,13 @@ where
         request: ProjectCreateRequest,
     ) -> GatewayResult<ProjectResponse> {
         (**self).create_project(request).await
+    }
+
+    async fn admin_projects(
+        &self,
+        project_id: Option<Uuid>,
+    ) -> GatewayResult<Vec<AdminProjectResponse>> {
+        (**self).admin_projects(project_id).await
     }
 
     async fn list_projects(&self) -> GatewayResult<Vec<ProjectResponse>> {

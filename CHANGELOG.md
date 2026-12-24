@@ -4,6 +4,21 @@ All notable changes to Relayna Gateway are documented in this file.
 
 ## Unreleased
 
+- Added a [service management API](https://relayna.github.io/relayna-gateway/operations/service-management/)
+  for Entra workloads to create projects, assign approved services to projects
+  or virtual keys, and manage keys within delegated projects. Administrators
+  can inspect each grant's created projects and issued keys under **People & identities**
+  and open the original grant from **Projects** or **Virtual keys**.
+  **Projects** also shows the grant currently managing each project.
+  They can edit grants without revoking keys. Scope changes apply to existing
+  keys immediately. Upgrade every instance before creating grants. Remove
+  grants to revoke their keys before rolling back.
+
+- Excluded the CP1255 and CP1258 converters from the Debian runtime for
+  [CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838).
+  The image check verifies the excluded files and locale data before applying
+  a [temporary scanner assessment](https://relayna.github.io/relayna-gateway/runtime-image-security/#cp1255-and-cp1258).
+
 ## 1.12.1 - 2026-12-21
 
 ### Service token limits and 429 diagnostics

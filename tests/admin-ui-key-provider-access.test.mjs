@@ -12,7 +12,11 @@ const access = await import(`data:text/javascript;base64,${Buffer.from(moduleCod
 const controllerFunctions = names => names
   .map(name => app.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(app))
   .join("\n");
-const functions = controllerFunctions(["keyOwnershipFields", "projectOptions", "bindKeyOwnerControls", "organizeView", "scopeLabel", "keyProviderAccessFields", "keyAccessOptions", "bindKeyProviderAccess", "createKey", "providerPolicySelect", "providerMark", "keyRoutePolicyFields"]);
+const functions = ts.transpileModule(controllerFunctions([
+  "keyOwnershipFields", "projectOptions", "bindKeyOwnerControls", "organizeView", "bindIdCopy",
+  "scopeLabel", "keyProviderAccessFields", "keyAccessOptions", "bindKeyProviderAccess", "createKey",
+  "providerPolicySelect", "providerMark", "keyRoutePolicyFields",
+]), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
 const hostileName = 'Local <img src=x onerror="bad()">';
 const services = [
@@ -69,7 +73,7 @@ const confirmations = [];
 const ui = new Function("document", "FormData", "access", "state", "writes", "notices", "confirmations", `
   const { keyProviderGrant, keyProviderPolicyBlocker } = access;
   const content = document.body;
-  const syncProjectScope = () => {}, addFormDrawerAction = () => {}, addInventorySearch = () => {}, emptyState = () => "";
+  const syncProjectScope = () => {}, addFormDrawerAction = () => {}, addInventorySearch = () => {}, bindRowActions = () => {}, emptyState = () => "";
   const serviceSelectionControl = () => '<input type="hidden" name="service_names" value="advanced-service">';
   const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const attr = esc;

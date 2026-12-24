@@ -120,16 +120,22 @@ const values = visual => visual.distribution.map(item => item.value);
   const table = new Function("esc", "tableWrap", `${sourceFunction("table")}\nreturn table;`)(esc, tableWrap);
   const deps = {
     esc, attr: esc, badge, table, time: () => "Recorded timestamp", catalogCredentialState,
+    projectIdControl: id => esc(id),
+    projectGrantDetails: project => ["", esc(project.created_by_grant?.id)],
     projectServiceForm: row => `<form data-project-services-form data-project-id="${esc(row.id)}"><input name="service_names"><button>Save services</button></form>`,
     providerName: provider => provider === "litellm" ? "LiteLLM" : provider,
     mappingTargetName: row => row.target_id,
   };
   const render = name => new Function(...Object.keys(deps), `${sourceFunction(name)}\nreturn ${name};`)(...Object.values(deps));
   const hostile = '<img src=x onerror="bad()">';
-  const dom = new JSDOM(render("projectTable")([{ id: "project-id", name: hostile, service_names: ["one"] }]));
+  const dom = new JSDOM(render("projectTable")([{ id: "project-id", name: hostile, service_names: ["one"], created_by_grant: { id: "project-creator" } }]));
   const document = dom.window.document;
-  assert.equal(document.querySelectorAll("th").length, 5);
-  assert.equal(document.querySelectorAll("details form[data-project-services-form]").length, 1);
+  assert.deepEqual([...document.querySelectorAll("th")].map(th => th.textContent),
+    ["Project", "Managing grant", "Creator grant", "Services", "Updated", "Actions"]);
+  assert.match(document.querySelector("tbody td:nth-child(3)").textContent, /project-creator/);
+  const limited = new JSDOM(render("projectTable")([{ id: "project-id", name: "Limited" }]));
+  assert.doesNotMatch(limited.window.document.body.textContent, /grant|Not delegated/);
+  assert.equal(document.querySelectorAll("[hidden] form[data-project-services-form]").length, 1);
   assert.equal(document.querySelector('[data-project-action="usage"]').dataset.projectId, "project-id");
   assert.equal(document.querySelector('[data-project-action="delete"]').dataset.projectId, "project-id");
   assert.equal(document.querySelectorAll("img").length, 0);

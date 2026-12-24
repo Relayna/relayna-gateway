@@ -6,7 +6,8 @@ security findings as blocking by default.
 
 The production runtime's package reduction and all 12 CVEs reported in
 [issue #149 are documented separately](runtime-image-security.md). Image gates
-include unfixed findings. There are no active runtime image exceptions.
+include unfixed findings. One temporary image assessment applies only after
+the runtime inventory check below passes.
 The [current runtime inventory](runtime-image-security.md#current-runtime-packages)
 includes the Debian fixes for the previous zlib and OpenSSL findings.
 
@@ -28,7 +29,14 @@ Each exception must include:
 
 ## Active Exceptions
 
-There are no active dependency exceptions.
+| Finding | Owner | Reason | Tracking | Expires (UTC) |
+| --- | --- | --- | --- | --- |
+| Trivy `CVE-2026-146838` | Relayna Gateway maintainers | Debian 13 has no fixed stable package. The checked image has neither the affected locale data nor either converter. The [runtime check](runtime-image-security.md#cp1255-and-cp1258) verifies the exact Debian inventory and issues a temporary OpenVEX statement only for the observed amd64 or arm64 `libc6` version `2.41-12+deb13u6` on Debian 13.8. | [Debian tracker](https://security-tracker.debian.org/tracker/CVE-2026-146838) · [Upstream change](https://github.com/bminor/glibc/commit/622b721b2376ca512bcc4e671c26f1de9555d9a8) | 2027-01-23 |
+
+Remove this assessment as soon as the pinned stable base provides the fix.
+Beginning on the expiry date the check issues no disposition, so any remaining
+High or Critical finding blocks the image again. Do not reuse the assessment
+for the upstream base, an older Gateway build or a customized image.
 
 ## Retired chrono exception
 

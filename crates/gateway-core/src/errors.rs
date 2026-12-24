@@ -60,6 +60,10 @@ pub enum GatewayError {
     InsufficientPortalAccess,
     #[error("portal access payload is invalid")]
     InvalidAccessPayload,
+    #[error("invalid management request")]
+    InvalidManagementRequest,
+    #[error("management conflict")]
+    ManagementConflict,
     #[error("OIDC login transaction is invalid or expired")]
     InvalidOidcTransaction,
     #[error("OIDC provider is unavailable")]
@@ -211,7 +215,8 @@ impl GatewayError {
             | Self::BlockedPortalMember
             | Self::InsufficientPortalAccess
             | Self::InvalidCsrfToken => StatusCode::FORBIDDEN,
-            Self::InvalidAccessPayload => StatusCode::BAD_REQUEST,
+            Self::InvalidAccessPayload | Self::InvalidManagementRequest => StatusCode::BAD_REQUEST,
+            Self::ManagementConflict => StatusCode::CONFLICT,
             Self::OidcUnavailable => StatusCode::BAD_GATEWAY,
             Self::UnsupportedRoute | Self::MissingTaskOutput => StatusCode::NOT_FOUND,
             Self::InvalidTaskSubmission => StatusCode::BAD_REQUEST,
@@ -297,6 +302,8 @@ impl GatewayError {
             Self::BlockedPortalMember => "blocked_portal_member",
             Self::InsufficientPortalAccess => "insufficient_portal_access",
             Self::InvalidAccessPayload => "invalid_access_payload",
+            Self::InvalidManagementRequest => "invalid_management_request",
+            Self::ManagementConflict => "management_conflict",
             Self::InvalidOidcTransaction => "invalid_oidc_transaction",
             Self::OidcUnavailable => "oidc_unavailable",
             Self::InvalidCsrfToken => "invalid_csrf_token",
@@ -386,6 +393,8 @@ impl GatewayError {
             Self::BlockedPortalMember => "Portal access is blocked.",
             Self::InsufficientPortalAccess => "Portal member lacks access to this resource.",
             Self::InvalidAccessPayload => "Portal access payload is invalid.",
+            Self::InvalidManagementRequest => "Invalid management grant or key limits.",
+            Self::ManagementConflict => "Management grant or key state conflicts with this operation.",
             Self::InvalidOidcTransaction => "OIDC login transaction is invalid or expired.",
             Self::OidcUnavailable => "OIDC provider is unavailable.",
             Self::InvalidCsrfToken => "CSRF validation failed.",

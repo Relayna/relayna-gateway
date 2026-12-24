@@ -3,7 +3,7 @@ import { html } from "./components";
 export function workflowIcon(title: string): string {
   const name = title.toLowerCase();
   if (/simulator/.test(name)) return "test-pipe";
-  if (/guardrail|safeguard/.test(name)) return "shield-check";
+  if (/guardrail|safeguard|grant/.test(name)) return "shield-check";
   if (/identity|authentication|entra/.test(name)) return "fingerprint";
   if (/policy|layer/.test(name)) return "stack-2";
   if (/pricing|cost|budget/.test(name)) return "coin";
@@ -19,7 +19,7 @@ export function workflowIcon(title: string): string {
 }
 
 export function drawerHeading(title: string, closeControl: string, titleId: string): string {
-  const readOnly = /investigation|chart data|request details|task details/i.test(title);
+  const readOnly = /investigation|chart data|request details|task details|created projects|issued virtual keys|grant details|key policy/i.test(title);
   return `<div class="drawer-heading"><span class="drawer-mark" aria-hidden="true"><i class="ti ti-${workflowIcon(title)}"></i></span><div class="drawer-title"><span class="eyebrow">${readOnly ? "Inspect & analyze" : "Configure gateway"}</span><h3 id="${html(titleId)}">${html(title)}</h3></div>${closeControl}</div>`;
 }
 

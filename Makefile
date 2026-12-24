@@ -104,7 +104,11 @@ security-image: ## Scan a local Docker image; set IMAGE=relayna-gateway:tag
 		echo "Set IMAGE to the local image tag to scan, for example IMAGE=relayna-gateway:0.0.14"; \
 		exit 2; \
 	fi
-	trivy image --ignorefile .trivyignore-image.yaml --show-suppressed --severity HIGH,CRITICAL --exit-code 1 "$${IMAGE}"
+	@set -eu; image_id="$$(docker image inspect --format '{{.Id}}' "$${IMAGE}")"; \
+		dir="$$(mktemp -d)"; trap 'rm -f "$$dir/vex.json"; rmdir "$$dir"' EXIT; \
+		$(PYTHON) -B tests/e2e/runtime-image/run.py --image "$$image_id" --inventory-only --vex-output "$$dir/vex.json"; \
+		trivy image --image-src docker --vex "$$dir/vex.json" --ignorefile .trivyignore-image.yaml \
+			--show-suppressed --severity HIGH,CRITICAL --exit-code 1 "$$image_id"
 
 .PHONY: security
 security: ## Run all local security checks except image scan

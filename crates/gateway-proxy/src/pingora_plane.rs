@@ -2378,7 +2378,9 @@ where
 
         let authorization =
             evaluate_policy(&policy, route, matched.provider, &features).and_then(|()| {
-                if ctx.provider_managed_service {
+                if ctx.provider_managed_service
+                    || (matched.service_name.is_some() && !policy.allowed_services.is_empty())
+                {
                     require_service_grant(&policy, &matched)?;
                 }
                 if ctx.access.is_task_service() {
@@ -5281,6 +5283,11 @@ fn check_complete_request_policy(
     let body = &analyzed.bytes;
     if body.len() > matched.max_body_bytes {
         return Err(GatewayError::RequestBodyTooLarge);
+    }
+    // A body selector cannot substitute for the registration selected by the route.
+    // Recheck after any model-specific policy merge or body rewrite.
+    if matched.service_name.is_some() && !policy.allowed_services.is_empty() {
+        require_service_grant(policy, matched)?;
     }
     let audio = matched.route == Route::LiteLlmAudioTranscriptions;
     // Text token heuristics cannot meter audio or bound the transcript.
@@ -8894,6 +8901,28 @@ mod tests {
             *store.policy_models.lock().unwrap(),
             vec![None, Some("first".into()), Some("second".into())]
         );
+    }
+
+    #[test]
+    fn service_allowlist_also_checks_the_matched_registration() {
+        let policy = KeyPolicy {
+            allowed_routes: vec![Route::ServiceWildcard],
+            allowed_services: vec!["orders".to_owned()],
+            allowed_providers: vec![Provider::InternalService],
+            ..Default::default()
+        };
+        let body = CompleteRequestBody::new(Bytes::from_static(br#"{"service":"orders"}"#));
+        let features = body.features();
+        for (name, expected) in [
+            ("orders", Ok(())),
+            ("other", Err(GatewayError::PolicyDenied)),
+        ] {
+            let matched = RouteMatch::service(Route::ServiceWildcard, name);
+            assert_eq!(
+                check_complete_request_policy(&policy, &matched, &body, &features),
+                expected
+            );
+        }
     }
 
     #[test]

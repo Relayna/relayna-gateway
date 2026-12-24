@@ -54,6 +54,7 @@ nav:
   - Manage access:
       - Authentication Profiles: operations/authentication-profiles.md
       - Guardrails: guardrails.md
+      - Service Management API: operations/service-management.md
       - Entra Portal and Service-owner Monitoring: operations/entra-portal-and-owner-monitoring.md
       - Entra Integration Requirements: operations/entra-integration-requirements.md
       - Entra ID Auth: entra-id-auth.md

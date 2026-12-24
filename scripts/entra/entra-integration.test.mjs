@@ -266,6 +266,7 @@ test("raw Kubernetes manifest preserves the Entra certificate and owner routing 
     "mountPath: /var/run/secrets/relayna-portal-oidc",
     "readOnly: true",
     "- path: /owner/v1",
+    "- path: /management/v1",
     'relayna.io/control-plane-access: "true"',
   ]) assert.match(manifest, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.doesNotMatch(manifest, /PORTAL_OIDC_CLIENT_SECRET|PORTAL_OIDC_CLIENT_ID|OWNER_ENTRA_AUDIENCE|ENTRA_AUDIENCE/);

@@ -68,7 +68,7 @@ export function KeyRouteBindings({ keyId, keyName, entries: initial, save, onClo
   return <Dialog title="Route assignments" description={keyName} onClose={close} restoreFocus={trigger}
     footer={discard ? <div className="grid gap-3" role="alert">
       <p className="text-xs">Discard unsaved selections? Assignments already saved will stay in effect.</p>
-      <div className="flex gap-2"><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button variant="destructive" onClick={onClose}>Discard changes</Button></div>
+      <div className="actions"><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button variant="destructive" onClick={onClose}>Discard changes</Button></div>
     </div> : <div className="flex w-full items-center justify-between gap-3">
       <p className="text-xs text-muted-foreground">{pending ? "Saving assignment. Please wait." : dirty ? "Unsaved selections" : "Each Save applies immediately to that route."}</p>
       <Button disabled={Boolean(pending)} onClick={close}>Done</Button>

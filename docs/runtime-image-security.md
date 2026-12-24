@@ -8,11 +8,11 @@ repair an already published or deployed digest.
 
 ## Packaging boundary
 
-The production Dockerfile builds on Debian 13 and uses the maintained
-`gcr.io/distroless/cc-debian13:nonroot` runtime, pinned by multi-platform index
+The production Dockerfile builds on Debian 13 and copies the runtime filesystem
+from `gcr.io/distroless/cc-debian13:nonroot`, pinned by multi-platform index
 digest. The [upstream image contents](https://github.com/GoogleContainerTools/distroless/blob/main/base/README.md)
-provide glibc, OpenSSL, CA certificates, zlib and zstd; the cc variant adds the
-GCC runtime. These support the Rust executable, portal RSA certificate parsing,
+provide glibc, OpenSSL, CA certificates, zlib, zstd and the GCC runtime.
+These support the Rust executable, portal RSA certificate parsing,
 TLS and the existing glibc allocator setting. Distribution shells, package
 managers and unrelated utilities are omitted. Package metadata is retained for
 scanning; findings are not cleared by deleting inventory records.
@@ -44,12 +44,48 @@ second runtime image or mounts BusyBox to patch the filesystem.
 | `zlib1g` | `1:1.3.dfsg+really1.3.1-1+deb13u1` | [Debian stable zlib fix](https://security-tracker.debian.org/tracker/CVE-2026-85091) |
 | `libzstd1` | `1.5.7+dfsg-1+deb13u1` | Same package version as the earlier zstd replacement |
 
-The runtime smoke checks each version and the file checksums supplied by
-Debian against the exported final filesystem. It also checks that zlib and
-zstd each have one library file and a matching symlink. Update those
-expectations in `tests/e2e/runtime-image/run.py` when changing the digest.
-Both CI and `make security-image` use an empty image exception list.
-Rebuild and deploy the updated image to pick up these changes.
+The runtime smoke checks each version and every retained file against
+Debian's checksums. It verifies the two intentional omissions below and checks
+that zlib and zstd each have one library file and a matching symlink. Review
+`tests/e2e/runtime-image/` when changing the digest. Rebuild and deploy the
+updated image to pick up these changes.
+
+### CP1255 and CP1258
+
+[CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838)
+concerns incorrect maximum character lengths in two legacy locale definitions.
+The [upstream patch](https://github.com/bminor/glibc/commit/622b721b2376ca512bcc4e671c26f1de9555d9a8)
+changes the CP1255 and CP1258 character maps. Debian 13.8 still reports
+`libc6` version `2.41-12+deb13u6` as affected.
+
+Distroless omits the affected locale definitions. Gateway additionally
+removes `CP1255.so` and `CP1258.so` from a copy of that filesystem in a
+separate build stage. The final stage starts empty and receives the filtered
+tree. No shipped layer contains either converter. The original
+package metadata and checksum lists remain intact. Gateway still uses
+glibc and UTF-8. Applications that need these legacy conversions must handle
+them outside the Gateway container. Do not mount external locale data or
+conversion modules into this image. Such modifications invalidate the assessment.
+
+A plain Trivy scan still reports the package finding. Both CI and
+`make security-image` resolve the local image ID once, export that filesystem,
+and check for both converters, character maps, the affected locale, compiled
+character data and locale archives. The check also verifies the SHA-256 of
+Debian's original `libc6` control record and checksum list together. A restored
+converter, unexpected locale data or unreviewed inventory fails verification.
+
+Only after these checks pass can the scan use a temporary
+[OpenVEX statement](https://trivy.dev/docs/latest/supply-chain/vex/file/)
+for that package version, architecture and distribution. The scanner reports
+the finding as `not_affected` under suppressed vulnerabilities. Trivy matches
+the package identifier, so use this file only in the same invocation with the
+verified image ID. Never distribute it as a general Debian exception. Both
+scan paths retain unfixed findings and use an empty image ignore list.
+
+The [assessment expires on 23 January 2027 UTC](security-exceptions.md#active-exceptions).
+From that date the generated document contains no statements. When Debian
+publishes the fix, refresh the Distroless pin, remove the temporary assessment,
+and rerun the unfiltered scan and runtime checks on both architectures.
 
 ## Triage of the reported CVEs
 
@@ -99,7 +135,7 @@ artifacts and must be assessed independently.
 ## Verification and future base refreshes
 
 CI builds the production Dockerfile, runs the runtime-image smoke harness and
-blocks on **all** High/Critical image dispositions, including unfixed findings.
+blocks on every unassessed High/Critical finding, including unfixed findings.
 The release image gate follows the same rule. The runtime smoke uses a fresh
 PostgreSQL database, Redis and bounded synthetic HTTP/SSE/WebSocket/TLS upstream,
 with a read-only root, dropped capabilities and the image's UID/GID. It verifies
@@ -128,7 +164,7 @@ mkdir -p target/runtime-image-security
 docker image inspect relayna-gateway:security-candidate \
   --format '{{.Id}} {{.Architecture}}'
 trivy --version
-trivy image --scanners vuln --list-all-pkgs --format json \
+trivy image --scanners vuln --list-all-pkgs --ignorefile '' --format json \
   --output target/runtime-image-security/trivy.json \
   relayna-gateway:security-candidate
 make security-image IMAGE=relayna-gateway:security-candidate

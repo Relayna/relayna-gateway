@@ -80,6 +80,13 @@ export function managedIdentitySnapshot(services, projects) {
   };
 }
 
+export function auditActor(row) {
+  if (row.actor_member_id) return `member:${row.actor_member_id}`;
+  if (row.actor_token_id) return `token:${row.actor_token_id}`;
+  if (row.actor_management_grant_id) return `grant:${row.actor_management_grant_id}`;
+  return "system";
+}
+
 export function auditSampleSnapshot(rows) {
   const actions = new Map();
   for (const row of rows) actions.set(row.action || "Unspecified", (actions.get(row.action || "Unspecified") || 0) + 1);
@@ -89,7 +96,7 @@ export function auditSampleSnapshot(rows) {
   return {
     insights: [
       { label: "Returned events", value: rows.length, icon: "list-details", detail: "Loaded sample; filters and limit apply" },
-      { label: "Distinct actors", value: new Set(rows.map(row => row.actor_member_id ? `member:${row.actor_member_id}` : row.actor_token_id ? `token:${row.actor_token_id}` : "system")).size, icon: "users", detail: "Members, operator tokens and system actors in sample" },
+      { label: "Distinct actors", value: new Set(rows.map(auditActor)).size, icon: "users", detail: "Members, tokens, management grants and system actors in sample" },
       { label: "Request correlation", value: `${rows.filter(row => row.request_id).length} / ${rows.length}`, icon: "link", detail: "Returned events with a recorded request ID" },
     ],
     actions: visible,

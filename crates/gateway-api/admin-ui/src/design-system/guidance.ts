@@ -11,6 +11,7 @@ export function tooltipPosition(anchor, size, viewport) {
 }
 
 function contextFor(control: HTMLElement): string {
+  if (control.closest('.management-grant-form')) return 'grant';
   if (control.closest('[data-profile-row]')) return 'profile';
   if (control.closest('[data-endpoint-identity]')) return 'identity';
   if (control.closest('[data-pricing-rule-row]')) return 'pricing';

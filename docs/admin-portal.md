@@ -137,7 +137,30 @@ and Govern. Monitor contains Overview, Traffic, Usage & cost and Health;
 Discover contains Projects, Services, Providers and Routes; Govern contains
 Virtual keys, Policies & guardrails, People & identities, Audit log and Settings.
 Workload identity registration is available from People & identities → Workload
-identities. Use Jump to a page or the contextual page actions to begin work.
+identities. To grant service discovery, project provisioning or virtual key
+management to a workload, open **People & identities → Management grants**.
+Choose **Created projects** to see which projects a project grant created
+and whether it still manages them.
+Choose **View keys** on a grant to find the keys it issued, their projects,
+service assignments, status and expiration dates.
+In **Virtual keys**, select **Project grant** or **Service grant** under a
+key prefix. Choose **View grant** to open Management grants filtered to the
+issuer. **View policy** shows the key’s policy summary and rotation details.
+
+Under **Discover → Projects**, compare **Managing grant** and **Creator grant**.
+**Same grant** means the manager also created the project. **Not delegated**
+means no project grant currently manages it. Select a short grant ID to open
+**Grant details**, copy the full grant or client ID, or choose **View grant**.
+Deleted grants retain their recorded IDs. Both inventories support searches
+by full grant and client ID within the selected project scope.
+
+[Manage grants in the Admin UI](operations/service-management.md#manage-grants-in-the-admin-ui)
+explains how to edit access and issuance limits while keeping issued keys.
+
+On **Projects**, **Services**, and **Virtual keys**, use **More** beside the
+main action for additional commands on that row. On a narrow screen, the
+virtual key actions appear below each key. Press Escape to close the menu
+and return to **More**.
 
 Inventories precede creation forms. Create and edit actions open contextual
 drawers or dialogs. Some existing creation drawers retain drafts on that page;
@@ -711,7 +734,7 @@ multiple keys for the same application.
 
 ### 8. Link services to the project
 
-In the project row, expand the count under **Linked services** and choose
+In the project row, select the count under **Services** and choose
 **Select services**. Choose the services the project may call, apply the
 selection, then choose **Save services**.
 
@@ -770,7 +793,7 @@ modal is closed, the portal only shows the key prefix. Do not paste raw
 
 ### 11. Simulate policy before sending traffic
 
-Choose **Test access** in the key row to open the **Policy simulator** with
+Choose **More → Test access** in the key row to open the **Policy simulator** with
 that key selected. Enter the route, model, provider, request size, response
 size, streaming and tools settings that the application will use. Choose
 **Simulate** to check policy without sending traffic to the provider.
@@ -1483,7 +1506,7 @@ all outcomes, including successful fallbacks. When a provider and a service
 can share a name, choose the provider or service filter. The provider filter
 includes requests from every service that used that provider.
 
-Under **Virtual keys**, select **LiteLLM spend** for a key. The same snapshot is
+Under **Virtual keys**, select **More → LiteLLM spend** for a key. The same snapshot is
 available from **Usage & cost** when a key filter is applied. **Refresh spend**
 reads the current LiteLLM counter; the dialog shows its retrieval time and whether
 it came from a key mapping or shared project mapping. Configure mappings under
@@ -1514,7 +1537,7 @@ Gateway key. Its `status` is `available`, `not_mapped` or `unavailable`;
 
 ### Customer usage
 
-On **Projects**, choose **Customer usage** in a project row to open its report
+On **Projects**, choose **More → Customer usage** in a project row to open its report
 in **Usage & cost**. This clears the previous key filter and retains the Usage
 time range. To report on one key, select the virtual key in **Usage & cost**
 and apply the filters.

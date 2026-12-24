@@ -189,6 +189,11 @@ monitoring identities receive only `gateway.monitor.read`. The monitoring role
 is shared by service and project APIs, while Relayna requires an enabled exact
 binding for the route resource.
 
+The optional [service management API](operations/service-management.md)
+shares the owner verifier and requires separate application roles and grants.
+Use `gateway.services.read` for discovery, `gateway.projects.manage` for project
+creation and service assignments, and `gateway.keys.manage` for key operations.
+
 The environment variables are listed below. Empty strings are treated as unset.
 
 | Variable | Required | Default | Description |

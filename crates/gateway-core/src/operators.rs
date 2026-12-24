@@ -88,6 +88,8 @@ pub struct AuditEvent {
     pub id: Uuid,
     pub actor_token_id: Option<Uuid>,
     pub actor_member_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor_management_grant_id: Option<Uuid>,
     pub action: String,
     pub target_type: String,
     pub target_id: Option<String>,

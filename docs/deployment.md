@@ -2,6 +2,12 @@
 
 Relayna Gateway ships as one binary and one Docker image. The image serves both the core proxy and the admin portal because the admin UI is embedded in the `gateway-api` binary.
 
+Use BuildKit with the Dockerfile 1.7 frontend. The image excludes the
+[CP1255 and CP1258 converters](runtime-image-security.md#cp1255-and-cp1258).
+Keep external locales and conversion modules out of the container. Rebuild
+and redeploy the image to apply the change. Existing image digests retain
+their original files.
+
 Source builds now use a digest-pinned Debian 13 Distroless runtime for
 [issue #149's OS-package remediation](runtime-image-security.md). UID/GID
 10001, listeners, configuration and data contracts are preserved. The image has
@@ -847,8 +853,9 @@ Expose only `relayna-gateway-proxy` to clients that need LLM traffic. Keep
 identity-aware proxy, or strict network policy.
 
 Browser and administrator control-plane paths are rooted under `/admin-ui`,
-while workload monitoring is rooted under `/owner/v1`. An AKS ingress must
-route both prefixes to the private control Service even when another gateway
+workload monitoring uses `/owner/v1`, and the optional
+[service management API](operations/service-management.md) uses
+`/management/v1`. Route the enabled prefixes to the private control Service even when another gateway
 owns `/`, `/healthz`, `/readyz`, and `/metrics`. Use
 `/admin-ui/healthz`, `/admin-ui/readyz`, and `/admin-ui/metrics` for probes and
 scrapers.
