@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "failed",
+    "folder": "build-51465870930",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/51465870930",
+    "note": "5 MiB image build failed before any trials."
+  },
+  {
+    "kind": "failed",
+    "folder": "build-51465896138",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/51465896138",
+    "note": "10 MiB image build failed before any trials."
+  },
+  {
+    "kind": "failed",
+    "folder": "build-51465901532",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/51465901532",
+    "note": "20 MiB image build failed before any trials."
+  },
+  {
+    "kind": "failed",
+    "folder": "build-51465906526",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/51465906526",
+    "note": "40 MiB image build failed before any trials."
+  },
+  {
+    "kind": "failed",
+    "folder": "build-51465910846",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/51465910846",
+    "note": "80 MiB image build failed before any trials."
+  },
+  {
+    "kind": "failed",
+    "folder": "build-51465915894",
+    "url": "https://github.com/Relayna/relayna-gateway/actions/runs/51465915894",
+    "note": "100 MiB image build failed before any trials."
+  }
+]
