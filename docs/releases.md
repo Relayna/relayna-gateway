@@ -1,5 +1,41 @@
 # Releases
 
+## 1.13.0 Managed provisioning and Request log
+
+Provisioning applications can discover services, create projects, assign
+services to a project or key and manage the keys they issue. Request
+`api://<gateway-application-id>/.default` with a managed identity.
+Assign `gateway.services.read`, `gateway.projects.manage` and
+`gateway.keys.manage` only as needed. A [Gateway grant](operations/service-management.md)
+limits each caller to approved resources and quotas. A monitoring role gives
+no provisioning access.
+
+[Client guide](operations/management-client.md) ·
+[OpenAPI 3.1](assets/api/management-v1.yaml) ·
+[Python client](assets/examples/gateway_management.py)
+
+Administrators can edit grants without revoking keys and trace a project
+or key to its creator. The [Request log](operations/request-log.md) adds
+three views, grouped searches and inspection of LLM and service calls.
+**Redacted previews are on by default for seven days.** Review provider,
+connection and service exclusions before routing traffic. Storing encrypted
+originals and revealing content require separate opt-in steps. Reveal
+requires confirmation and an audit record.
+
+Allow for four migrations and up to four extra PostgreSQL connections per
+replica. Take a backup first. [Rollback to v1.12.1](deployment.md#roll-back-1130)
+requires a compatible database restore. Upgrade every instance before enabling
+provisioning.
+Rebuild for the [Debian runtime mitigation](runtime-image-security.md#cp1255-and-cp1258).
+
+**Capacity planning.** In the 40 MiB upload test, the selected setting of
+38 slots left only 0.19 MiB below a 1 GiB container limit at peak. Gateway
+defaults to eight slots. Keep a safety margin and measure your own payload
+mix before raising [buffer limits](operations.md#mixed-body-sizes).
+
+[Upgrade and rollback](deployment.md#upgrade-to-1130) ·
+[Release benchmark results](benchmarks/v1.13.0.md)
+
 ## 1.12.1 Service token limits and 429 diagnostics
 
 Gateway previously estimated tokens from ordinary service requests, so a

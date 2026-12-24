@@ -1,4 +1,5 @@
 mod management;
+pub mod request_log;
 mod route_takeover;
 use async_trait::async_trait;
 use gateway_core::observability::{CustomerUsageFilter, CustomerUsageRow};
@@ -4024,6 +4025,9 @@ fn runtime_config_from_row(
     provider: Provider,
 ) -> GatewayResult<ProviderRuntimeConfig> {
     Ok(ProviderRuntimeConfig {
+        id: row
+            .try_get("id")
+            .map_err(|_| GatewayError::StoreUnavailable)?,
         provider,
         base_url: row
             .try_get("base_url")
@@ -4054,6 +4058,7 @@ impl PostgresStore {
         let row = sqlx::query(
             r#"
             SELECT
+                id,
                 base_url,
                 credential_secret,
                 credential_header_mode,

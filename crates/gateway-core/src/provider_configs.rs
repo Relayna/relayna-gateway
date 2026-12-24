@@ -105,6 +105,7 @@ pub struct ProviderConfigResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderRuntimeConfig {
+    pub id: Uuid,
     pub provider: Provider,
     pub base_url: String,
     pub credential: Option<String>,

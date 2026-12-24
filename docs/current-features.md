@@ -1,5 +1,18 @@
 # Current Feature Highlights
 
+## Managed provisioning and Request log (1.13.0)
+
+A [provisioning application](operations/management-client.md) can discover
+approved services, create projects, assign services and issue virtual keys.
+Administrators can [edit an existing grant](operations/service-management.md#edit-a-grant-without-revoking-keys)
+without replacing credentials. The **Projects** page identifies the creator
+and current manager. The **Virtual keys** page shows the issuing grant.
+
+[Request log](operations/request-log.md) shows completed LLM and service
+calls in List, Compact and Details views. Review default-on redacted capture
+before upgrading. Encrypted originals and audited, time-limited reveal
+require explicit configuration.
+
 ## Service token limits (1.12.1)
 
 Uploading a document to an ordinary registered HTTP service no longer

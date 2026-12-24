@@ -1,11 +1,15 @@
 # Getting Started
 
 Choose a first check from the **Gateway repository root**. These steps target
-[Gateway v1.9.0](https://github.com/Relayna/relayna-gateway/releases/tag/v1.9.0).
+[Gateway v1.13.0](releases.md). Before connecting an existing database,
+read the [upgrade and rollback checklist](deployment.md#upgrade-to-1130).
+Redacted request and response capture is enabled by default.
 
 | Goal | Start here | What you can verify |
 | --- | --- | --- |
 | Explore the console without credentials | [Investigate a failed request](operations/investigate-request.md) | Follow a synthetic alert to a specific 403 in the UI and API. |
+| Connect a provisioning application | [Use a managed identity](operations/management-client.md) | Match the required application roles to a grant and make the first authorized call. |
+| Inspect a completed call | [Request log](operations/request-log.md) | Review the policy and check the request and response using synthetic traffic. |
 | Start a real Gateway without a provider | [Run a disposable local Gateway](#run-a-disposable-local-gateway) | Migrations, liveness, PostgreSQL and Redis readiness. |
 | Configure a persistent development instance | [Start PostgreSQL](#start-postgresql) | Set up the stores, choose upstreams, then [start Gateway](#run-the-gateway). |
 | Submit work to an SDK worker | [Relayna task services](relayna-task-services.md) | Verify acceptance, latest status, terminal result and usage independently. |

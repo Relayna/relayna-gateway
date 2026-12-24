@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "jsdom",
-    include: ["tests/admin-ui-react.test.tsx"],
+    include: ["tests/admin-ui-react*.test.tsx"],
     setupFiles: ["tests/admin-ui-react.setup.ts"],
     coverage: {
       provider: "v8",

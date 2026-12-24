@@ -133,7 +133,7 @@ serve `/admin-ui`, `/admin-ui/app.js`, and `/admin-ui/app.css` without a
 separate frontend deployment.
 
 The Admin UI 4.0 shell organizes navigation into Monitor, Discover,
-and Govern. Monitor contains Overview, Traffic, Usage & cost and Health;
+and Govern. Monitor contains Overview, Traffic, Request log, Usage & cost and Health.
 Discover contains Projects, Services, Providers and Routes; Govern contains
 Virtual keys, Policies & guardrails, People & identities, Audit log and Settings.
 Workload identity registration is available from People & identities → Workload
@@ -156,6 +156,9 @@ by full grant and client ID within the selected project scope.
 
 [Manage grants in the Admin UI](operations/service-management.md#manage-grants-in-the-admin-ui)
 explains how to edit access and issuance limits while keeping issued keys.
+Give the application team the [managed identity client guide](operations/management-client.md),
+the private control origin, the Gateway application ID and the approved
+service names, projects and limits. Keep operator credentials private.
 
 On **Projects**, **Services**, and **Virtual keys**, use **More** beside the
 main action for additional commands on that row. On a narrow screen, the
@@ -169,7 +172,14 @@ refreshing a page with unsaved input requires a discard confirmation. Canceling
 also preserves the current workspace and project scope. Navigation waits for an
 in-flight write to finish.
 
-The project selector scopes Overview, Traffic, Usage, Projects and Virtual keys.
+In **Monitor → Request log**, select List, Compact or Details, then filter
+or group completed LLM and service calls. Inspect the exchange, timing and
+diagnostics for one call. **Settings → Request logging** controls capture
+across the gateway. Previews default to seven days. See the
+[request log guide](operations/request-log.md) before enabling encrypted
+originals or granting audited reveal access.
+
+The project selector scopes Overview, Traffic, Request log, Usage, Projects and Virtual keys.
 Usage drilldowns carry the selected project/key, and changing projects clears
 incompatible key filters. Scope and Usage filters survive refresh in the URL.
 Readiness, current provider availability, gateway inventory and audit samples
@@ -235,6 +245,11 @@ strings such as `keys:create`, `keys:disable`, `policies:update`,
 `services:update`, `settings:update`, `operators:manage`, and `audit:read`.
 Admin APIs return `insufficient_operator_scope` when a valid token lacks the
 required scope.
+
+Request log metadata uses `usage:read`. The `gateway.logs.content.read`,
+`gateway.logs.manage` and `gateway.logs.content.reveal` scopes control preview
+access, policy changes and sensitive access. Reveals also require an explicitly
+listed active human administrator. See [Access and audit](operations/request-log.md#access-and-audit).
 
 For OIDC configuration, member approval, service assignment, workload
 identities, and local development personas, see

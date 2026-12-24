@@ -193,6 +193,9 @@ The optional [service management API](operations/service-management.md)
 shares the owner verifier and requires separate application roles and grants.
 Use `gateway.services.read` for discovery, `gateway.projects.manage` for project
 creation and service assignments, and `gateway.keys.manage` for key operations.
+The [client guide](operations/management-client.md) explains how to request
+the `/.default` scope, map the managed identity to a grant, and handle
+one-time credentials. The management API rejects delegated scopes.
 
 The environment variables are listed below. Empty strings are treated as unset.
 
@@ -233,8 +236,10 @@ export RELAYNA_GATEWAY_SCOPE="api://${ENTRA_APPLICATION_ID}/.default"
 ```
 
 Request-plane identities receive `gateway.invoke`. Owner-monitoring identities
-receive `gateway.monitor.read`. Do not assign both unless the
-combined capability boundary is intentional.
+receive `gateway.monitor.read`. For provisioning, choose the
+[management roles](operations/management-client.md#choose-the-permissions)
+for the endpoints the application calls. Assign multiple capabilities to
+one identity only when the combined access is intentional.
 
 Group allowlist configuration:
 

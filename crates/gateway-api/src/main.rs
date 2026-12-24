@@ -156,6 +156,14 @@ fn main() -> anyhow::Result<()> {
         .transpose()
         .context("create owner Entra verifier")?
         .map(Arc::new);
+    let (logs, capture, log_queue) = {
+        let _entered = setup_runtime.enter();
+        gateway_api::config::request_logs(&store)
+            .context("configure request log key file and reveal members")?
+    };
+    if setup_runtime.block_on(logs.refresh()).is_err() {
+        tracing::warn!("request log policy unavailable; capture suspended until refresh");
+    }
     let monitoring_redis = redis.clone();
     let monitoring_store = store.clone();
     let app = app::router_with_identity(
@@ -170,6 +178,7 @@ fn main() -> anyhow::Result<()> {
         owner_entra_verifier,
         admission,
     )
+    .layer(axum::Extension(logs.clone()))
     .layer(axum::Extension(proxy_config.inference_upstreams()));
     let control_bind_addr = config.gateway_control_bind_addr;
     let reconciler_store = store.clone();
@@ -195,6 +204,7 @@ fn main() -> anyhow::Result<()> {
             // Dropping the task set stops both reconcilers with the control API.
             let mut reconcilers = tokio::task::JoinSet::new();
             reconcilers.spawn(gateway_core::auth::run_verification_cache_maintenance());
+            reconcilers.spawn(logs.run(log_queue));
             reconcilers.spawn(app::run_gateway_monitoring(monitoring_redis, monitoring_store));
             reconcilers.spawn(run_budget_counter_reconciler(
                 reconciler_store,
@@ -216,7 +226,8 @@ fn main() -> anyhow::Result<()> {
 
     let mut pingora = Server::new(None).context("create pingora server")?;
     pingora.bootstrap();
-    let proxy = RelaynaPingoraProxy::new(Arc::new(store), Arc::new(redis_control), proxy_config);
+    let proxy = RelaynaPingoraProxy::new(Arc::new(store), Arc::new(redis_control), proxy_config)
+        .with_request_log(capture);
     let mut proxy_service = pingora_proxy::http_proxy_service(&pingora.configuration, proxy);
     proxy_service.add_tcp(&config.gateway_bind_addr.to_string());
     tracing::info!(addr = %config.gateway_bind_addr, "gateway Pingora proxy listening");

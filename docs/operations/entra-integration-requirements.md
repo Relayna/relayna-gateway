@@ -1,7 +1,8 @@
 # Entra integration requirements
 
-This is the production handoff for Relayna Gateway `v0.1.26` and later. It
-follows Arcweft's single-application Entra pattern: one registration is both the
+This is the production handoff for Relayna Gateway. The
+[provisioning API](management-client.md) requires v1.13.0 or later.
+One registration is both the
 confidential Web client and API resource, while separate managed identities
 receive least-privilege application roles. Certificate-backed OIDC uses PS256
 `private_key_jwt`, `x5t#S256`, the exact token-endpoint audience, five-minute
@@ -13,7 +14,7 @@ Create one Entra application registration in one tenant:
 
 | Object | Purpose | Required configuration |
 | --- | --- | --- |
-| Relayna Gateway application | Human `/admin-ui` sign-in plus request-plane and `/owner/v1` API access | Confidential Web platform; exposed API with identifier URI `api://<application-id>`; v2 access tokens; exact redirect and logout URIs; public signing certificate; ID tokens enabled; `gateway.invoke` and `gateway.monitor.read` application roles allowed for Applications; no client secret or delegated product scopes. |
+| Relayna Gateway application | Human `/admin-ui` sign-in, request traffic, `/owner/v1` monitoring and optional `/management/v1` provisioning | Confidential Web platform, exposed API with identifier URI `api://<application-id>`, v2 access tokens, exact redirect and logout URIs, public signing certificate, ID tokens enabled and [application roles](#application-role-inventory) for Applications. No client secret or delegated product scopes. |
 
 The application ID GUID is the portal OAuth client ID and the exact expected
 `aud` of Entra v2 workload access tokens. The related identifier URI is the
@@ -51,6 +52,9 @@ tokens, client assertions, or Kubernetes Secret values in the plan or evidence.
 - [ ] Define `gateway.invoke` and `gateway.monitor.read` as application roles
       allowed for `Applications`; do not define Relayna's `Admin`, `Owner`, or
       `Viewer` roles in Entra.
+- [ ] For provisioning, [assign the required application roles](service-management.md#assign-application-roles)
+      from `gateway.services.read`, `gateway.projects.manage` and
+      `gateway.keys.manage` directly to the calling service principal.
 - [ ] After DevOps supplies each managed identity's immutable service-principal
       object ID, assign only the required application role or roles.
 - [ ] Verify that the shared application's service principal and every role
@@ -61,9 +65,8 @@ tokens, client assertions, or Kubernetes Secret values in the plan or evidence.
       role-assignment evidence. Do not hand off private key material.
 
 Entra sign-off is complete when the application configuration and assignments
-match the handoff values, a fresh `gateway.invoke` token and a fresh
-`gateway.monitor.read` token have the application ID GUID as `aud`, and each
-token contains only the role assigned to that identity.
+match the handoff values and each workload has a fresh token with the
+application ID GUID as `aud` and only its approved roles in `roles`.
 
 ## DevOps team checklist
 
@@ -87,7 +90,7 @@ Entra team. This handoff does not use Helm values or templates.
 - [ ] Create or update the normal `v1/ConfigMap` named
       `relayna-gateway-config` with the values in [Kubernetes ConfigMap and
       Secrets](#kubernetes-configmap-and-secrets). Use the one handed-off
-      `ENTRA_APPLICATION_ID` for portal, request-plane, and monitoring modes;
+      `ENTRA_APPLICATION_ID` for portal, request-plane, monitoring and provisioning modes;
       do not put credentials or private key material in the ConfigMap.
 - [ ] Create or update the normal `v1/Secret` named
       `relayna-gateway-secrets` for database, Redis, LiteLLM, Entra verifier,
@@ -110,7 +113,9 @@ Entra team. This handoff does not use Helm values or templates.
       managed-identity binding. Record the exact Relayna resource name and
       required `gateway.monitor.read` role; an Entra assignment alone grants no
       monitoring access.
-- [ ] Keep `/admin-ui` and `/owner/v1` behind the approved internal ingress and
+- [ ] For provisioning, enable the [owner verifier](service-management.md#configure-the-private-listener)
+      and configure the separate management grant after every replica is upgraded.
+- [ ] Keep `/admin-ui`, `/owner/v1` and `/management/v1` behind the approved internal ingress and
       ensure its namespace has `relayna.io/control-plane-access=true`.
 - [ ] Run the raw-manifest dry run and
       `scripts/entra/verify-deployment.sh`, then execute every check in
@@ -128,14 +133,17 @@ resource returns HTTP 200, an unbound resource is denied, request-plane policy
 still requires a Relayna virtual key, and the previous deployment and Secret
 versions remain recoverable.
 
-Create one user-assigned managed identity per approved workload security
-boundary. Use the following roles for each capability.
+Use a separate identity for each workload security boundary. A
+user-assigned identity can have a lifecycle independent of the host. A
+system-assigned identity works when the workload follows a single Azure
+resource. Use the following roles for each capability.
 
 | Managed identity boundary | App role | Permitted entrance | Additional Relayna authorization |
 | --- | --- | --- | --- |
 | Relayna runtime or other governed provider caller | `gateway.invoke` | `/v1/*`, `/providers/*`, and `/services/*` when Entra front-door auth is enabled | Valid Relayna virtual key plus route, model, budget, rate-limit, and guardrail policy. |
 | Owner-monitoring workload | `gateway.monitor.read` | `/owner/v1/services/{service_name}/*` and `/owner/v1/projects/{project_id}/*` | Enabled exact managed-identity binding for the requested service or project. |
-| Provisioning workload | `gateway.services.read` and/or `gateway.keys.manage` | `/management/v1/services` and child routes | A [management grant](service-management.md) limits discovery and issuance. |
+| Service discovery | `gateway.services.read` | `/management/v1/services`, service details and endpoints | Either management grant type restricts discovery to approved enabled services. |
+| Single-service key issuance | `gateway.keys.manage` | `/management/v1/services/{name}/keys` and child routes | An exact [single-service grant](service-management.md#single-service-grant) with key limits binds keys to one service and project. |
 | Project provisioning workload | `gateway.projects.manage` for projects, `gateway.keys.manage` for keys | `/management/v1/projects` and child routes | A [project grant](service-management.md#provision-projects-and-assign-routes) limits projects and registered services. |
 
 The Gateway portal itself requires zero managed identities. Do not share an
@@ -144,12 +152,12 @@ boundaries merely to reduce the count. Assigning multiple roles to one identity 
 allowed only when the combined blast radius is an explicit least-privilege
 decision. Create one Relayna binding per monitored service.
 
-For every managed identity, the teams must:
+For every managed identity, complete these handoff steps.
 
 1. The Entra team assigns only the shared application's role or roles required
    by that managed identity service principal.
-2. DevOps configures AKS workload-identity federation for the intended
-   Kubernetes service account outside this repository.
+2. DevOps enables the identity on its Azure host or configures AKS
+   workload-identity federation for the intended Kubernetes service account.
 3. DevOps gives the Relayna administrator the tenant ID, managed-identity
    client ID, immutable service-principal object ID, display name, and exact
    Relayna service or project name.
@@ -162,6 +170,8 @@ For every managed identity, the teams must:
 Both authorization layers are mandatory. Entra app-role assignment permits a
 coarse API capability. Relayna's virtual-key policy governs provider calls, and
 its exact binding limits which service a monitoring identity can read.
+A management grant controls the projects, services and keys a provisioning
+workload can administer.
 
 ## Application role inventory
 
@@ -193,9 +203,10 @@ and tenant:
 | Discovery | `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration` |
 | Portal ID-token audience | Application ID GUID |
 | Workload access-token audience | Application ID GUID |
-| Workload token resource/scope | `api://<application-id>/.default` |
-| Client authentication | `private_key_jwt`; PS256; no client secret |
-| Requested scopes | `openid profile email` |
+| Workload resource URI | `api://<application-id>` |
+| Workload SDK scope | `api://<application-id>/.default` |
+| Portal client authentication | `private_key_jwt` with PS256 and no client secret |
+| Browser sign-in scopes | `openid profile email` |
 | Delegated product scopes | None |
 | Application roles | `gateway.invoke`, `gateway.monitor.read`, plus optional `gateway.services.read`, `gateway.projects.manage` and `gateway.keys.manage` for provisioning. All allow `Applications` |
 
@@ -209,11 +220,17 @@ tenant or endpoint.
 | Setting | Value |
 | --- | --- |
 | Expected `aud` | Shared application ID GUID |
-| Requested resource | `api://<application-id>/.default` |
+| Azure Identity SDK scope | `api://<application-id>/.default` |
+| Resource for interfaces that require a resource URI | `api://<application-id>` |
 | Issuer | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
 | Discovery | `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration` |
 | Accepted signing algorithm | `RS256` |
-| Required application role | `gateway.invoke` for request-plane traffic; `gateway.monitor.read` for owner monitoring |
+| Required application role | `gateway.invoke` for request-plane traffic, `gateway.monitor.read` for owner monitoring, or the [operation-specific provisioning role](management-client.md#choose-the-permissions) |
+
+For management requests Gateway matches **all three** identity IDs against
+the grant. Check `tid`, caller `azp` or `appid`, and required `oid`. A nonempty
+`scp` claim prevents workload management. A role alone does not select a
+service or project.
 
 Managed-identity tokens must carry the tenant, shared application ID audience,
 and assigned role. Relayna additionally matches monitoring client ID and, when
@@ -264,7 +281,7 @@ both bootstrap values and rolling the Deployment.
 
 For provider/request-plane authorization, set `ENTRA_AUTH_ENABLED=true`,
 `ENTRA_TENANT_ID`, issuer/discovery values, and
-`ENTRA_REQUIRED_ROLE=gateway.invoke`. For monitoring, set
+`ENTRA_REQUIRED_ROLE=gateway.invoke`. For monitoring or management, set
 `OWNER_ENTRA_AUTH_ENABLED=true`, `OWNER_ENTRA_TENANT_ID`, and its
 issuer/discovery values. Both verifiers use `ENTRA_APPLICATION_ID`; do not set
 the removed `ENTRA_AUDIENCE`, `PORTAL_OIDC_CLIENT_ID`, or
@@ -280,7 +297,7 @@ Redis, LiteLLM, and other application secrets.
 
 Before deploying `v0.1.26`, merge the former portal Web and owner API
 configuration onto one Entra registration. Add the Web redirect/logout URIs,
-public certificate, identifier URI, v2 token setting, and both application roles
+public certificate, identifier URI, v2 token setting, `gateway.invoke` and `gateway.monitor.read`
 to that registration. Reassign managed identities to its service principal.
 Then set `ENTRA_APPLICATION_ID` to the shared application ID GUID and remove:
 
@@ -323,8 +340,11 @@ Before production sign-off:
 3. Verify an Owner sees only assigned services.
 4. Obtain a managed-identity token and prove its allowed `/owner/v1` service is
    HTTP 200 and another service is denied.
-5. Verify certificate fingerprint, expiry, Deployment availability, and both
-   private Ingress paths.
+5. If provisioning is enabled, [test the workload](management-client.md#make-the-first-request)
+   on a granted resource and check that a different service or project is
+   denied. Confirm a monitoring-only token receives 403 on management calls.
+6. Verify certificate fingerprint, expiry, Deployment availability and every
+   configured private Ingress path.
 
 Entra tenant/application provisioning and app-role assignment automation remain
 Entra-team responsibilities. Managed-identity creation, AKS workload-identity

@@ -660,6 +660,7 @@ mod tests {
         ctx.entra_identity = Some(identity());
         ctx.route_match = Some(RouteMatch::service(Route::ServiceWildcard, "accessa"));
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             store: Arc::new(Store {
                 key: Mutex::new(Some(StoredVirtualKey {
@@ -981,6 +982,7 @@ mod endpoint_tests {
         })
         .unwrap();
         let proxy = RelaynaPingoraProxy {
+            request_log: None,
             foundry_tokens: Default::default(),
             store: Arc::new(()),
             control_state: Arc::new(()),

@@ -23,11 +23,13 @@ complete application, role, managed-identity, certificate, and issuer handoff.
 - Service-owner API: `/owner/v1/services/{service_name}/*`
 - Project discovery: `GET /owner/v1/projects`
 - Project-owner API: `/owner/v1/projects/{project_id}/*`
+- [Provisioning application API](management-client.md) on `/management/v1/*`
 - Gateway request plane: `/v1/*` and `/services/*`
 
-The private control Ingress must route both `/admin-ui` and `/owner/v1` to the
-control Service on port 8081. Owner endpoints include service details,
-dashboard aggregates, sanitized usage events and request logs, failures,
+Route `/admin-ui`, `/owner/v1` and, when used, `/management/v1` through the
+private control Ingress to the control Service on port 8081.
+Owner endpoints include service details, dashboard aggregates, sanitized
+usage events and request metadata, failures,
 endpoint breakdowns, and exports. The server overwrites the usage query's
 service filter with the service named in the route.
 
@@ -124,6 +126,11 @@ identity in Relayna with its tenant ID, client ID, immutable object ID, exact
 service or project, and `gateway.monitor.read` application role. A tenant-wide
 token or Entra app-role assignment without an enabled exact Relayna binding
 cannot read any service or project.
+
+The [management API](service-management.md) reuses this verifier. Its application
+roles and grants are separate. A monitoring-only identity cannot issue keys, and
+neither management grants nor monitoring bindings expose
+[Request log content](request-log.md#access-and-audit).
 
 The same managed identity may hold both service and project bindings when that
 combined read boundary is intentional. The one `gateway.monitor.read` role is a

@@ -1,9 +1,15 @@
 # Service management API
 
-A provisioning application can create projects, assign registered services and
-issue virtual keys without receiving an operator token. All requests use the
-private control listener on port 8081. Send `Authorization: Bearer <Entra access token>` over
-HTTPS. Portal sessions and operator tokens cannot authorize workload routes.
+**Integrating an application?** Start with the
+[managed identity client guide](management-client.md), the
+[OpenAPI 3.1 contract](../assets/api/management-v1.yaml) and the
+[Python client](../assets/examples/gateway_management.py).
+
+This page is for the Gateway and Entra administrators who authorize the
+application. Gateway v1.13.0 adds `/management/v1` on the private control
+listener (default port 8081). Expose that prefix over HTTPS only to approved
+workloads. The application supplies an Entra access token. Keep operator
+tokens, portal sessions and the administrator routes out of the client.
 
 ## Set up the workload
 
@@ -15,13 +21,9 @@ HTTPS. Portal sessions and operator tokens cannot authorize workload routes.
    [owner Entra verifier](entra-portal-and-owner-monitoring.md#workload-monitoring-configuration)
    with `OWNER_ENTRA_AUTH_ENABLED=true`. The API shares that verifier and
    audience. Existing monitoring bindings grant no management access.
-3. On the shared Gateway Entra registration, define the required app roles for
-   **Applications**. Assign `gateway.services.read` for service discovery,
-   `gateway.projects.manage` for projects and `gateway.keys.manage` for keys.
-   Request `api://<ENTRA_APPLICATION_ID>/.default` via managed identity.
-   Gateway checks the audience, issuer, tenant, signature, token lifetime,
-   role, client ID (`appid` or `azp`) and service principal object ID (`oid`).
-   Delegated scopes are rejected.
+3. [Assign the Entra roles](#assign-application-roles) to the calling service
+   principal. Confirm the [claim contract](management-client.md#token-request-and-accepted-claims)
+   with the application team.
 4. For existing projects, ensure the effective policy
    permits the registered route (typically `/services/*`), provider
    `internal-service` and intended service. Fresh installations default to
@@ -30,6 +32,85 @@ HTTPS. Portal sessions and operator tokens cannot authorize workload routes.
 5. As a Gateway administrator, create a grant as described below. Check
    access with the workload token and confirm an unassigned service is denied
    before handing out credentials.
+
+### Configure the private listener
+
+These server settings use the shared Gateway API registration and v2
+access tokens. Replace each placeholder. The issuer and discovery URL must
+match the tenant that issues the tokens. Configure the same values on all
+replicas. Preserve the Authorization and X-Request-ID headers at ingress.
+
+```text
+OWNER_ENTRA_AUTH_ENABLED=true
+ENTRA_APPLICATION_ID=<gateway-application-client-guid>
+OWNER_ENTRA_TENANT_ID=<tenant-guid>
+OWNER_ENTRA_ISSUER=https://login.microsoftonline.com/<tenant-guid>/v2.0
+OWNER_ENTRA_OIDC_DISCOVERY_URL=https://login.microsoftonline.com/<tenant-guid>/v2.0/.well-known/openid-configuration
+OWNER_ENTRA_ACCEPTED_ALGORITHMS=RS256
+```
+
+Allow discovery and signing-key retrieval. With the verifier disabled the
+workload API returns 401. `ENTRA_AUTH_ENABLED`, `ENTRA_REQUIRED_ROLE` and
+`ENTRA_REQUIRED_SCOPE` configure the proxy separately. No proxy setting,
+portal login or monitoring binding enables management access.
+
+### Assign application roles
+
+On the **Gateway** app registration, expose the identifier URI
+`api://<gateway-application-client-guid>`. In the Microsoft Graph manifest
+set [`api.requestedAccessTokenVersion`](https://learn.microsoft.com/en-us/graph/api/resources/apiapplication?view=graph-rest-1.0#properties)
+to `2`. This setting on the API determines the access token format.
+Under **App roles**, [define enabled roles](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps)
+with **Allowed member types → Applications**. Each value has a separate
+role ID. Use the exact values below.
+
+| Role value | Operations | What to configure in Gateway |
+| --- | --- | --- |
+| `gateway.services.read` | Service list, service details and synced endpoints | Approve services through either grant type. No key limits needed. |
+| `gateway.projects.manage` | List and create projects, replace project links | Set the approved services, delegated projects and maximum project count. |
+| `gateway.keys.manage` | All key inventory, creation, assignment and lifecycle calls | Enable virtual key management and supply all four limits on the intended grant. |
+
+Use [direct managed identity assignments](https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/assign-app-role-managed-identity-azure-cli).
+Do not rely on group membership to populate the `roles` claim. Use a
+separate provisioning identity when invocation or monitoring must remain
+independent. No delegated API permission is required.
+
+For a user-assigned identity, the Entra administrator can identify the
+objects with Azure CLI in the intended tenant. For a system-assigned
+identity, read `identity.principalId` from its Azure host resource and use
+`az ad sp show --id <principal-id>` to find its `appId`.
+
+```sh
+az identity show --resource-group "$RESOURCE_GROUP" --name "$MI_NAME" \
+  --query '{tenant:tenantId,client:clientId,principal:principalId}'
+az ad sp show --id "$GATEWAY_APP_ID" \
+  --query '{resourceId:id,roles:appRoles[?isEnabled].{value:value,appRoleId:id,allowed:allowedMemberTypes}}'
+```
+
+An authorized **Entra administrator** can use this
+[Microsoft Graph assignment](https://learn.microsoft.com/en-us/graph/api/serviceprincipal-post-approleassignedto?view=graph-rest-1.0)
+once per approved role. Select a missing role by its value and confirm it
+allows applications. Use Graph authorization only for this administration
+step. Never give directory role-assignment permissions to the provisioning
+workload.
+
+```http
+POST https://graph.microsoft.com/v1.0/servicePrincipals/<gateway-resource-object-id>/appRoleAssignedTo
+Content-Type: application/json
+
+{
+  "principalId": "<calling-managed-identity-principal-id>",
+  "resourceId": "<gateway-resource-object-id>",
+  "appRoleId": "<selected-gateway-app-role-id>"
+}
+```
+
+The resource ID here is the **object ID of the Gateway enterprise
+application**. The application requests `api://<GATEWAY_APP_ID>/.default`
+using the Gateway **client ID**. In the Gateway grant, enter the **calling
+identity's** tenant, client and principal IDs. The role ID belongs only in
+the Entra assignment. Allow for managed identity token caching after changes.
+Removing an app role cannot immediately invalidate cached tokens or keys.
 
 ## Configure grants
 
@@ -345,6 +426,6 @@ conflicting lifecycle state.
 
 Stop provisioning and delete the management grants before returning any
 instance to an older release. Verify that previously issued credentials fail.
-Keep the additive database changes and audit history. Follow the normal
-database backup and migration recovery procedure if the previous binary
-requires its original migration history.
+Preserve the upgraded database and audit history. v1.12.1 cannot start on
+the new SQLx migration history. Follow the [database recovery and
+reconciliation steps](../deployment.md#roll-back-1130).

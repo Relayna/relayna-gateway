@@ -1,0 +1,697 @@
+openapi: 3.1.0
+info:
+  title: Relayna Gateway service management
+  version: 1.13.0
+  description: |
+    Private control API for provisioning applications. Replace the example origin.
+    Use an app-only Microsoft Entra access token for the Gateway API. The
+    x-entra-app-role on each operation is an application role in the roles claim.
+    Request api://<gateway-application-id>/.default with Azure Identity. A matching
+    Gateway grant limits resources and key issuance. Never log the bearer token,
+    raw_key, or create and rotate response bodies. Writes have no idempotency key.
+externalDocs:
+  url: https://relayna.github.io/relayna-gateway/operations/management-client/
+servers:
+  - url: https://gateway-control.example.invalid/management/v1
+    description: Replace with the private control origin and keep /management/v1
+security:
+  - EntraAccessToken: []
+tags:
+  - name: Services
+  - name: Projects
+  - name: Single-service keys
+  - name: Project keys
+paths:
+  /services:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+    get:
+      operationId: listServices
+      tags: [Services]
+      summary: List visible services
+      description: Enabled services across matching grants, ordered by name. An empty array is valid.
+      x-entra-app-role: gateway.services.read
+      responses:
+        '200': {$ref: '#/components/responses/Services'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+    get:
+      operationId: getService
+      tags: [Services]
+      summary: Inspect one registered service
+      description: Disabled or ungranted services return 403. No upstream origin or credential is exposed.
+      x-entra-app-role: gateway.services.read
+      responses:
+        '200': {$ref: '#/components/responses/Service'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}/endpoints:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+    get:
+      operationId: listServiceEndpoints
+      tags: [Services]
+      summary: List synced service operations
+      description: Only synced operations with allowed HTTP methods are included. The array can be empty.
+      x-entra-app-role: gateway.services.read
+      responses:
+        '200': {$ref: '#/components/responses/Endpoints'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List delegated projects
+      description: Includes projects currently managed by this identity. Links outside the grant are hidden.
+      x-entra-app-role: gateway.projects.manage
+      responses:
+        '200': {$ref: '#/components/responses/Projects'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create a delegated project
+      description: Requires available project capacity. Optional service assignment is atomic with creation.
+      x-entra-app-role: gateway.projects.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewProject'}
+      responses:
+        '201': {$ref: '#/components/responses/Project'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/WrongMediaType'}
+        '422': {$ref: '#/components/responses/InvalidShape'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/services:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+    put:
+      operationId: replaceProjectServices
+      tags: [Projects]
+      summary: Replace the granted project links
+      description: Preserves links outside the grant. An empty list removes all in-scope links.
+      x-entra-app-role: gateway.projects.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ServiceAssignment'}
+      responses:
+        '200': {$ref: '#/components/responses/Project'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/WrongMediaType'}
+        '422': {$ref: '#/components/responses/InvalidShape'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}/keys:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+    get:
+      operationId: listServiceKeys
+      tags: [Single-service keys]
+      summary: List keys issued under this grant
+      description: Includes disabled, expired and revoked keys. Requires a single-service grant for this service and its fixed project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Keys'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createServiceKey
+      tags: [Single-service keys]
+      summary: Issue a key and return its secret once
+      description: Each key is pinned to one service. Requires a single-service grant for this service and its fixed project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewServiceKey'}
+      responses:
+        '201': {$ref: '#/components/responses/IssuedKey'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/WrongMediaType'}
+        '422': {$ref: '#/components/responses/InvalidShape'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}/keys/{id}/disable:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: disableServiceKey
+      tags: [Single-service keys]
+      summary: Pause a key
+      description: A paused key still counts against the active key ceiling. Requires a single-service grant for this service and its fixed project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}/keys/{id}/enable:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: enableServiceKey
+      tags: [Single-service keys]
+      summary: Resume a key
+      description: Only a workload pause can be cleared. Operator-disabled, expired or revoked keys cannot be enabled. Requires a single-service grant for this service and its fixed project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}/keys/{id}/rotate:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: rotateServiceKey
+      tags: [Single-service keys]
+      summary: Rotate a key and return its secret once
+      description: Immediately invalidates the previous secret. Preserves the UUID, expiry, pause state and counters. Requires a single-service grant for this service and its fixed project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/IssuedKey'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /services/{name}/keys/{id}/revoke:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ServiceName'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: revokeServiceKey
+      tags: [Single-service keys]
+      summary: Permanently revoke a key
+      description: A revoked key cannot be restored. Repeated revocation returns a conflict. Requires a single-service grant for this service and its fixed project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/keys:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+    get:
+      operationId: listProjectKeys
+      tags: [Project keys]
+      summary: List keys issued under this grant
+      description: Includes disabled, expired and revoked keys. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Keys'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createProjectKey
+      tags: [Project keys]
+      summary: Issue a key and return its secret once
+      description: Omit service_names to inherit. Supply a list for direct assignment, including an empty list to deny all services. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewProjectKey'}
+      responses:
+        '201': {$ref: '#/components/responses/IssuedKey'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/WrongMediaType'}
+        '422': {$ref: '#/components/responses/InvalidShape'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/keys/{id}/services:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+      - {$ref: '#/components/parameters/KeyId'}
+    put:
+      operationId: replaceKeyServices
+      tags: [Project keys]
+      summary: Replace direct key assignments
+      description: Overrides inheritance. An empty list denies service access. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ServiceAssignment'}
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/WrongMediaType'}
+        '422': {$ref: '#/components/responses/InvalidShape'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: inheritProjectServices
+      tags: [Project keys]
+      summary: Restore project inheritance
+      description: Clears the direct assignment and resumes following project links within the grant. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/keys/{id}/disable:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: disableProjectKey
+      tags: [Project keys]
+      summary: Pause a key
+      description: A paused key still counts against the active key ceiling. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/keys/{id}/enable:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: enableProjectKey
+      tags: [Project keys]
+      summary: Resume a key
+      description: Only a workload pause can be cleared. Operator-disabled, expired or revoked keys cannot be enabled. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/keys/{id}/rotate:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: rotateProjectKey
+      tags: [Project keys]
+      summary: Rotate a key and return its secret once
+      description: Immediately invalidates the previous secret. Preserves the UUID, expiry, pause state and counters. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/IssuedKey'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+  /projects/{project_id}/keys/{id}/revoke:
+    parameters:
+      - {$ref: '#/components/parameters/RequestId'}
+      - {$ref: '#/components/parameters/ProjectId'}
+      - {$ref: '#/components/parameters/KeyId'}
+    post:
+      operationId: revokeProjectKey
+      tags: [Project keys]
+      summary: Permanently revoke a key
+      description: A revoked key cannot be restored. Repeated revocation returns a conflict. Requires a project grant currently managing this project with key limits.
+      x-entra-app-role: gateway.keys.manage
+      responses:
+        '200': {$ref: '#/components/responses/Key'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/MissingKey'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '5XX': {$ref: '#/components/responses/Unavailable'}
+
+components:
+  securitySchemes:
+    EntraAccessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: App-only access token issued for the Gateway API. Nonempty delegated scopes are rejected.
+  parameters:
+    RequestId:
+      in: header
+      name: X-Request-ID
+      description: Optional non-sensitive correlation ID. Gateway generates one if omitted.
+      schema: {type: string}
+    ServiceName:
+      in: path
+      name: name
+      required: true
+      schema: {$ref: '#/components/schemas/ServiceName'}
+    ProjectId:
+      in: path
+      name: project_id
+      required: true
+      schema: {type: string, format: uuid}
+    KeyId:
+      in: path
+      name: id
+      required: true
+      description: Key UUID from the same grant and target. Never use the key prefix or secret.
+      schema: {type: string, format: uuid}
+  schemas:
+    ServiceName:
+      type: string
+      pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+      maxLength: 64
+      examples: [orders]
+    ServiceNames:
+      type: array
+      uniqueItems: true
+      items: {$ref: '#/components/schemas/ServiceName'}
+      examples: [[orders, ocr]]
+    Service:
+      type: object
+      required: [name, route_pattern, allowed_methods]
+      properties:
+        name: {$ref: '#/components/schemas/ServiceName'}
+        route_pattern:
+          type: string
+          examples: ['/services/orders/*']
+        allowed_methods:
+          type: array
+          items: {type: string}
+          examples: [[POST]]
+    Endpoint:
+      type: object
+      required: [method, path_template, operation_id, summary, relayna_default]
+      properties:
+        method: {type: string}
+        path_template: {type: string, examples: ['/submit']}
+        operation_id: {type: [string, 'null']}
+        summary: {type: [string, 'null']}
+        relayna_default: {type: boolean}
+    Project:
+      type: object
+      required: [id, name, service_names, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        service_names: {$ref: '#/components/schemas/ServiceNames'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    NewProject:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Must be nonempty and at most 120 UTF-8 bytes after trimming.
+          examples: [customer-123]
+        service_names:
+          $ref: '#/components/schemas/ServiceNames'
+          default: []
+    ServiceAssignment:
+      type: object
+      additionalProperties: false
+      required: [service_names]
+      properties:
+        service_names: {$ref: '#/components/schemas/ServiceNames'}
+    KeyName:
+      type: [string, 'null']
+      description: Up to 120 characters after trimming. No control characters. Blank becomes null.
+      examples: [worker]
+    Lifetime:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      description: Lifetime in seconds up to the grant ceiling.
+      examples: [3600]
+    Rpm:
+      type: [integer, 'null']
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      description: Requests per minute. Omitted or null uses the grant ceiling.
+    Budget:
+      type: [number, 'null']
+      exclusiveMinimum: 0
+      description: Monthly USD per key. Omitted or null uses the grant ceiling.
+    NewServiceKey:
+      type: object
+      additionalProperties: false
+      required: [expires_in_seconds]
+      properties:
+        name: {$ref: '#/components/schemas/KeyName'}
+        expires_in_seconds: {$ref: '#/components/schemas/Lifetime'}
+        rpm_limit: {$ref: '#/components/schemas/Rpm'}
+        monthly_budget_usd: {$ref: '#/components/schemas/Budget'}
+    NewProjectKey:
+      type: object
+      additionalProperties: false
+      required: [expires_in_seconds]
+      properties:
+        name: {$ref: '#/components/schemas/KeyName'}
+        expires_in_seconds: {$ref: '#/components/schemas/Lifetime'}
+        rpm_limit: {$ref: '#/components/schemas/Rpm'}
+        monthly_budget_usd: {$ref: '#/components/schemas/Budget'}
+        service_names:
+          description: Inherit when omitted or null. A list replaces inheritance. An empty list denies service access.
+          anyOf:
+            - {$ref: '#/components/schemas/ServiceNames'}
+            - {type: 'null'}
+    Key:
+      type: object
+      required: [id, project_id, service_names, name, key_prefix, disabled, expires_at, revoked_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        service_names: {$ref: '#/components/schemas/ServiceNames'}
+        inherit_project_services:
+          type: boolean
+          description: Present on project-grant keys only.
+        name: {type: [string, 'null']}
+        key_prefix: {type: string}
+        disabled: {type: boolean, description: True when either the operator or workload has disabled access.}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: [string, 'null'], format: date-time}
+    IssuedKey:
+      type: object
+      required: [key, raw_key]
+      properties:
+        key: {$ref: '#/components/schemas/Key'}
+        raw_key:
+          type: string
+          readOnly: true
+          description: Returned only on issuance or rotation. Transfer to secret storage without logging.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            request_id: {type: string}
+            retry_after_seconds: {type: integer, minimum: 0}
+  responses:
+    Services:
+      description: Enabled service registrations
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/Service'}
+    Service:
+      description: Service route and methods
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Service'}
+    Endpoints:
+      description: Allowed service operations
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/Endpoint'}
+    Projects:
+      description: Currently delegated projects
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/Project'}
+    Project:
+      description: Delegated project
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Project'}
+    Keys:
+      description: Grant-scoped inventory without secrets
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/Key'}
+    Key:
+      description: Updated key metadata
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Key'}
+    IssuedKey:
+      description: Key metadata and a one-time secret
+      headers:
+        Cache-Control:
+          required: true
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/IssuedKey'}
+    BadRequest:
+      description: Invalid UUID, JSON syntax, name or issuance limit.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+        text/plain:
+          schema: {type: string}
+    Unauthenticated:
+      description: Missing, expired or invalid workload authentication. Verify issuer, audience and principal claims.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: Requires the exact app role and grant. Also covers delegated tokens, disabled services and invalid service selections.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    MissingKey:
+      description: No key under this grant and project or service. Empty response body.
+    Conflict:
+      description: Project name conflict, quota exhausted or incompatible key state.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PayloadTooLarge:
+      description: Request body exceeded the control listener limit.
+      content:
+        text/plain:
+          schema: {type: string}
+    WrongMediaType:
+      description: Use Content-Type application/json on JSON writes.
+      content:
+        text/plain:
+          schema: {type: string}
+    InvalidShape:
+      description: Missing, unknown or mistyped JSON field.
+      content:
+        text/plain:
+          schema: {type: string}
+    RateLimited:
+      description: Source admission limit reached. Respect Retry-After.
+      headers:
+        Retry-After:
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: Temporary service, authentication or store failure. Reconcile any write before retrying.
+      headers:
+        Retry-After:
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+        text/plain:
+          schema: {type: string}

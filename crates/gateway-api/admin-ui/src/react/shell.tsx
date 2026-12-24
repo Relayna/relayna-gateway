@@ -163,7 +163,7 @@ export function ConsoleShell() {
                   className="version-indicator"
                   aria-label="Current Relayna Gateway version"
                 >
-                  v1.12.1
+                  v1.13.0
                 </span>
               </span>
               <small className="brand-tagline">{brandIdentity.taglines.Gateway}</small>
@@ -187,6 +187,10 @@ export function ConsoleShell() {
               <Button data-view="traffic" className="nav">
                 <i className="ti ti-activity" aria-hidden="true"></i>
                 <span>Traffic</span>
+              </Button>
+              <Button data-view="request-log" className="nav">
+                <i className="ti ti-list-search" aria-hidden="true"></i>
+                <span>Request log</span>
               </Button>
               <Button data-view="usage" className="nav">
                 <i className="ti ti-chart-line" aria-hidden="true"></i>

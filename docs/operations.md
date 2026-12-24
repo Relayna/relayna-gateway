@@ -2,6 +2,14 @@
 
 Monitor → Traffic shows live request timelines, failure reasons and saved history. See [Traffic Monitor](operations/traffic-monitor.md) for operation and retention details.
 
+Use [Request log](operations/request-log.md) for redacted request and response
+previews. Review the default-on capture policy before routing production traffic.
+
+For a third-party backend that issues service keys, follow the
+[managed identity integration guide](operations/management-client.md).
+Administrators configure [Entra roles and grants](operations/service-management.md)
+on the private control listener. Owner monitoring has separate authorization.
+
 ## Configuration
 
 Required environment variables:
@@ -25,6 +33,8 @@ Optional variables:
 | `RELAYNA_WORKER_TOKEN` | Optional shared token for Relayna worker integration. |
 | `RELAYNA_STUDIO_BASE_URL` | Optional Relayna Studio backend base URL for Admin portal service import. |
 | `RELAYNA_STUDIO_TOKEN` | Optional bearer token used when Gateway fetches the Studio service catalog. |
+| `GATEWAY_REQUEST_LOG_KEYS_FILE` | Optional read-only path to the [request log keyring](operations/request-log.md#enable-encrypted-originals). Leave unset for previews only. |
+| `GATEWAY_REQUEST_LOG_REVEAL_MEMBERS` | Comma-separated portal member UUIDs eligible to reveal encrypted content. Empty by default. Members must also be active administrators. |
 | `GATEWAY_TOKEN_METERED_SERVICES` | Comma-separated registered service names subject to [token limits](#budgets-and-rate-limits). Defaults to none. Use `*` for all services. |
 | `GATEWAY_MAX_BUFFERED_REQUESTS` | Maximum concurrent managed requests or post-call responses that may retain complete bodies in memory. Defaults to `8`. |
 | `GATEWAY_MAX_BODY_WAITERS` | Maximum additional upload requests waiting for a slot per process. Defaults to `0` (immediate admission or rejection). |
@@ -538,10 +548,12 @@ without collection. Exhausted rewrite capacity returns `gateway_overloaded`.
   analytics workflows, and mutation scopes such as `keys:create`,
   `keys:disable`, `providers:update`, or `services:update` only where needed.
 - Review `/admin-ui/admin/audit-events` after key, policy, guardrail, provider,
-  service, Studio settings, or operator token changes. Audit rows include
-  request ID, actor token ID, action, target, IP, user agent, and redacted
-  before/after snapshots.
-- Prefer private control-plane access for `/admin-ui/admin/*`, `/admin-ui`, and `/admin-ui/metrics`.
+  service, Studio, grant, logging or operator token changes. Check
+  [preview and reveal activity](operations/request-log.md#access-and-audit).
+  The [audit actor](database.md#audit_events) identifies an operator token,
+  portal member or management grant.
+- Keep `/admin-ui`, `/owner/v1` and `/management/v1` on the private control
+  listener. Permit an integrating application to reach only the paths it uses.
 - Configure `RELAYNA_WORKER_TOKEN` only through secret management. Worker token
   verification uses constant-time comparison, and the gateway strips
   `x-relayna-worker-token` before forwarding upstream.
@@ -551,6 +563,12 @@ without collection. Exhausted rewrite capacity returns `gateway_overloaded`.
   deployment context changes.
 
 ## Backup and Retention
+
+Treat backups, replicas and WAL containing [Request log data](database.md#request-log-storage)
+as sensitive. Preview and original expiry in Gateway does not remove older
+backup copies. Apply a separate retention policy and protect any decryption
+keys independently. Verify that restoring a backup cannot re-enable a
+revoked grant or key before reopening access.
 
 Back up PostgreSQL because it contains virtual key metadata, policies, usage events, service registry state, and operator token hashes. Preserve Redis state while requests are active. PostgreSQL can rehydrate completed spend, but cannot recover request-per-minute, token-per-minute, or in-flight reservation state. Use the drained recovery procedure above after Redis loss.
 
@@ -562,12 +580,15 @@ Before deploying a new release:
 2. Build and scan the Docker image.
 3. Run CI, including Rust checks, security scans, admin UI tests, and docs
    build.
-4. Confirm PostgreSQL migrations apply in a staging database.
-   For `0.1.26`, verify existing operator-token access remains available, new
-   Entra identities start pending, exact service and project memberships scope owner data,
-   and unmanaged workload identities are denied.
-5. Confirm release metadata validation passes for the intended tag, for example `python3 scripts/validate-release-metadata.py v0.1.39`.
-6. Roll out one gateway replica and check `/admin-ui/readyz`, `/admin-ui/metrics`, proxy traffic, route toggles, service routes, and the admin portal before scaling out.
+4. Rehearse PostgreSQL migrations and rollback in staging. Follow the
+   [v1.13.0 upgrade checklist](deployment.md#upgrade-to-1130) for capture
+   controls, compatible backups and provisioning order.
+5. Confirm release metadata and benchmark evidence for the intended tag.
+   For v1.13.0, run `python3 scripts/validate-release-metadata.py v1.13.0`
+   and `python3 scripts/validate-release-evidence.py v1.13.0`.
+6. Check `/admin-ui/readyz`, `/admin-ui/metrics`, the portal, route toggles
+   and capture policy before directing traffic to upgraded replicas. After
+   all replicas are ready, test allowed and denied workload operations.
 
 ## Supply Chain and Runtime Hardening
 

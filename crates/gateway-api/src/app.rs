@@ -4,6 +4,7 @@ mod gateway_monitoring;
 mod litellm_customer_export;
 mod litellm_spend;
 mod management;
+mod request_log;
 mod task_detail;
 use crate::portal::{
     constant_time_eq, pkce_challenge, random_opaque_token, safe_return_to, token_hash,
@@ -374,6 +375,7 @@ fn router_with_state_and_admission(
     let admission_state = (admission, state.auth_runtime.clone());
     Router::new()
         .merge(management::routes())
+        .merge(request_log::routes())
         .route("/admin-ui/healthz", get(healthz))
         .route("/admin-ui/readyz", get(readyz))
         .route(
@@ -11138,6 +11140,7 @@ mod tests {
 
         let mut store = default_store();
         store.spend_provider = Some(gateway_core::ProviderRuntimeConfig {
+            id: uuid::Uuid::new_v4(),
             provider: Provider::LiteLlm,
             base_url: url.to_owned(),
             credential: None,
@@ -11741,6 +11744,7 @@ mod tests {
                 if scope == Project {
                     let mut custom = store.clone();
                     custom.spend_provider = Some(gateway_core::ProviderRuntimeConfig {
+                        id: uuid::Uuid::new_v4(),
                         provider: gateway_core::Provider::LiteLlm,
                         base_url: base,
                         credential: Some("server-secret".into()),
@@ -11977,6 +11981,7 @@ mod tests {
             });
             if scope == Project {
                 store.spend_provider = Some(gateway_core::ProviderRuntimeConfig {
+                    id: uuid::Uuid::new_v4(),
                     provider: gateway_core::Provider::LiteLlm,
                     base_url: base.clone(),
                     credential: Some("server-secret".into()),

@@ -15,13 +15,16 @@ Relayna remains the task execution runtime. Gateway provides the governed connec
 
 ## Choose your first task
 
-These workflows target [Gateway v1.12.1](docs/releases.md).
+These workflows target [Gateway v1.13.0](docs/releases.md).
 Run repository commands from the root of this checkout.
 
 | I want to… | Start here |
 | --- | --- |
-| See the console without credentials | [Preview every console page](#preview-every-console-page) |
+| See the console without credentials | [Preview the console](#preview-the-console) |
 | Verify a local Gateway | [Start empty stores and check readiness](docs/getting-started.md#run-a-disposable-local-gateway) |
+| Provision projects and keys from another application | [Connect a managed identity](docs/operations/management-client.md) or import the [OpenAPI contract](docs/assets/api/management-v1.yaml) |
+| Authorize a provisioning workload | [Configure Entra roles and a management grant](docs/operations/service-management.md) |
+| Inspect an LLM or service response | [Use Request log and review capture settings](docs/operations/request-log.md) |
 | Investigate a failed call | [Follow one 403 in the console and with curl](docs/operations/investigate-request.md) |
 | Connect an application | [Choose providers](docs/getting-started.md#configure-upstream-access) and [scope a virtual key](docs/admin-portal.md#first-time-admin-setup-manual) |
 | Submit a task through Gateway | [Register an SDK service](docs/relayna-task-services.md) and [read the terminal result](docs/relayna-task-services.md#global-task-api) |
@@ -37,6 +40,8 @@ flowchart LR
   Gateway --> State[PostgreSQL · Redis]
   Operators[Admins · Resource owners] --> Console[Operator console]
   Console --> Gateway
+  Provisioners[Provisioning apps] --> Management[Private management API]
+  Management --> Gateway
 ```
 
 | Monitor | Discover | Govern |
@@ -47,7 +52,8 @@ flowchart LR
 
 The console uses charts, capacity meters, ranked comparisons and configuration flows. Current observations, recorded history and saved configuration stay distinct; missing or stale data never becomes a healthy zero. Admin and Owner workspaces share the same design while preserving resource scope.
 
-See [gateway monitoring](docs/operations/gateway-monitoring.md), [Traffic](docs/operations/traffic-monitor.md), and [the console guide](docs/admin-portal.md).
+See [gateway monitoring](docs/operations/gateway-monitoring.md), [Traffic](docs/operations/traffic-monitor.md),
+[Request log](docs/operations/request-log.md) and [the console guide](docs/admin-portal.md).
 
 ## Start locally
 
@@ -64,7 +70,7 @@ On a fresh database, `GATEWAY_ADMIN_TOKEN` can seed a bootstrap operator token. 
 
 For the full local development environment with synthetic personas, use [`deploy/local/README.md`](deploy/local/README.md).
 
-### Preview every console page
+### Preview the console
 
 Use Node.js 24.22.1+ on 24.x or 26.12.1+ on 26.x. The loopback-only fixture
 serves the checked-in console and synthetic records without a build.
@@ -77,6 +83,10 @@ Open `http://127.0.0.1:22267/admin-ui`. Look for **Design preview** above
 **Overview**. Choose **View reliability** for **catalog-search** and
 [trace the failure](docs/operations/investigate-request.md). The fixture is
 read-only. Never enter credentials. Press Ctrl+C to stop it.
+
+The fixture accepts only GET requests. Request log search and inspection
+use POST. To test them, run a [disposable Gateway](docs/getting-started.md#run-a-disposable-local-gateway)
+and send synthetic traffic after reviewing [capture settings](docs/operations/request-log.md#set-a-capture-policy).
 
 [![Gateway v1.9.0 Overview showing the catalog-search alert and View reliability action](docs/assets/screenshots/v1.9.0/overview.png)](docs/operations/investigate-request.md)
 
@@ -149,6 +159,12 @@ make metadata-check
 The Rust verification helper runs formatting, workspace Clippy/tests and the required dependency/security checks. See [AGENTS.md](AGENTS.md) for database fixtures and the version-bump benchmark requirements.
 
 ## Releases and performance evidence
+
+Version **1.13.0** adds [managed identity provisioning](docs/operations/management-client.md)
+on the private control listener and [Request log](docs/operations/request-log.md)
+for completed LLM and service calls. Redacted previews are enabled by
+default. [Review capture settings and upgrade every replica](docs/deployment.md#upgrade-to-1130)
+before issuing managed keys. See the [release benchmarks](docs/benchmarks/v1.13.0.md).
 
 Version **1.12.1** stops ordinary service uploads from consuming the token
 allowance shared with model requests. [Investigate a 429](docs/operations/traffic-monitor.md#investigate-a-429)
