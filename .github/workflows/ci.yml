@@ -125,6 +125,14 @@ jobs:
           image_id="$(docker image inspect --format '{{.Id}}' relayna-gateway:ci)"
           python3 tests/e2e/runtime-image/run.py --image "$image_id" --vex-output "$RUNNER_TEMP/runtime.vex.json"
           echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
+      - name: Verify saved image against the tested runtime
+        env:
+          VERIFIED_IMAGE: ${{ steps.runtime.outputs.image_id }}
+        run: |
+          dir="$RUNNER_TEMP/checked-image"
+          mkdir -p "$dir"
+          docker image save --output "$dir/image.tar" relayna-gateway:ci
+          python3 scripts/validate-release-image.py "$dir/image.tar" "$VERIFIED_IMAGE" > "$dir/config-digest.txt"
       - name: Scan all image vulnerability dispositions
         uses: aquasecurity/trivy-action@v0.36.0
         env:
@@ -143,25 +151,19 @@ jobs:
         if: inputs.release-image-version
         uses: anchore/sbom-action/download-syft@v0
 
-      - name: Save the checked image and its SPDX SBOM
+      - name: Generate the SPDX SBOM from the checked image archive
         if: inputs.release-image-version
         env:
           RELEASE_VERSION: ${{ inputs.release-image-version }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
           VERIFIED_IMAGE: ${{ steps.runtime.outputs.image_id }}
         run: |
-          mkdir -p "$RUNNER_TEMP/checked-image"
           cd "$RUNNER_TEMP/checked-image"
           printf '%s\n' "$SOURCE_COMMIT" > source-sha.txt
-          version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' relayna-gateway:ci)"
+          version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$VERIFIED_IMAGE")"
           test "$version" = "$RELEASE_VERSION"
           sbom="relayna-gateway-v$RELEASE_VERSION.spdx.json"
-          syft docker:relayna-gateway:ci --output "spdx-json=$sbom"
-          docker image save --output image.tar relayna-gateway:ci
-          config_path="$(tar -xOf image.tar manifest.json | jq -er '.[] | select(.RepoTags | index("relayna-gateway:ci")) | .Config')"
-          config_hash="$(tar -xOf image.tar -- "$config_path" | sha256sum)"
-          test "sha256:${config_hash%% *}" = "$VERIFIED_IMAGE"
-          printf 'sha256:%s\n' "${config_hash%% *}" > config-digest.txt
+          syft docker-archive:image.tar --source-name relayna-gateway --source-version "$version" --output "spdx-json=$sbom"
           sha256sum image.tar config-digest.txt source-sha.txt "$sbom" > SHA256SUMS
 
       - name: Upload the checked image and its SPDX SBOM
