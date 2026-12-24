@@ -571,9 +571,12 @@ merge leaves it outside the release ancestry. Results and workflow
 documentation can follow the measured runtime commit.
 
 The release runs the same jobs as PR CI. The image job builds the production
-`linux/amd64` image with OCI source, revision, and version labels. It runs the
-compatibility test and vulnerability scan, generates the SPDX SBOM from the
-checked image, and archives both with SHA-256 checksums. The publish job
+`linux/amd64` image with OCI source, revision, and version labels. Both PR and
+release CI verify the saved image against the image ID used for compatibility
+tests and vulnerability scanning. Docker can report the configuration digest
+or the manifest digest. For an OCI archive, CI hashes the manifest and checks
+that it references the saved configuration. The release job generates the
+SPDX SBOM from that archive and records SHA-256 checksums. The publish job
 verifies the archive, stages that image under a `build-<run>-<attempt>` tag in
 GHCR, and checks its config digest against the saved image. It signs the
 staged digest with Cosign, attaches GitHub provenance, and promotes it to the
