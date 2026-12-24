@@ -11,11 +11,12 @@ Relayna Gateway is the Rust control plane and proxy for Relayna AI traffic. It g
 
 The gateway validates Relayna virtual keys, enforces policy, forwards OpenAI-compatible traffic to LiteLLM or direct providers, records usage events, and exposes an operator admin portal from the same binary.
 
-[What's new in 1.12.1](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1121) · [Investigate a 429](operations/traffic-monitor.md#investigate-a-429) · [Release evidence](benchmarks/v1.12.1.md)
+[What's new in 1.13.0](releases.md) · [Upgrade safely](deployment.md#upgrade-to-1130) · [Connect a managed identity](operations/management-client.md) · [Review capture settings](operations/request-log.md#set-a-capture-policy)
 
 ## Start with a task
 
-These guides follow [Gateway v1.12.1](releases.md).
+These guides follow [Gateway v1.13.0](releases.md).
+See the [release benchmarks](benchmarks/v1.13.0.md).
 The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 
 | Goal | Guide | Checkpoint |
@@ -24,6 +25,9 @@ The [console tour](v1.0.0.md) shows the workspaces introduced in 1.0.
 | Run the binary | [Start a disposable Gateway](getting-started.md#run-a-disposable-local-gateway) | The control listener returns `ready`. |
 | Explain a failed call | [Trace an alert in the console](operations/investigate-request.md#follow-an-alert) or [query the same record](operations/investigate-request.md#check-the-same-record-from-a-terminal) | Identify the client status, failure stage and upstream evidence. |
 | Give an application access | [First admin setup](admin-portal.md#first-time-admin-setup-manual) | Test the key's policy before sending traffic. |
+| Automate project and key provisioning | [Connect a managed identity](operations/management-client.md) or [import OpenAPI](assets/api/management-v1.yaml) | A permitted service is visible and an unapproved lookup is denied. |
+| Delegate access to another app | [Create a management grant](operations/service-management.md) | The approved tenant, client and principal IDs match the workload. |
+| Inspect a response | [Request log](operations/request-log.md) | The correct project and time range show the completed call. |
 | Change providers for one API | [Assign a route owner](admin-portal.md#give-a-connection-exclusive-ownership-of-an-inference-route) | Verify the owner in Usage with a permitted key and check that a denied key stays blocked. |
 | Classify an image | [Send inline assets to Decision 1.1](azure-foundry.md#send-an-image-to-microsoft-decision-11) | The registered service returns the named answer. |
 | Run a task | [Register an SDK service](relayna-task-services.md) | Follow an accepted ID to terminal status, result and Gateway usage. |
@@ -39,8 +43,8 @@ for the full local stack.
 
 - Proxy listener for OpenAI-compatible traffic, including `POST /v1/chat/completions` and `POST /v1/responses`.
 - Registered service wildcard routes under `/services/<service-name>/*`, with per-service allowed method controls.
-- Control listener for health, readiness, metrics, and admin APIs under
-  `/admin-ui/*`.
+- Private control listener for operational and admin APIs under `/admin-ui/*`,
+  owner monitoring under `/owner/v1` and provisioning under `/management/v1`.
 - PostgreSQL-backed projects, virtual keys, route policies, service links,
   usage records, services, operator tokens, portal members, browser sessions,
   and managed-identity bindings.
@@ -67,6 +71,12 @@ for the full local stack.
 - [Authentication Profiles](operations/authentication-profiles.md) provides illustrated setup
   for Entra + key and key-only profiles, searchable key assignments and troubleshooting.
 - [Admin Portal](admin-portal.md) covers the embedded operator console.
+- The [provisioning client guide](operations/management-client.md) covers application roles,
+  token acquisition, project links, key custody and retries.
+- [Service management](operations/service-management.md) covers Entra setup
+  and administrator grants for provisioning.
+- [Request log](operations/request-log.md) covers capture, preview access,
+  retention and audited reveal.
 - [OpenAPI Service Pricing](openapi-service-pricing.md) explains registered
   service discovery, endpoint billing, multipart selectors, and budget rules.
 - [Current Feature Highlights](current-features.md) covers recent changes and

@@ -57,8 +57,9 @@ portal login or monitoring binding enables management access.
 ### Assign application roles
 
 On the **Gateway** app registration, expose the identifier URI
-`api://<gateway-application-client-guid>` and use
-[`requestedAccessTokenVersion` 2](https://learn.microsoft.com/en-us/entra/identity-platform/reference-app-manifest#requestedaccesstokenversion-attribute).
+`api://<gateway-application-client-guid>`. In the Microsoft Graph manifest
+set [`api.requestedAccessTokenVersion`](https://learn.microsoft.com/en-us/graph/api/resources/apiapplication?view=graph-rest-1.0#properties)
+to `2`. This setting on the API determines the access token format.
 Under **App roles**, [define enabled roles](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps)
 with **Allowed member types → Applications**. Each value has a separate
 role ID. Use the exact values below.

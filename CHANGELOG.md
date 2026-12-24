@@ -10,21 +10,26 @@ All notable changes to Relayna Gateway are documented in this file.
   for completed LLM and service calls. Redacted previews are **on by default**
   for seven days. Review **Settings → Request logging** before routing traffic
   to upgraded instances. Administrators can disable either side per provider,
-  connection or service. Encrypted originals and audited reveal are opt-in.
-
+  connection or service. Filter or group calls by key, project, provider
+  or service in List, Compact and Details views. Encrypted originals and
+  audited reveal are opt-in.
 - Added a [service management API](https://relayna.github.io/relayna-gateway/operations/service-management/)
   at `/management/v1` on the private control listener. A managed identity
   needs a Gateway management grant and the Entra application roles for its
   operations. Use `gateway.services.read` for discovery, `gateway.projects.manage`
   for projects and their service links, and `gateway.keys.manage` for issuing
   virtual keys and managing their service assignments. Monitoring access alone
-  grants no provisioning rights.
-- Administrators can inspect each grant's projects and keys under **People & identities**
-  and open the original grant from **Projects** or **Virtual keys**.
-  **Projects** also shows the grant currently managing each project.
-  They can edit grants without revoking keys. Scope changes apply to existing
-  keys immediately. Upgrade every instance before creating grants. Remove
-  grants to revoke their keys before rolling back.
+  grants no provisioning rights. Request `api://<gateway-application-id>/.default`.
+  The [managed identity client guide](https://relayna.github.io/relayna-gateway/operations/management-client/)
+  includes a [downloadable OpenAPI contract](https://relayna.github.io/relayna-gateway/assets/api/management-v1.yaml)
+  and [Python client](https://relayna.github.io/relayna-gateway/assets/examples/gateway_management.py).
+- Administrators can edit grants and inspect each grant's projects and keys
+  under **People & identities**. Removing a service or project from a grant
+  can block existing keys without revoking them. Upgrade every instance
+  before creating grants. Remove grants to revoke their keys before rollback.
+- **Projects** and **Virtual keys** show the issuing grant. The Projects page
+  distinguishes the original creator from the current manager. Use **More**
+  for secondary row actions on the project, service and key inventories.
 
 ### Runtime and dependency updates
 
@@ -35,6 +40,23 @@ All notable changes to Relayna Gateway are documented in this file.
   The assessment expires January 23, 2027 UTC. Rebuild and redeploy to
   remove the converters from running instances.
 - Updated the Admin UI test dependency `parse5` to 8.1.1.
+
+### Upgrade and validation
+
+- Follow the [upgrade and rollback checklist](https://relayna.github.io/relayna-gateway/deployment/#upgrade-to-1130)
+  for four PostgreSQL migrations, additional connection capacity and
+  retention planning. Back up the database before upgrading. v1.12.1
+  refuses to start with the new migration history. Restore a compatible
+  backup and reconcile access changes and usage before returning to it.
+- The [v1.13.0 body admission benchmark](https://relayna.github.io/relayna-gateway/benchmarks/v1.13.0/)
+  covered 204 fresh-pod trials from 5 to 100 MiB. All 18 confirmations ran
+  without restarts or out-of-memory events. Clients lost 30 rejection
+  responses across two confirmations under overload. All six results are
+  tested lower bounds. The 40 MiB workload left just 0.19 MiB of headroom
+  at 38 slots per pod. Keep a safety margin when tuning concurrency.
+  [Interactive report](https://relayna.github.io/relayna-gateway/assets/releases/v1.13.0/gateway-1.13.0-benchmarks.html) ·
+  [Report JSON](https://relayna.github.io/relayna-gateway/assets/releases/v1.13.0/gateway-1.13.0-benchmarks.json) ·
+  [Trial CSV](https://relayna.github.io/relayna-gateway/assets/releases/v1.13.0/gateway-1.13.0-trials.csv)
 
 ## 1.12.1 - 2026-12-21
 
