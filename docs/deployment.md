@@ -16,7 +16,21 @@ Published v1.0.1 images retain their original contents. Use the current released
 image; see the
 [triage and verification procedure](runtime-image-security.md).
 
-## Request log rollout
+## Upgrade to 1.13.0
+
+Before routing production traffic, review the new capture defaults and plan
+for four PostgreSQL migrations. **Back up the database and rehearse a
+restore before starting the first upgraded instance.** v1.12.1 refuses to
+start once SQLx records the new migrations. Keep a compatible database
+available for [rollback](#roll-back-1130).
+
+Startup applies [service management and project migrations](database.md#service_management_grants-and-management_grant_services)
+`20261221000100`, `20261221000200` and `20261222000100`, followed by
+[Request log storage](database.md#request-log-storage) in `20261224000100`.
+Keep Redis state. Rebuild the runtime image to pick up the
+[Debian converter change](runtime-image-security.md#cp1255-and-cp1258).
+
+### Request log rollout
 
 Upgrading to a build with [Request log](operations/request-log.md) turns on
 redacted request and response previews for eligible traffic. Keep the proxy
@@ -30,6 +44,42 @@ originals, mount the read-only keyring at `GATEWAY_REQUEST_LOG_KEYS_FILE` and
 set `GATEWAY_REQUEST_LOG_REVEAL_MEMBERS` to approved portal administrator UUIDs.
 Read the [key setup and rotation procedure](operations/request-log.md#enable-encrypted-originals)
 before enabling retention or reveal. Keep all replicas consistent.
+
+### Enable provisioning after the rollout
+
+1. Confirm `/admin-ui/readyz` succeeds on **every** new instance. Check an
+   approved test call and a service excluded from capture in **Request log**.
+   Remove old instances before granting management access. Older proxies
+   can ignore key restrictions and inherit extra project services.
+2. If using the [management API](operations/service-management.md), route
+   `/management/v1` to the private control listener. Configure the owner
+   verifier, assign only the required Entra application roles and create a
+   grant. Provisioning is optional. Existing monitoring access stays separate.
+3. Have the [calling application](operations/management-client.md) confirm
+   an allowed action and a denied one. Use a short-lived test key, verify
+   its service boundaries through the proxy, revoke it and confirm denial.
+
+### Roll back 1.13.0
+
+Rolling back the binary alone fails. The v1.12.1 SQLx migrator rejects
+applied migration `20261221000100` because that version predates it.
+
+1. Stop provisioning and drain traffic. While the v1.13.0 control plane is
+   available, [remove management grants](operations/service-management.md#rollback)
+   to revoke their keys and verify rejection. Disable capture and reveal.
+2. Preserve the upgraded database for reconciliation and audit. Arrange
+   [expiry of stored bodies](operations/request-log.md#rollout-and-operations)
+   because older workers cannot purge them. Never delete migration
+   bookkeeping or drop columns to make a previous binary start.
+3. Restore the pre-upgrade backup into an isolated database. Reconcile
+   subsequent key revocations, access changes, usage, spend and audit data
+   with the database owner. A restore can re-enable a credential revoked
+   after the backup. Keep both databases isolated from active writers
+   during the cutover.
+4. Point v1.12.1 at the compatible database. Check readiness, a known
+   working key, a revoked key and a previously managed key before
+   admitting traffic. If the new writes cannot be reconciled safely,
+   keep v1.13.0 and disable the affected feature while preparing a fix.
 
 ## Upgrade to 1.12.1
 

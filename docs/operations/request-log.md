@@ -278,9 +278,10 @@ values. Search and facet text accept up to 128 bytes each.
    calls per day, measured bytes per captured side and retention. Include
    index, WAL, vacuum, backup and optional ciphertext overhead.
 4. For rollback, disable capture and reveal while the new control plane is
-   still running, then drain and roll back. Leave the additive tables intact.
-   Older binaries do not perform expiry maintenance. Arrange cleanup through
-   your database retention process before removing the last new worker.
+   still running. Leave the additive tables intact. Older binaries do not
+   perform expiry maintenance. Arrange cleanup through your database retention
+   process before removing the last new worker. Returning to v1.12.1 requires
+   a [compatible database restore](../deployment.md#roll-back-1130).
 
 Capture is best effort. Each process allows up to 64 concurrent and queued
 captures, with two background workers. Overload, a missing Traffic record,

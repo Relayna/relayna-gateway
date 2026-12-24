@@ -15,6 +15,10 @@ memberships, managed-identity bindings, and usage records.
   `crates/gateway-store/migrations` on startup.
 - SQLx also maintains its migration bookkeeping table, `_sqlx_migrations`.
 
+Back up and test recovery before upgrading to v1.13.0. v1.12.1 cannot start
+on the newer migration history. Follow the [rollback procedure](deployment.md#roll-back-1130)
+to restore a compatible database and reconcile changes.
+
 Do not treat this page as a replacement for migrations. The current schema is
 defined by the migration files, and this page explains the operational meaning
 of that schema.

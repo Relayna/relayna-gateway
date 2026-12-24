@@ -5,6 +5,11 @@ Monitor → Traffic shows live request timelines, failure reasons and saved hist
 Use [Request log](operations/request-log.md) for redacted request and response
 previews. Review the default-on capture policy before routing production traffic.
 
+For a third-party backend that issues service keys, follow the
+[managed identity integration guide](operations/management-client.md).
+Administrators configure [Entra roles and grants](operations/service-management.md)
+on the private control listener. Owner monitoring has separate authorization.
+
 ## Configuration
 
 Required environment variables:

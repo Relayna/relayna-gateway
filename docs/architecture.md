@@ -253,8 +253,10 @@ The control listener exposes:
 - `/admin-ui/metrics` for Prometheus scraping.
 - `/admin-ui/admin/*` APIs for operator actions.
 - `/admin-ui/auth/*` for the browser OIDC BFF protocol and portal session.
-- [`/management/v1/services`](operations/service-management.md) for workload
-  discovery and single-service key issuance.
+- [`/management/v1/services`](operations/management-client.md) for workload
+  discovery and single-service key issuance. The [management grant](operations/service-management.md)
+  binds the caller's tenant, application and service principal IDs. The
+  requested operation also requires its own Entra application role.
 - [`/management/v1/projects`](operations/service-management.md#provision-projects-and-assign-routes)
   for delegated project creation, service linking and key issuance. Project
   keys inherit project links or use an explicit key assignment. Gateway

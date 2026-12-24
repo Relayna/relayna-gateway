@@ -156,6 +156,9 @@ by full grant and client ID within the selected project scope.
 
 [Manage grants in the Admin UI](operations/service-management.md#manage-grants-in-the-admin-ui)
 explains how to edit access and issuance limits while keeping issued keys.
+Give the application team the [managed identity client guide](operations/management-client.md),
+the private control origin, the Gateway application ID and the approved
+service names, projects and limits. Keep operator credentials private.
 
 On **Projects**, **Services**, and **Virtual keys**, use **More** beside the
 main action for additional commands on that row. On a narrow screen, the

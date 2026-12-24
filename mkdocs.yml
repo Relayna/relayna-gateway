@@ -44,6 +44,7 @@ nav:
       - Deployment: deployment.md
       - Operations: operations.md
   - Connect services and providers:
+      - Connect a provisioning application: operations/management-client.md
       - Relayna Task Services: relayna-task-services.md
       - LiteLLM Passthrough: litellm-passthrough.md
       - LiteLLM Customer Usage: litellm-customer-usage.md
@@ -55,7 +56,7 @@ nav:
   - Manage access:
       - Authentication Profiles: operations/authentication-profiles.md
       - Guardrails: guardrails.md
-      - Service Management API: operations/service-management.md
+      - Service Management API and grants: operations/service-management.md
       - Entra Portal and Service-owner Monitoring: operations/entra-portal-and-owner-monitoring.md
       - Entra Integration Requirements: operations/entra-integration-requirements.md
       - Entra ID Auth: entra-id-auth.md
